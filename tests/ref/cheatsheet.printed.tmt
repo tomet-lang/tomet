@@ -17,7 +17,9 @@ $sum(a, b)
 @[](ref:2)
 
 =[heading] #("1")
+
 ==[heading] #("2")
+
 ===[heading] #("3")
 @embed(url: "https://")[alt]
 

@@ -110,7 +110,7 @@ pub fn render_element(el: ElementView<'_>, config: &PrinterConfig) -> String {
         ));
         if let Some(args) = &el.data.args {
             out.push('(');
-            out.push_str(&render_args(args, config));
+            out.push_str(&render_args(args, Some(&el.name.name), config));
             out.push(')');
         }
         if let Some(content) = el.content {
@@ -157,7 +157,7 @@ pub fn render_hole(hole: &Hole, config: &PrinterConfig) -> String {
     }
     if let Some(args) = &hole.data.args {
         out.push('(');
-        out.push_str(&render_args(args, config));
+        out.push_str(&render_args(args, None, config));
         out.push(')');
     }
     if let Some(value) = &hole.data.value {
@@ -216,7 +216,7 @@ fn render_groups(
     let render_args_cb = |out: &mut String| {
         if let Some(args) = &data.args {
             out.push('(');
-            out.push_str(&render_args(args, config));
+            out.push_str(&render_args(args, Some(name), config));
             out.push(')');
         }
     };
@@ -352,7 +352,7 @@ pub(crate) fn render_connects(connects: &[Connect], config: &PrinterConfig) -> S
         ));
         if let Some(args) = &connect.data.args {
             out.push('(');
-            out.push_str(&render_args(args, config));
+            out.push_str(&render_args(args, Some(&connect.name.name), config));
             out.push(')');
         }
         if let Some(content) = &connect.content {

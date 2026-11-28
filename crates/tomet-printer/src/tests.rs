@@ -1122,3 +1122,262 @@ fn type_seat_entry_key_roundtrips_through_printer() {
     let printed = crate::document_to_tm(&doc);
     assert_eq!(printed, src);
 }
+
+fn printed_with_format(src: &str, format: FormatConfig) -> String {
+    let doc = tomet_ast_parser::parse_file(src).unwrap();
+    let cfg = PrinterConfig {
+        format,
+        ..Default::default()
+    };
+    document_to_tm_with_config(&doc, &cfg)
+}
+
+#[test]
+fn section_blank_before_true_and_false() {
+    let src = "intro\n\n=[One]\nbody\n\n=[Two]\n";
+    assert_eq!(
+        printed_with_format(
+            src,
+            FormatConfig {
+                section_blank_before: Some(true),
+                ..Default::default()
+            }
+        ),
+        "intro\n\n=[One]\nbody\n\n=[Two]\n"
+    );
+    assert_eq!(
+        printed_with_format(
+            src,
+            FormatConfig {
+                section_blank_before: Some(false),
+                ..Default::default()
+            }
+        ),
+        "intro\n=[One]\nbody\n=[Two]\n"
+    );
+}
+
+#[test]
+fn section_blank_after_true_and_false_including_nested_and_empty_sections() {
+    // Non-empty section with body paragraph
+    let src = "=[One]\nbody\n\n=[Two]\n";
+    assert_eq!(
+        printed_with_format(
+            src,
+            FormatConfig {
+                section_blank_after: Some(true),
+                ..Default::default()
+            }
+        ),
+        "=[One]\n\nbody\n\n=[Two]\n"
+    );
+    assert_eq!(
+        printed_with_format(
+            src,
+            FormatConfig {
+                section_blank_after: Some(false),
+                ..Default::default()
+            }
+        ),
+        "=[One]\nbody\n\n=[Two]\n"
+    );
+
+    // Nested sections: consecutive headings follow section_blank_before.or(section_blank_after).unwrap_or(true)
+    let nested = "=[Outer]\n==[Inner]\nbody\n";
+    assert_eq!(
+        printed_with_format(
+            nested,
+            FormatConfig {
+                section_blank_before: Some(false),
+                section_blank_after: Some(true),
+                ..Default::default()
+            }
+        ),
+        "=[Outer]\n==[Inner]\n\nbody\n"
+    );
+    assert_eq!(
+        printed_with_format(
+            nested,
+            FormatConfig {
+                section_blank_before: None,
+                section_blank_after: Some(false),
+                ..Default::default()
+            }
+        ),
+        "=[Outer]\n==[Inner]\nbody\n"
+    );
+
+    // Empty section at end of document: no trailing blank line even when section.blank_after = true
+    let empty_end = "=[Empty]\n";
+    assert_eq!(
+        printed_with_format(
+            empty_end,
+            FormatConfig {
+                section_blank_after: Some(true),
+                ..Default::default()
+            }
+        ),
+        "=[Empty]\n"
+    );
+
+    // Empty section followed by sibling section: uses section_blank_before.or(section_blank_after).unwrap_or(true)
+    let two_empty = "=[A]\n=[B]\n";
+    assert_eq!(
+        printed_with_format(
+            two_empty,
+            FormatConfig {
+                section_blank_before: None,
+                section_blank_after: Some(false),
+                ..Default::default()
+            }
+        ),
+        "=[A]\n=[B]\n"
+    );
+    assert_eq!(
+        printed_with_format(
+            two_empty,
+            FormatConfig {
+                section_blank_before: Some(false),
+                section_blank_after: Some(true),
+                ..Default::default()
+            }
+        ),
+        "=[A]\n=[B]\n"
+    );
+    assert_eq!(
+        printed_with_format(
+            two_empty,
+            FormatConfig {
+                section_blank_before: Some(true),
+                section_blank_after: Some(false),
+                ..Default::default()
+            }
+        ),
+        "=[A]\n\n=[B]\n"
+    );
+}
+
+#[test]
+fn declaration_blank_between_true_and_false() {
+    let src = "::meta(title: T)\n::use(foo)\n\nbody\n";
+    assert_eq!(
+        printed_with_format(
+            src,
+            FormatConfig {
+                declaration_blank_between: Some(true),
+                ..Default::default()
+            }
+        ),
+        "::meta(title: T)\n\n::use(foo)\n\nbody\n"
+    );
+    assert_eq!(
+        printed_with_format(
+            src,
+            FormatConfig {
+                declaration_blank_between: Some(false),
+                ..Default::default()
+            }
+        ),
+        "::meta(title: T)\n::use(foo)\n\nbody\n"
+    );
+}
+
+#[test]
+fn declaration_blank_after_true_and_false_and_section_precedence() {
+    let para_src = "::meta(title: T)\n\nbody\n";
+    assert_eq!(
+        printed_with_format(
+            para_src,
+            FormatConfig {
+                declaration_blank_after: Some(true),
+                ..Default::default()
+            }
+        ),
+        "::meta(title: T)\n\nbody\n"
+    );
+    assert_eq!(
+        printed_with_format(
+            para_src,
+            FormatConfig {
+                declaration_blank_after: Some(false),
+                ..Default::default()
+            }
+        ),
+        "::meta(title: T)\nbody\n"
+    );
+
+    // Precedence: section.blank_before overrides declaration.blank_after when first body block is Section
+    let sec_src = "::meta(title: T)\n\n=[Heading]\nbody\n";
+    assert_eq!(
+        printed_with_format(
+            sec_src,
+            FormatConfig {
+                declaration_blank_after: Some(true),
+                section_blank_before: Some(false),
+                ..Default::default()
+            }
+        ),
+        "::meta(title: T)\n=[Heading]\nbody\n"
+    );
+    assert_eq!(
+        printed_with_format(
+            sec_src,
+            FormatConfig {
+                declaration_blank_after: Some(false),
+                section_blank_before: Some(true),
+                ..Default::default()
+            }
+        ),
+        "::meta(title: T)\n\n=[Heading]\nbody\n"
+    );
+    assert_eq!(
+        printed_with_format(
+            sec_src,
+            FormatConfig {
+                declaration_blank_after: Some(false),
+                section_blank_before: None,
+                ..Default::default()
+            }
+        ),
+        "::meta(title: T)\n=[Heading]\nbody\n"
+    );
+}
+
+#[test]
+fn trailing_newline_normalization_for_empty_and_non_empty_documents() {
+    let empty_doc = File::new(Vec::new(), Vec::new(), Span::dummy());
+    assert_eq!(document_to_tm(&empty_doc), "");
+
+    let only_empty_para = File::new(
+        Vec::new(),
+        vec![Block::Paragraph(Paragraph::new(Vec::new(), Span::dummy()))],
+        Span::dummy(),
+    );
+    assert_eq!(document_to_tm(&only_empty_para), "");
+
+    let decl_only = tomet_ast_parser::parse_file("::meta(title: T)\n\n\n").unwrap();
+    assert_eq!(document_to_tm(&decl_only), "::meta(title: T)\n");
+}
+
+#[test]
+fn element_name_no_space_setting() {
+    let mut elements = std::collections::BTreeMap::new();
+    elements.insert(
+        "cite".to_string(),
+        tomet_config::ElementConfig {
+            no_space: Some(tomet_style::ColonSpacing::Tight),
+            ..Default::default()
+        },
+    );
+    let format = FormatConfig {
+        elements,
+        ..Default::default()
+    };
+
+    let src = "@cite(target: key) and @link(target: \"url:https://example.com\")\n";
+    let printed = printed_with_format(src, format);
+    assert_eq!(
+        printed,
+        "@cite(target:key) and @link(target: \"url:https://example.com\")\n"
+    );
+}

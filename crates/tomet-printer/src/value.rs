@@ -13,11 +13,11 @@ use tomet_spelling::{key_text, scalar_spelling};
 use tomet_style::{ColonSpacing, GroupLayout, MultilineComma, ValueAlignment};
 use tomet_tree::ValueExt;
 
-/// What stands between the colon of a link's `target` and its value: a space unless asked not to.
-fn link_colon(config: &PrinterConfig) -> &'static str {
-    config
-        .format
-        .link_target_colon
+/// What stands between the colon of an element's lone `target` argument and its value: a space
+/// unless `element.<name>.no_space` (or `link_target_colon` for `link`) asks not to.
+fn target_colon(element_name: Option<&str>, config: &PrinterConfig) -> &'static str {
+    element_name
+        .and_then(|name| config.format.element_target_colon(name))
         .unwrap_or(ColonSpacing::Spaced)
         .after_colon()
 }
@@ -41,10 +41,11 @@ pub(crate) fn render_value_inner_with_config(v: &Value, config: &PrinterConfig) 
         Value::Scalar(s) => scalar_spelling(s),
         Value::Tuple(tuple) => render_tuple(tuple, config),
         Value::Call(name, args) => {
-            format!("{name}({})", render_args(args, config))
+            format!("{name}({})", render_args(args, None, config))
         }
         Value::Interp(interp) => render_interp(interp),
         Value::Element(el) => render_embedded(
+            &el.name.name,
             format!("@{}", el.name),
             &el.data,
             el.content.as_deref(),
@@ -75,7 +76,7 @@ fn render_embedded_hole(hole: &tomet_ast::Hole, config: &PrinterConfig) -> Strin
         s.push_str(&matcher.to_string());
     }
     if let Some(args) = &hole.data.args {
-        s.push_str(&format!("({})", render_args(args, config)));
+        s.push_str(&format!("({})", render_args(args, None, config)));
     }
     if let Some(group) = &hole.data.value {
         s.push_str(&render_embedded_value(group, config));
@@ -93,13 +94,14 @@ fn render_embedded_hole(hole: &tomet_ast::Hole, config: &PrinterConfig) -> Strin
 /// `(args)[content]{value}`. Neither `id` nor connects are printed; the
 /// parser never puts one in a value slot.
 fn render_embedded(
+    element_name: &str,
     head: String,
     data: &tomet_ast::Data,
     content: Option<&[Block]>,
     config: &PrinterConfig,
 ) -> String {
     let mut s = match &data.args {
-        Some(args) => format!("{head}({})", render_args(args, config)),
+        Some(args) => format!("{head}({})", render_args(args, Some(element_name), config)),
         None => head,
     };
     if let Some(content) = content {
@@ -144,11 +146,15 @@ fn render_embedded_value(group: &Group, config: &PrinterConfig) -> String {
 /// `target: value`; any other value is rendered by [`render_value_inner_with_config`], with a
 /// `key: [...]` value written through the printer's block renderer, so
 /// `@conflict(a: [multi-paragraph content], ...)` keeps everything past the first paragraph.
-pub(crate) fn render_args(tuple: &Tuple, config: &PrinterConfig) -> String {
+pub(crate) fn render_args(
+    tuple: &Tuple,
+    element_name: Option<&str>,
+    config: &PrinterConfig,
+) -> String {
     if tuple.len() == 1
         && let Some(val) = tuple.get("target")
     {
-        let space = link_colon(config);
+        let space = target_colon(element_name, config);
         return format!("target:{space}{}", render_nested(val, config));
     }
     let mut parts = Vec::new();
@@ -288,7 +294,7 @@ pub(crate) fn render_meta_declaration(declaration: &Declaration, config: &Printe
     let mut out = String::from(head);
     out.push('(');
     if let Some(args) = &declaration.data.args {
-        out.push_str(&render_args(args, config));
+        out.push_str(&render_args(args, Some(&declaration.name.name), config));
     }
     out.push(')');
     if let Some(group) = &declaration.data.value {
@@ -379,7 +385,10 @@ mod tests {
             "target".to_string(),
             Value::Scalar(Scalar::Text("ref:name".to_string())),
         )]);
-        assert_eq!(render_args(&reference, &cfg), "target: \"ref:name\"");
+        assert_eq!(
+            render_args(&reference, Some("link"), &cfg),
+            "target: \"ref:name\""
+        );
 
         let cfg_no_space = PrinterConfig {
             format: tomet_config::FormatConfig {
@@ -389,7 +398,7 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(
-            render_args(&reference, &cfg_no_space),
+            render_args(&reference, Some("link"), &cfg_no_space),
             "target:\"ref:name\""
         );
     }

@@ -14,47 +14,103 @@ use crate::inline::{render_content_blocks, render_inlines};
 use crate::value::render_args;
 
 pub(crate) fn render_file(file: &tomet_ast::File, config: &PrinterConfig, out: &mut String) {
+    let blank_between = config.format.declaration_blank_between.unwrap_or(true);
     for (i, decl) in file.header.iter().enumerate() {
-        if i > 0 {
+        if i > 0 && blank_between {
             out.push('\n');
         }
         out.push_str(&render_declaration(decl, config));
         out.push('\n');
     }
-    if !file.header.is_empty() && !file.body.is_empty() {
+    let mut body_out = String::new();
+    if let Some(first_block) = render_blocks(&file.body, config, &mut body_out) {
+        if !file.header.is_empty() {
+            let want_blank = match first_block {
+                Block::Section(_) => config
+                    .format
+                    .section_blank_before
+                    .or(config.format.declaration_blank_after)
+                    .unwrap_or(true),
+                _ => config.format.declaration_blank_after.unwrap_or(true),
+            };
+            if want_blank {
+                out.push('\n');
+            }
+        }
+        out.push_str(&body_out);
+    }
+    let trimmed_len = out.trim_end_matches('\n').len();
+    if trimmed_len == 0 {
+        out.clear();
+    } else {
+        out.truncate(trimmed_len);
         out.push('\n');
     }
-    render_blocks(&file.body, config, out);
 }
 
 /// Renders a run of sibling blocks -- a document's, a section's, an element's `[content]` -- with a
-/// blank line between each one that writes something. Without one, two paragraphs read back as one, and an element that
-/// starts the next line joins the paragraph before it.
+/// blank line between each one that writes something, returning the first rendered block (if any).
+/// Without one, two paragraphs read back as one, and an element that starts the next line joins the
+/// paragraph before it.
 ///
 /// With `paragraph.separator: semicolon` a `;` opening the next block's line stands in for the
 /// blank line, but only between two blocks that [`flows`]; a heading, a list or a code block
 /// keeps its blank line.
-pub(crate) fn render_blocks(blocks: &[Block], config: &PrinterConfig, out: &mut String) {
+///
+/// Blank lines before a `Block::Section` follow `section.blank_before` (default `true`), or
+/// `section.blank_before.or(section.blank_after).unwrap_or(true)` when the immediately preceding
+/// block was an empty section (heading with no renderable child blocks).
+pub(crate) fn render_blocks<'a>(
+    blocks: &'a [Block],
+    config: &PrinterConfig,
+    out: &mut String,
+) -> Option<&'a Block> {
     let semicolon = config.format.paragraph_separator == Some(ParagraphSeparator::Semicolon);
-    let mut previous: Option<&Block> = None;
+    let mut first_rendered: Option<&'a Block> = None;
+    let mut previous: Option<(&'a Block, bool)> = None;
     for block in blocks {
         let mut text = String::new();
-        render_block(block, config, &mut text);
+        let is_empty_section = match block {
+            Block::Section(sec) => !render_section(sec, config, &mut text),
+            _ => {
+                render_block(block, config, &mut text);
+                false
+            }
+        };
         // A block that writes nothing (an empty paragraph) is not there: it gets no separator.
         if text.is_empty() {
             continue;
         }
-        if let Some(previous) = previous {
-            let separator = if semicolon && flows(previous, config) && flows(block, config) {
-                ParagraphSeparator::Semicolon
+        if first_rendered.is_none() {
+            first_rendered = Some(block);
+        }
+        if let Some((prev_block, prev_is_empty_section)) = previous {
+            if matches!(block, Block::Section(_)) {
+                let want_blank = if prev_is_empty_section {
+                    config
+                        .format
+                        .section_blank_before
+                        .or(config.format.section_blank_after)
+                        .unwrap_or(true)
+                } else {
+                    config.format.section_blank_before.unwrap_or(true)
+                };
+                if want_blank {
+                    out.push('\n');
+                }
             } else {
-                ParagraphSeparator::Blank
-            };
-            out.push_str(&separator.after_line_end(""));
+                let separator = if semicolon && flows(prev_block, config) && flows(block, config) {
+                    ParagraphSeparator::Semicolon
+                } else {
+                    ParagraphSeparator::Blank
+                };
+                out.push_str(&separator.after_line_end(""));
+            }
         }
         out.push_str(&text);
-        previous = Some(block);
+        previous = Some((block, is_empty_section));
     }
+    first_rendered
 }
 
 /// Is `block` one that a `;` can set off from a neighbour like a blank line does? One that
@@ -135,7 +191,9 @@ pub(crate) fn render_block(block: &Block, config: &PrinterConfig, out: &mut Stri
             out.push_str(&render_hole(hole, config));
             out.push('\n');
         }
-        Block::Section(sec) => render_section(sec, config, out),
+        Block::Section(sec) => {
+            render_section(sec, config, out);
+        }
         Block::List(list) => render_list(list, config, out),
         Block::Interp(interp) => {
             out.push_str(&render_interp(interp));
@@ -156,7 +214,9 @@ fn section_spacing(config: &PrinterConfig) -> BracketSpacing {
         .unwrap_or(BracketSpacing::Tight)
 }
 
-pub(crate) fn render_section(sec: &Section, config: &PrinterConfig, out: &mut String) {
+/// Renders a section heading and its child blocks, returning `true` if the section had at least
+/// one renderable child block.
+pub(crate) fn render_section(sec: &Section, config: &PrinterConfig, out: &mut String) -> bool {
     let level = sec.level.max(1);
     out.push_str(&"=".repeat(level));
     let is_bare = config.format.section_title == Some(tomet_style::SectionTitleStyle::Bare);
@@ -173,7 +233,7 @@ pub(crate) fn render_section(sec: &Section, config: &PrinterConfig, out: &mut St
             out.push(' ');
         }
         out.push('(');
-        out.push_str(&render_args(args, config));
+        out.push_str(&render_args(args, None, config));
         out.push(')');
     }
     if let Some(value) = &sec.data.value {
@@ -187,7 +247,24 @@ pub(crate) fn render_section(sec: &Section, config: &PrinterConfig, out: &mut St
     out.push_str(&render_connects(&sec.connects, config));
     out.push('\n');
 
-    render_blocks(&sec.blocks, config, out);
+    let mut child_out = String::new();
+    if let Some(first_child) = render_blocks(&sec.blocks, config, &mut child_out) {
+        let want_blank = match first_child {
+            Block::Section(_) => config
+                .format
+                .section_blank_before
+                .or(config.format.section_blank_after)
+                .unwrap_or(true),
+            _ => config.format.section_blank_after.unwrap_or(false),
+        };
+        if want_blank {
+            out.push('\n');
+        }
+        out.push_str(&child_out);
+        true
+    } else {
+        false
+    }
 }
 
 /// Called only from `render_block`'s two top-level dispatch arms (a
@@ -256,7 +333,7 @@ pub(crate) fn render_list_with_indent(
         head_prefix.push_str(&prefix);
         if let Some(marker) = &item.data.args {
             head_prefix.push('(');
-            head_prefix.push_str(&render_args(marker, config));
+            head_prefix.push_str(&render_args(marker, None, config));
             head_prefix.push_str(") ");
         }
 
