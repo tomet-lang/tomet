@@ -1,6 +1,6 @@
-`$`(some\_id)
+$(some\_id)
 
-`$`sum(a, b)
+$sum(a, b)
 
 https://
 
@@ -8,9 +8,9 @@ https://
 
 [[1]]
 
-`@`\[\](url:https://)
-`@`\[\](file:/readme.md)
-`@`\[\](ref:2)
+@\[\](url:https://)
+@\[\](file:/readme.md)
+@\[\](ref:2)
 
 # heading
 

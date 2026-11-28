@@ -21,14 +21,22 @@ fn doc_from_blocks(blocks: Vec<Block>) -> File {
 
 #[test]
 fn a_backtick_span_survives_export_unescaped() {
-    // Tomet keeps `` `x` `` as literal text (the parser only shields
-    // the run from further markup), so it reaches the writer looking
-    // like prose. Escaping it turned every `` `spec/` `` in the docs
-    // into a literal ``\`spec/\``.
+    // Backtick code spans are parsed as `@raw` elements and exported as
+    // CommonMark code spans, while literal backticks in `Inline::Text`
+    // are escaped.
     let doc = tomet_ast_parser::parse_file("地の文に `code` と `spec/` があります。\n").unwrap();
     assert_eq!(
         to_markdown(&doc, &carried(&doc)).trim(),
         "地の文に `code` と `spec/` があります。"
+    );
+}
+
+#[test]
+fn literal_backticks_in_text_are_escaped() {
+    let doc = tomet_ast_parser::parse_file("escaped \\`code\\` in prose\n").unwrap();
+    assert_eq!(
+        to_markdown(&doc, &carried(&doc)).trim(),
+        "escaped \\`code\\` in prose"
     );
 }
 
@@ -836,7 +844,7 @@ fn list_marker_label_escaping() {
     let doc = tomet_ast_parser::parse_file("- (\"*bold*\") star\n- (\"_em_\") underscore\n- (\"[bracket]\") bracket\n- (\"`code`\") code\n").unwrap();
     assert_eq!(
         to_markdown(&doc, &carried(&doc)),
-        "- **\\*bold\\***: star\n- **\\_em\\_**: underscore\n- **\\[bracket\\]**: bracket\n- **`code`**: code\n\n"
+        "- **\\*bold\\***: star\n- **\\_em\\_**: underscore\n- **\\[bracket\\]**: bracket\n- **\\`code\\`**: code\n\n"
     );
 }
 

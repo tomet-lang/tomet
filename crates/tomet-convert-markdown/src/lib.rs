@@ -87,4 +87,41 @@ mod roundtrip_tests {
     fn table_round_trips() {
         assert_html_round_trips("| col1 | col2 |\n| --- | --- |\n| val1 | val2 |\n");
     }
+
+    #[test]
+    fn sigils_and_code_span_round_trip_through_tmt_printer() {
+        let md = "\
+# 0.6.0
+
+- fix(lsp): handle {$ expr } and $(ref) in hover
+- feat: support @file(x) and $name(args) [brackets] #(id) | pipe
+- docs: `{$ code }` stays
+";
+        let imported = from_markdown(md);
+        let tmt = tomet_printer::document_to_tm(&imported);
+        let reparsed = tomet_ast_parser::parse_file(&tmt)
+            .unwrap_or_else(|e| panic!("failed to reparse printed .tmt:\n{tmt}\nerror: {e:?}"));
+        let exported = to_markdown(&reparsed, &carried(&reparsed));
+
+        // Plain sigils must not turn into `@raw` code spans on re-export,
+        // and the real code span must stay a code span.
+        assert!(
+            exported.contains("handle {$ expr } and $(ref) in hover"),
+            "tmt:\n{tmt}\nexported:\n{exported}"
+        );
+        assert!(
+            exported.contains("support @file(x) and $name(args) \\[brackets\\] #(id) | pipe"),
+            "tmt:\n{tmt}\nexported:\n{exported}"
+        );
+        assert!(
+            exported.contains("docs: `{$ code }` stays"),
+            "tmt:\n{tmt}\nexported:\n{exported}"
+        );
+        // Rendered HTML must also be identical across the .tmt round-trip.
+        assert_eq!(
+            render_body(&imported, &carried(&imported)),
+            render_body(&reparsed, &carried(&reparsed)),
+            "tmt:\n{tmt}"
+        );
+    }
 }

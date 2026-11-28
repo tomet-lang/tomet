@@ -1,9 +1,6 @@
 //! Post-import pass over inline text: detects `[[wiki]]`/`![[embed]]`
 //! links and bare `http(s)://`/`mailto:` URLs (pulldown-cmark doesn't
-//! parse either as its own event), and escapes any Tomet sigil
-//! characters (`@`/`$`/`^`/`//`/`/* */`) left in plain text so they
-//! round-trip as literal text rather than being misread as `.tmt`
-//! syntax on export.
+//! parse either as its own event).
 
 use tomet_ast::{Block, Element, File, Inline, List, Name, Text, Tuple, Value};
 use tomet_scalar::Scalar;
@@ -132,9 +129,9 @@ fn parse_urls_and_wikilinks(text: &str) -> Vec<Inline> {
         match (url_match, wiki_start) {
             (Some((u_start, u_end)), None) => {
                 if u_start > 0 {
-                    let seg = enclose_sigils_in_backticks(&remaining[..u_start]);
+                    let seg = &remaining[..u_start];
                     if !seg.is_empty() {
-                        result.push(Inline::Text(Text::new(seg, Span::dummy())));
+                        result.push(Inline::Text(Text::new(seg.to_string(), Span::dummy())));
                     }
                 }
                 let url_str = &remaining[u_start..u_end];
@@ -152,9 +149,9 @@ fn parse_urls_and_wikilinks(text: &str) -> Vec<Inline> {
             (Some((u_start, u_end)), Some(start_idx)) => {
                 if u_start < start_idx {
                     if u_start > 0 {
-                        let seg = enclose_sigils_in_backticks(&remaining[..u_start]);
+                        let seg = &remaining[..u_start];
                         if !seg.is_empty() {
-                            result.push(Inline::Text(Text::new(seg, Span::dummy())));
+                            result.push(Inline::Text(Text::new(seg.to_string(), Span::dummy())));
                         }
                     }
                     let url_str = &remaining[u_start..u_end];
@@ -170,9 +167,11 @@ fn parse_urls_and_wikilinks(text: &str) -> Vec<Inline> {
                 }
             }
             (None, None) => {
-                let seg = enclose_sigils_in_backticks(remaining);
-                if !seg.is_empty() {
-                    result.push(Inline::Text(Text::new(seg, Span::dummy())));
+                if !remaining.is_empty() {
+                    result.push(Inline::Text(Text::new(
+                        remaining.to_string(),
+                        Span::dummy(),
+                    )));
                 }
                 break;
             }
@@ -190,9 +189,12 @@ fn parse_one_wikilink(result: &mut Vec<Inline>, remaining: &mut &str, start_idx:
         let text_end_idx = if is_embed { start_idx - 1 } else { start_idx };
 
         if text_end_idx > 0 {
-            let segment = enclose_sigils_in_backticks(&remaining[..text_end_idx]);
+            let segment = &remaining[..text_end_idx];
             if !segment.is_empty() {
-                result.push(Inline::Text(Text::new(segment, Span::dummy())));
+                result.push(Inline::Text(Text::new(
+                    segment.to_string(),
+                    Span::dummy(),
+                )));
             }
         }
 
@@ -228,7 +230,7 @@ fn parse_one_wikilink(result: &mut Vec<Inline>, remaining: &mut &str, start_idx:
             )]));
             el.content = Some(vec![Block::Paragraph(tomet_ast::Paragraph::new(
                 vec![Inline::Text(Text::new(
-                    enclose_sigils_in_backticks(display),
+                    display.to_string(),
                     Span::dummy(),
                 ))],
                 Span::dummy(),
@@ -247,126 +249,13 @@ fn parse_one_wikilink(result: &mut Vec<Inline>, remaining: &mut &str, start_idx:
         result.push(Inline::Element(wikilink_el));
         *remaining = &remaining[actual_end_idx + 2..];
     } else {
-        let segment = enclose_sigils_in_backticks(&remaining[..start_idx + 2]);
+        let segment = &remaining[..start_idx + 2];
         if !segment.is_empty() {
-            result.push(Inline::Text(Text::new(segment, Span::dummy())));
+            result.push(Inline::Text(Text::new(
+                segment.to_string(),
+                Span::dummy(),
+            )));
         }
         *remaining = &remaining[start_idx + 2..];
     }
-}
-
-/// Wraps the characters Tomet gives meaning to -- `@`, `$`, `//`, `/*`,
-/// `*`, `_` -- in backticks, so imported Markdown prose reads back as the
-/// prose it was.
-///
-/// **Skips what is already inside a code span.** This runs from
-/// `post_process_document_wikilinks`, a pass over the whole document
-/// *after* every event is collected, and by then `Event::Code` has been
-/// flattened to backticked plain text -- so without this the pass cannot
-/// tell a code span from prose and protects its content a second time.
-/// `` `//!` `` came back as ``` ``//`!` ```.
-///
-/// Tomet's AST has no code-span node (`` `x` `` is a `Text` whose value
-/// includes the backticks), so "keep code spans distinct" is not
-/// available; the escaper has to do the skipping itself. The run rule is
-/// CommonMark's: N backticks close on the next run of exactly N, and an
-/// unclosed run is literal rather than swallowing the rest of the line.
-/// Byte offset of a backtick run of exactly `len` in `s`, or `None`.
-/// A longer run is not a match -- CommonMark closes on an exact length.
-fn closing_run(s: &str, len: usize) -> Option<usize> {
-    let b = s.as_bytes();
-    let mut i = 0;
-    while i < b.len() {
-        if b[i] != b'`' {
-            i += 1;
-            continue;
-        }
-        let start = i;
-        while i < b.len() && b[i] == b'`' {
-            i += 1;
-        }
-        if i - start == len {
-            return Some(start);
-        }
-    }
-    None
-}
-
-fn enclose_sigils_in_backticks(text: &str) -> String {
-    if !text.contains('@')
-        && !text.contains('$')
-        && !text.contains('^')
-        && !text.contains('/')
-        && !text.contains('*')
-        && !text.contains('_')
-    {
-        return text.to_string();
-    }
-    let mut out = String::with_capacity(text.len() + 8);
-    let mut chars = text.chars().peekable();
-    while let Some(ch) = chars.next() {
-        if ch == '`' {
-            let mut open = String::from("`");
-            while chars.peek() == Some(&'`') {
-                open.push(chars.next().unwrap());
-            }
-            // Look for a closing run of exactly the same length. The rest
-            // is copied verbatim either way -- an unclosed run is a
-            // literal backtick, not the start of a span.
-            let rest: String = chars.clone().collect();
-            match closing_run(&rest, open.len()) {
-                Some(end) => {
-                    out.push_str(&open);
-                    out.push_str(&rest[..end + open.len()]);
-                    for _ in 0..rest[..end + open.len()].chars().count() {
-                        chars.next();
-                    }
-                }
-                None => out.push_str(&open),
-            }
-            continue;
-        }
-        match ch {
-            '@' => out.push_str("`@`"),
-            '$' => out.push_str("`$`"),
-            '^' => out.push_str("`^`"),
-            '/' => {
-                if chars.peek() == Some(&'/') && !out.ends_with(':') {
-                    let mut slashes = String::from("/");
-                    while chars.peek() == Some(&'/') {
-                        slashes.push(chars.next().unwrap());
-                    }
-                    out.push('`');
-                    out.push_str(&slashes);
-                    out.push('`');
-                } else if chars.peek() == Some(&'*') {
-                    chars.next();
-                    out.push_str("`/*`");
-                } else {
-                    out.push('/');
-                }
-            }
-            '*' => {
-                if chars.peek() == Some(&'/') {
-                    chars.next();
-                    out.push_str("`*/`");
-                } else {
-                    out.push('*');
-                }
-            }
-            '_' => {
-                let prev = out.chars().next_back();
-                let next = chars.peek().copied();
-                if prev.is_none_or(|c| !c.is_alphanumeric())
-                    && next.is_some_and(|c| c.is_alphanumeric())
-                {
-                    out.push_str("`_`");
-                } else {
-                    out.push('_');
-                }
-            }
-            c => out.push(c),
-        }
-    }
-    out
 }

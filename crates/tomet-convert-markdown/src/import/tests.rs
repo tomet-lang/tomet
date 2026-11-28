@@ -310,10 +310,10 @@ fn a_code_span_keeps_the_sigils_inside_it() {
     }
 }
 
-/// Outside a span the guard still fires -- that is what keeps an
-/// imported `//` from reading back as a Tomet comment.
+/// Plain text sigils stay plain `Inline::Text` without backtick wrapping;
+/// `tomet-printer` handles backslash escaping when serializing to `.tmt`.
 #[test]
-fn a_bare_sigil_is_still_protected() {
+fn a_bare_sigil_stays_plain_text() {
     let doc = from_markdown("a bare // comment\n");
     let Block::Paragraph(p) = &doc.body[0] else {
         panic!("expected a paragraph")
@@ -321,7 +321,7 @@ fn a_bare_sigil_is_still_protected() {
     let Inline::Text(t) = &p.content[0] else {
         panic!("expected text")
     };
-    assert_eq!(t.value, "a bare `//` comment");
+    assert_eq!(t.value, "a bare // comment");
 }
 
 #[test]
@@ -530,7 +530,7 @@ fn table_converts_with_markdown_alignments() {
 }
 
 #[test]
-fn text_with_sigil_chars_encloses_them_in_backticks() {
+fn text_with_sigil_chars_stays_plain_text() {
     let md = "Contact @user at <foo> or $100 and <> with 2 * 3 ^ 2 and **.\n";
     let doc = from_markdown(md);
     assert_eq!(doc.body.len(), 1);
@@ -540,8 +540,7 @@ fn text_with_sigil_chars_encloses_them_in_backticks() {
     assert_eq!(
         p.content,
         vec![Inline::Text(Text::new(
-            // `<` is not a Tomet sigil, so it passes through.
-            "Contact `@`user at <foo> or `$`100 and <> with 2 * 3 `^` 2 and **.",
+            "Contact @user at <foo> or $100 and <> with 2 * 3 ^ 2 and **.",
             Span::dummy()
         ))]
     );
@@ -742,7 +741,7 @@ fn test_obsidian_callout_blockquote_import() {
 }
 
 #[test]
-fn test_comment_sigils_enclosed_in_backticks() {
+fn test_comment_sigils_stay_plain_text() {
     let md = "Comment // double slash and /// triple slash and /* block start */ block end and single / slash.\n";
     let doc = from_markdown(md);
     let Block::Paragraph(p) = &doc.body[0] else {
@@ -753,7 +752,7 @@ fn test_comment_sigils_enclosed_in_backticks() {
     };
     assert_eq!(
         t.value,
-        "Comment `//` double slash and `///` triple slash and `/*` block start `*/` block end and single / slash."
+        "Comment // double slash and /// triple slash and /* block start */ block end and single / slash."
     );
 }
 

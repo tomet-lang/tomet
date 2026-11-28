@@ -1,47 +1,47 @@
 # 加算と減算
 
-{`$` a + b }
+{$ a + b }
 
-{`$` a - b }
+{$ a - b }
 
-{`$` a - b - c }
+{$ a - b - c }
 
-{`$` n - 1 }
+{$ n - 1 }
 
-{`$` n - -3 }
+{$ n - -3 }
 
-`$`(daily-note)
+$(daily-note)
 
-{`$` a-b - c-d }
+{$ a-b - c-d }
 
 # 優先順位
 
-{`$` a + b == c - d }
+{$ a + b == c - d }
 
-{`$` a.n + f(x) - 1 }
+{$ a.n + f(x) - 1 }
 
-{`$` x => x + 1 }
+{$ x => x + 1 }
 
-{`$` a + 1 > 2 && b }
+{$ a + 1 > 2 && b }
 
 # 三つの書き方
 
-`$`(var.title)
+$(var.title)
 
-`$`(self::filename)
+$(self::filename)
 
-`$`(#intro.tags)
+$(#intro.tags)
 
-`$`(1)
+$(1)
 
-`$`macro.gh(1)
+$macro.gh(1)
 
-`$`emoji("sparkles")
+$emoji("sparkles")
 
-{`$` "}" == x }
+{$ "}" == x }
 
-文章の中にも {`$` a + b } や `$`(var.title)、`$`slug-of(title) のように置ける。
+文章の中にも {$ a + b } や $(var.title)、$slug-of(title) のように置ける。
 
-- {`$` n - 1 }
-- `$`(var.title)
+- {$ n - 1 }
+- $(var.title)
 

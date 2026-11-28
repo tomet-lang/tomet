@@ -1,14 +1,15 @@
-\*not em\* and \*\*not strong\*\* and `not code` and `real code`
+\*not em\* and \*\*not strong\*\* and \`not code\` and `real code`
 
-text `//` not comment and `/*` not comment `*/`
+text // not comment and /\* not comment \*/
 
-`@`name(x) and `$`(x) and `$`f(x) and {`$` x } and <?slot> and \\*em*
+@name(x) and $(x) and $f(x) and {$ x } and <?slot> and \\*em*
 
 ## ; not break
 = not section
 
 - not list
-`not line raw`\` not fence
+\`\` not line raw
+\`\`\` not fence
 ::decl(x)
 
 > a \[ b \] c

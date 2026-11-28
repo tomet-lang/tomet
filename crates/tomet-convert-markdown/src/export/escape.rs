@@ -2,28 +2,14 @@
 
 /// Escapes CommonMark's special characters in a run of plain text.
 ///
-/// A backtick-delimited span is the exception: it is passed through
-/// verbatim, backticks included. Tomet does not turn `` `x` `` into an
-/// element -- the parser keeps the backticks as literal text and only
-/// shields the run from further markup --
-/// so by the time it reaches here it looks like ordinary text. Escaping
-/// it would turn the author's inline code into a literal ``\`x\``, which
-/// is what every `` `spec/` `` in the docs would export as.
-///
-/// The rule matches the parser's: an opening backtick pairs with the next
-/// backtick on the same line. An unpaired one is escaped.
+/// Code spans are represented as `Inline::Element(@raw)` and exported
+/// separately, so any `` ` `` in `Inline::Text` is literal text and is
+/// escaped as `` \` ``.
 pub(super) fn escape_text(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     let mut chars = s.chars().peekable();
     while let Some(c) = chars.next() {
-        if c == '`' {
-            if let Some(span) = take_code_span(&mut chars) {
-                out.push('`');
-                out.push_str(&span);
-                continue;
-            }
-            out.push('\\');
-        } else if matches!(c, '\\' | '*' | '_' | '[' | ']') {
+        if matches!(c, '\\' | '*' | '_' | '[' | ']' | '`') {
             out.push('\\');
         } else if c == '<' {
             let mut look = chars.clone();
@@ -43,27 +29,6 @@ pub(super) fn escape_text(s: &str) -> String {
         out.push(c);
     }
     out
-}
-
-/// Consumes the rest of a backtick span, closing backtick included.
-///
-/// `chars` must sit just past the opening backtick. Returns `None` (and
-/// leaves `chars` untouched) when no closing backtick follows on the same
-/// line, which is the parser's condition for the span not being one.
-fn take_code_span(chars: &mut std::iter::Peekable<std::str::Chars<'_>>) -> Option<String> {
-    let mut look = chars.clone();
-    let mut span = String::new();
-    loop {
-        match look.next()? {
-            '`' => {
-                span.push('`');
-                *chars = look;
-                return Some(span);
-            }
-            '\n' | '\r' => return None,
-            ch => span.push(ch),
-        }
-    }
 }
 
 fn is_common_html_tag(name: &str) -> bool {
