@@ -210,11 +210,7 @@ impl Version {
     /// - `0.0.2`, `0.0.2.0` -> `&[0, 0, 2]`
     /// - `0`, `0.0`, `0.0.0` -> `&[]`
     pub fn compatibility_track(&self) -> &[u64] {
-        let end = self
-            .parts
-            .iter()
-            .position(|&n| n != 0)
-            .map_or(0, |i| i + 1);
+        let end = self.parts.iter().position(|&n| n != 0).map_or(0, |i| i + 1);
         &self.parts[..end]
     }
 

@@ -21,12 +21,12 @@
 =[ 予約された値 ]
 
 @table
-|[ 名前       ][ 型           ][ 中身 ]
-|[ `self`     ][ 文書         ][ 式を書いたファイル（@file(tmtroot/spec/expressions/self.expr.tmt)） ]
-|[ `macro`    ][ 名前空間     ][ vault と文書の `::macro` で定義したマクロ（@file(tmtroot/spec/expressions/macro.expr.tmt)） ]
-|[ `var`      ][ Map          ][ vault と文書の `::var` で宣言した変数。値は `default`、作成時は `--var` が上書きする（@file(tmtroot/spec/elements/std.vars.element.tmt)） ]
-|[ `vault`    ][ ディレクトリ ][ vault のルート ]
-|[ `cache`    ][ 名前空間     ][ 外部キャッシュ（@file(tmtroot/spec/features/cache.tmt)） ]
+|[ 名前    ][ 型           ][ 中身 ]
+|[ `self`  ][ 文書         ][ 式を書いたファイル（@file(tmtroot/spec/expressions/self.expr.tmt)） ]
+|[ `macro` ][ 名前空間     ][ vault と文書の `::macro` で定義したマクロ（@file(tmtroot/spec/expressions/macro.expr.tmt)） ]
+|[ `var`   ][ Map          ][ vault と文書の `::var` で宣言した変数。値は `default`、作成時は `--var` が上書きする（@file(tmtroot/spec/elements/std.vars.element.tmt)） ]
+|[ `vault` ][ ディレクトリ ][ vault のルート ]
+|[ `cache` ][ 名前空間     ][ 外部キャッシュ（@file(tmtroot/spec/features/cache.tmt)） ]
 
 作成時だけの名前はない。`var` も文書の値なので、出力時に使える。作るたびに変わる値（新しい id、今の日時）は、名前ではなく型の席が埋める（@file(tmtroot/spec/features/blueprint.tmt)）。
 

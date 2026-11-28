@@ -443,9 +443,7 @@ fn parse_cache_inputs(
             Ok(out)
         }
         // Single-item `("scripts/deploy.sh")` parses as `Group(...)` in expressions.
-        EvalValue::Scalar(Scalar::Text(s))
-            if matches!(&expr.kind, InterpExprKind::Group(_)) =>
-        {
+        EvalValue::Scalar(Scalar::Text(s)) if matches!(&expr.kind, InterpExprKind::Group(_)) => {
             Ok(vec![s])
         }
         other => Err(EvalError::mismatch(

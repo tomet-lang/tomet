@@ -859,10 +859,9 @@ impl Default for LoadedVocabularies {
             declared_as: BTreeMap::new(),
         };
         for builtin in builtin_doc_vocabularies() {
-            loaded.declared_as.insert(
-                (builtin.namespace.clone(), None),
-                "<builtin>".to_string(),
-            );
+            loaded
+                .declared_as
+                .insert((builtin.namespace.clone(), None), "<builtin>".to_string());
             loaded
                 .by_namespace
                 .insert(builtin.namespace.clone(), vec![builtin]);
@@ -939,7 +938,10 @@ impl LoadedVocabularies {
             return;
         }
         self.declared_as.insert(key, label.to_string());
-        let list = self.by_namespace.entry(vocab.namespace.clone()).or_default();
+        let list = self
+            .by_namespace
+            .entry(vocab.namespace.clone())
+            .or_default();
         list.push(vocab);
         list.sort_by(|a, b| a.version.cmp(&b.version));
     }
@@ -1050,10 +1052,7 @@ impl Bindings {
     {
         let mut by_namespace: BTreeMap<String, Vec<Vocabulary>> = BTreeMap::new();
         for v in available {
-            by_namespace
-                .entry(v.namespace.clone())
-                .or_default()
-                .push(v);
+            by_namespace.entry(v.namespace.clone()).or_default().push(v);
         }
         for list in by_namespace.values_mut() {
             list.sort_by(|a, b| a.version.cmp(&b.version));
@@ -1076,9 +1075,7 @@ impl Bindings {
                         .cloned();
                     match matched {
                         Some(vocab) => Some(Ok(vocab)),
-                        None => Some(Err(
-                            candidates.iter().map(|v| v.version.clone()).collect()
-                        )),
+                        None => Some(Err(candidates.iter().map(|v| v.version.clone()).collect())),
                     }
                 }
             }
@@ -1091,8 +1088,12 @@ impl Bindings {
             .header
             .iter()
             .enumerate()
-            .find(|(_, d)| classify_declaration_lenient(d) == ElementKind::Declaration(DeclKind::Kind))
-            .and_then(|(idx, d)| tomet_declaration::Declaration::from_ast(d).map(|decl| (idx, decl)))
+            .find(|(_, d)| {
+                classify_declaration_lenient(d) == ElementKind::Declaration(DeclKind::Kind)
+            })
+            .and_then(|(idx, d)| {
+                tomet_declaration::Declaration::from_ast(d).map(|decl| (idx, decl))
+            })
             && let Some(kind_name) = tomet_declaration::kind_name(&decl)
         {
             let requested = tomet_declaration::kind_version(&decl);

@@ -267,10 +267,7 @@ impl TypeArgValue {
     }
 
     /// References a parameterized built-in type (e.g. `list(string)`).
-    pub fn type_with(
-        name: impl Into<String>,
-        args: impl IntoIterator<Item = TypeArg>,
-    ) -> Self {
+    pub fn type_with(name: impl Into<String>, args: impl IntoIterator<Item = TypeArg>) -> Self {
         Self::Type {
             name: name.into(),
             args: args.into_iter().collect(),
@@ -334,10 +331,7 @@ impl SeatExpr {
     }
 
     /// Creates a parameterized built-in type seat (`<$name(args...)>`).
-    pub fn builtin_with(
-        name: impl Into<String>,
-        args: impl IntoIterator<Item = TypeArg>,
-    ) -> Self {
+    pub fn builtin_with(name: impl Into<String>, args: impl IntoIterator<Item = TypeArg>) -> Self {
         Self::Builtin {
             name: name.into(),
             args: args.into_iter().collect(),
@@ -491,10 +485,7 @@ impl EnumVariantExpr {
     }
 
     /// Creates a parameterized built-in type variant (`list(string)`, etc.).
-    pub fn type_with(
-        name: impl Into<String>,
-        args: impl IntoIterator<Item = TypeArg>,
-    ) -> Self {
+    pub fn type_with(name: impl Into<String>, args: impl IntoIterator<Item = TypeArg>) -> Self {
         Self::Type {
             name: name.into(),
             args: args.into_iter().collect(),
@@ -519,10 +510,7 @@ impl From<Scalar> for EnumVariantExpr {
 }
 
 fn upsert_named_arg(args: &mut Vec<TypeArg>, key: &str, value: TypeArgValue) {
-    if let Some(existing) = args
-        .iter_mut()
-        .find(|arg| arg.name.as_deref() == Some(key))
-    {
+    if let Some(existing) = args.iter_mut().find(|arg| arg.name.as_deref() == Some(key)) {
         existing.value = value;
     } else {
         args.push(TypeArg::named(key, value));
@@ -644,8 +632,7 @@ fn seat_expr_to_interp(seat: &SeatExpr) -> InterpExpr {
             optional,
             default,
         } => {
-            let mut args: Vec<InterpExpr> =
-                variants.iter().map(enum_variant_to_interp).collect();
+            let mut args: Vec<InterpExpr> = variants.iter().map(enum_variant_to_interp).collect();
             if *optional {
                 args.push(named_interp("optional", literal_interp(Scalar::Bool(true))));
             }
@@ -793,7 +780,10 @@ pub fn render(spec: &CtmtBlueprintSpec, config: &PrinterConfig) -> String {
 
     let mut header_lines = Vec::new();
     header_lines.push(format!("::kind({})", render_decl_arg("blueprint")));
-    header_lines.push(format!("::blueprint({})", render_decl_arg(&spec.target_kind)));
+    header_lines.push(format!(
+        "::blueprint({})",
+        render_decl_arg(&spec.target_kind)
+    ));
     for ns in &spec.uses {
         header_lines.push(format!("::use({})", render_decl_arg(ns)));
     }
@@ -962,9 +952,8 @@ fn should_render_inline(tuple: &TupleSpec, entries: &[String]) -> bool {
     if entries.len() > INLINE_TUPLE_MAX_ENTRIES {
         return false;
     }
-    let width: usize = entries.iter().map(|e| e.len()).sum::<usize>()
-        + entries.len().saturating_sub(1) * 2
-        + 2;
+    let width: usize =
+        entries.iter().map(|e| e.len()).sum::<usize>() + entries.len().saturating_sub(1) * 2 + 2;
     width <= INLINE_TUPLE_MAX_WIDTH
 }
 
@@ -1098,7 +1087,10 @@ mod tests {
             schema_from_rendered.header_attrs.len(),
             schema_from_ast.header_attrs.len()
         );
-        assert_eq!(schema_from_rendered.body.fixed.len(), schema_from_ast.body.fixed.len());
+        assert_eq!(
+            schema_from_rendered.body.fixed.len(),
+            schema_from_ast.body.fixed.len()
+        );
         assert_eq!(
             schema_from_rendered.body.dynamic.is_some(),
             schema_from_ast.body.dynamic.is_some()
@@ -1176,73 +1168,66 @@ mod tests {
         )
         .expect("invalid manifest parses");
         let bad_bindings = Bindings::for_document(&invalid_manifest, [vocab]);
-        let bad_errs = validate_ctmt_against_blueprint(&invalid_manifest, &parsed_bp, &bad_bindings);
+        let bad_errs =
+            validate_ctmt_against_blueprint(&invalid_manifest, &parsed_bp, &bad_bindings);
         assert_eq!(bad_errs.len(), 6, "expected 6 errors, got: {bad_errs:?}");
     }
 
     #[test]
     fn renders_single_positional_seat_tuples_and_literals() {
-        let spec = CtmtBlueprintSpec::new("demo")
-            .use_vocab("catasto")
-            .body(
-                TupleSpec::map()
-                    .fixed("tags", TupleSpec::list(SeatExpr::string()))
-                    .fixed(
-                        "items",
-                        TupleSpec::list(SeatExpr::enum_of([
-                            EnumVariantExpr::text("a"),
-                            EnumVariantExpr::text("b"),
-                        ])),
-                    )
-                    .fixed(
-                        "pair",
-                        TupleSpec::tuple([
-                            SeatExpr::int().into(),
-                            SeatExpr::bool().optional().into(),
-                        ]),
-                    )
-                    .fixed(
-                        "single_pos_in_enum",
-                        SeatExpr::enum_of([
-                            EnumVariantExpr::Literal(Scalar::None),
-                            EnumVariantExpr::tuple(TupleSpec::list(SeatExpr::string())),
-                        ]),
-                    )
-                    .fixed(
-                        "single_named_in_enum",
-                        SeatExpr::enum_of([EnumVariantExpr::tuple(
-                            TupleSpec::map().fixed("flag", SeatExpr::bool().optional()),
-                        )]),
-                    )
-                    .fixed(
-                        "version",
-                        SeatExpr::builtin_with(
-                            "string",
-                            [
-                                TypeArg::optional(true),
-                                TypeArg::default_value(TypeArgValue::text("1.0.0")),
-                            ],
-                        ),
-                    )
-                    .fixed("kind_tag", ValueSpec::Literal(Scalar::Text("v1".into())))
-                    .fixed(
-                        "created",
-                        SeatExpr::date().default_value(Scalar::Auto),
-                    )
-                    .fixed(
-                        "labels",
-                        SeatExpr::builtin_with(
-                            "list",
-                            [
-                                TypeArg::positional(TypeArgValue::ty("string")),
-                                TypeArg::default_value(TypeArgValue::seq([
-                                    TypeArgValue::text("a"),
-                                    TypeArgValue::text("b"),
-                                ])),
-                            ],
-                        ),
+        let spec = CtmtBlueprintSpec::new("demo").use_vocab("catasto").body(
+            TupleSpec::map()
+                .fixed("tags", TupleSpec::list(SeatExpr::string()))
+                .fixed(
+                    "items",
+                    TupleSpec::list(SeatExpr::enum_of([
+                        EnumVariantExpr::text("a"),
+                        EnumVariantExpr::text("b"),
+                    ])),
+                )
+                .fixed(
+                    "pair",
+                    TupleSpec::tuple([SeatExpr::int().into(), SeatExpr::bool().optional().into()]),
+                )
+                .fixed(
+                    "single_pos_in_enum",
+                    SeatExpr::enum_of([
+                        EnumVariantExpr::Literal(Scalar::None),
+                        EnumVariantExpr::tuple(TupleSpec::list(SeatExpr::string())),
+                    ]),
+                )
+                .fixed(
+                    "single_named_in_enum",
+                    SeatExpr::enum_of([EnumVariantExpr::tuple(
+                        TupleSpec::map().fixed("flag", SeatExpr::bool().optional()),
+                    )]),
+                )
+                .fixed(
+                    "version",
+                    SeatExpr::builtin_with(
+                        "string",
+                        [
+                            TypeArg::optional(true),
+                            TypeArg::default_value(TypeArgValue::text("1.0.0")),
+                        ],
                     ),
-            );
+                )
+                .fixed("kind_tag", ValueSpec::Literal(Scalar::Text("v1".into())))
+                .fixed("created", SeatExpr::date().default_value(Scalar::Auto))
+                .fixed(
+                    "labels",
+                    SeatExpr::builtin_with(
+                        "list",
+                        [
+                            TypeArg::positional(TypeArgValue::ty("string")),
+                            TypeArg::default_value(TypeArgValue::seq([
+                                TypeArgValue::text("a"),
+                                TypeArgValue::text("b"),
+                            ])),
+                        ],
+                    ),
+                ),
+        );
 
         let rendered = render(&spec, &PrinterConfig::default());
         let parsed = tomet_ast_parser::parse_data_file(&rendered).expect("parses");
@@ -1284,14 +1269,16 @@ kind_tag: "v1"
 
     #[test]
     fn seat_tuple_in_value_position_renders_as_valid_cotomet_tuple() {
-        let spec = CtmtBlueprintSpec::new("demo").body(TupleSpec::map().fixed(
-            "opt",
-            ValueSpec::Seat(SeatExpr::tuple(
-                TupleSpec::new()
-                    .positional(SeatExpr::int())
-                    .fixed("label", SeatExpr::string().optional()),
-            )),
-        ));
+        let spec = CtmtBlueprintSpec::new("demo").body(
+            TupleSpec::map().fixed(
+                "opt",
+                ValueSpec::Seat(SeatExpr::tuple(
+                    TupleSpec::new()
+                        .positional(SeatExpr::int())
+                        .fixed("label", SeatExpr::string().optional()),
+                )),
+            ),
+        );
         let rendered = render(&spec, &PrinterConfig::default());
         assert!(rendered.contains("opt: (<$int>, label: <$string(optional: true)>)"));
         let parsed = tomet_ast_parser::parse_data_file(&rendered).expect("parses");

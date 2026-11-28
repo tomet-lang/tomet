@@ -20,11 +20,8 @@ fn eval_with_resolver(src: &str, resolver: &dyn Resolver) -> Result<EvalValue, E
 
 #[test]
 fn cache_returns_scalar_text() {
-    let resolver = MemoryResolver::new().with_cache(
-        "command",
-        "git rev-parse --short HEAD",
-        text("a1b2c3d"),
-    );
+    let resolver =
+        MemoryResolver::new().with_cache("command", "git rev-parse --short HEAD", text("a1b2c3d"));
     assert_eq!(
         eval_with_resolver(r#"cache.command("git rev-parse --short HEAD")"#, &resolver),
         Ok(text("a1b2c3d"))
@@ -52,8 +49,11 @@ fn cache_composes_with_raw_fragment() {
         &resolver,
     )
     .unwrap();
-    let expected = eval_with_resolver(r#"raw("Usage: tomet [COMMAND]\n", lang: "text")"#, &resolver)
-        .unwrap();
+    let expected = eval_with_resolver(
+        r#"raw("Usage: tomet [COMMAND]\n", lang: "text")"#,
+        &resolver,
+    )
+    .unwrap();
     assert_eq!(val, expected);
 }
 
@@ -185,8 +185,16 @@ fn cache_rejects_uncalled_member_and_bad_arguments() {
     ));
     assert!(eval_with_resolver(r#"cache.command("k", inputs: (a: "x"))"#, &resolver).is_err());
     assert!(eval_with_resolver(r#"cache.command("k", unknown: 1)"#, &resolver).is_err());
-    assert!(eval_with_resolver(r#"cache.command("k", local: true, local: false)"#, &resolver).is_err());
-    assert!(eval_with_resolver(r#"cache.command("k", inputs: (), inputs: ())"#, &resolver).is_err());
+    assert!(
+        eval_with_resolver(
+            r#"cache.command("k", local: true, local: false)"#,
+            &resolver
+        )
+        .is_err()
+    );
+    assert!(
+        eval_with_resolver(r#"cache.command("k", inputs: (), inputs: ())"#, &resolver).is_err()
+    );
 
     // Missing cache entry / NoResolver
     assert!(matches!(

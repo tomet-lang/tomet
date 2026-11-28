@@ -5,10 +5,10 @@ use std::path::{Path, PathBuf};
 
 use clap::ValueEnum;
 
-pub mod schema;
-pub mod typescript;
 pub mod cli;
 pub mod config;
+pub mod schema;
+pub mod typescript;
 pub mod util;
 
 use util::config_for_output;
@@ -67,9 +67,7 @@ pub fn spec_cmd(
 /// Writes (or checks) the schema documents of the AST and of the bindings into the directory `out`.
 fn schema_cmd(out: Option<&Path>, check: bool) -> anyhow::Result<()> {
     let Some(out) = out else {
-        anyhow::bail!(
-            "`schema` writes one file per schema: give the directory with --out <DIR>"
-        );
+        anyhow::bail!("`schema` writes one file per schema: give the directory with --out <DIR>");
     };
     let regenerate = format!("tomet spec schema --out {}", out.display());
     for (file, content) in schema::render() {

@@ -41,7 +41,10 @@ export class Vault {
    * and the diagnostics about the document. Throws if the document does not parse; the message starts
    * with `line:column:`.
    */
-  processFile(sourceOrFile: string | File, options?: ProcessOptions): ProcessedFile;
+  processFile(
+    sourceOrFile: string | File,
+    options?: ProcessOptions,
+  ): ProcessedFile;
 
   /**
    * Validate `.tmt` source text or a `File` AST object the way `tomet check` does, in this vault.

@@ -268,9 +268,7 @@ mod tests {
 
     #[test]
     fn a_registry_entry_that_is_not_a_file_registers_nothing() {
-        let cfg = Config::from_layers([&layer(
-            "::vocabulary(@file(deck.tmt), 3, @link(x))\n",
-        )]);
+        let cfg = Config::from_layers([&layer("::vocabulary(@file(deck.tmt), 3, @link(x))\n")]);
         assert_eq!(cfg.registry.vocabularies, vec!["deck.tmt".to_string()]);
     }
 

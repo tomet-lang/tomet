@@ -13,12 +13,12 @@ publish              = false
 schema = ["dep:schemars", "tomet-ast/schema", "tomet-span/schema"]
 
 [dependencies]
-tomet = { workspace = true, features = ["html", "highlight", "links"] }
-tomet-ast      = { workspace = true }
-tomet-eval     = { workspace = true }
-tomet-links    = { workspace = true }
-tomet-position = { workspace = true }
-tomet-span     = { workspace = true }
+tomet           = { workspace = true, features = ["html", "highlight", "links"] }
+tomet-ast       = { workspace = true }
+tomet-eval      = { workspace = true }
+tomet-links     = { workspace = true }
+tomet-position  = { workspace = true }
+tomet-span      = { workspace = true }
 tomet-transform = { workspace = true }
 #--- Crates.io ---
 regex    = { workspace = true }

@@ -191,10 +191,7 @@ fn parse_one_wikilink(result: &mut Vec<Inline>, remaining: &mut &str, start_idx:
         if text_end_idx > 0 {
             let segment = &remaining[..text_end_idx];
             if !segment.is_empty() {
-                result.push(Inline::Text(Text::new(
-                    segment.to_string(),
-                    Span::dummy(),
-                )));
+                result.push(Inline::Text(Text::new(segment.to_string(), Span::dummy())));
             }
         }
 
@@ -229,10 +226,7 @@ fn parse_one_wikilink(result: &mut Vec<Inline>, remaining: &mut &str, start_idx:
                 Value::Scalar(Scalar::Text(target_key_value(target))),
             )]));
             el.content = Some(vec![Block::Paragraph(tomet_ast::Paragraph::new(
-                vec![Inline::Text(Text::new(
-                    display.to_string(),
-                    Span::dummy(),
-                ))],
+                vec![Inline::Text(Text::new(display.to_string(), Span::dummy()))],
                 Span::dummy(),
             ))]);
             el
@@ -251,10 +245,7 @@ fn parse_one_wikilink(result: &mut Vec<Inline>, remaining: &mut &str, start_idx:
     } else {
         let segment = &remaining[..start_idx + 2];
         if !segment.is_empty() {
-            result.push(Inline::Text(Text::new(
-                segment.to_string(),
-                Span::dummy(),
-            )));
+            result.push(Inline::Text(Text::new(segment.to_string(), Span::dummy())));
         }
         *remaining = &remaining[start_idx + 2..];
     }

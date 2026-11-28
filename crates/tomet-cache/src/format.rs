@@ -82,8 +82,8 @@ pub fn parse_cache_entry(
     src: &str,
     expected_key: Option<&str>,
 ) -> Result<CacheEntry, CacheParseError> {
-    let file =
-        tomet_ast_parser::parse_data_file(src).map_err(|e| CacheParseError::Syntax(e.to_string()))?;
+    let file = tomet_ast_parser::parse_data_file(src)
+        .map_err(|e| CacheParseError::Syntax(e.to_string()))?;
 
     if let Some((span, message)) = find_not_data(&file.body) {
         let at = LineIndex::new(src).line_col(span.start);
@@ -249,8 +249,9 @@ exit_code: 0
 
         for entry in cases {
             let formatted = format_cache_entry(&entry);
-            let parsed = parse_cache_entry(&formatted, Some(&entry.key))
-                .unwrap_or_else(|e| panic!("failed to round-trip {:?}: {e}\n{formatted}", entry.key));
+            let parsed = parse_cache_entry(&formatted, Some(&entry.key)).unwrap_or_else(|e| {
+                panic!("failed to round-trip {:?}: {e}\n{formatted}", entry.key)
+            });
             assert_eq!(parsed, entry);
         }
     }
@@ -280,7 +281,10 @@ exit_code: 0
             Err(CacheParseError::MissingValue)
         );
         assert_eq!(
-            parse_cache_entry("::kind(cache)\nkey: \"actual\"\nvalue: \"b\"\n", Some("expected")),
+            parse_cache_entry(
+                "::kind(cache)\nkey: \"actual\"\nvalue: \"b\"\n",
+                Some("expected")
+            ),
             Err(CacheParseError::KeyMismatch {
                 expected: "expected".into(),
                 found: "actual".into()

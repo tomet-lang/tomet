@@ -350,10 +350,11 @@ fn check_vocabulary(
                 Problem::InvalidDefinition {
                     declaration: name,
                     name: key.to_string(),
-                    reason: "a vocabulary registration takes `@file(...)` entries without keys, as \
+                    reason:
+                        "a vocabulary registration takes `@file(...)` entries without keys, as \
                              `::vocabulary(@file(...))` -- the vocabulary file names its own \
                              namespace"
-                        .to_string(),
+                            .to_string(),
                 },
             ));
         }
@@ -1108,7 +1109,10 @@ mod tests {
     #[test]
     fn a_vocabulary_header_names_itself_positionally_and_registers_as_file_list() {
         assert!(problems_of("::vocabulary(deck, version: \"0.1.0\")\n").is_empty());
-        assert!(problems_of("::vocabulary(namespace: deck, version: \"0.1.0\", open: true)\n").is_empty());
+        assert!(
+            problems_of("::vocabulary(namespace: deck, version: \"0.1.0\", open: true)\n")
+                .is_empty()
+        );
         assert!(problems_of("::vocabulary(@file(deck@0.1.0.vocabulary.tmt))\n").is_empty());
         assert!(
             problems_of(
