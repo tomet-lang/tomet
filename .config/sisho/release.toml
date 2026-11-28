@@ -1,0 +1,11 @@
+[[version_files]]
+path = "bindings/schema/ast.schema.json"
+pattern = '/schemas/(?<version>[^/]+)/ast\.schema\.json"'
+
+[[version_files]]
+path = "bindings/schema/binding.schema.json"
+pattern = '/schemas/(?<version>[^/]+)/binding\.schema\.json"'
+
+[[version_files]]
+path = "bindings/schema/plain.schema.json"
+pattern = '/schemas/(?<version>[^/]+)/plain\.schema\.json"'
