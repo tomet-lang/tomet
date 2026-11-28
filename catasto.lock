@@ -64,42 +64,6 @@
       },
       "commit": "f5917d73c8cc20837a93d826828a9df67471ba58"
     },
-    "editors/vscode/LICENSE-APACHE": {
-      "sha256": "a549c19a5c34ad57b10e336bdfad9cb6040c2fc311ed217f01c7a9c4ddee6015",
-      "source": {
-        "git": "https://github.com/tomet-lang/commonfiles.git",
-        "rev": "main",
-        "path": "base/LICENSE-APACHE"
-      },
-      "commit": "f5917d73c8cc20837a93d826828a9df67471ba58"
-    },
-    "editors/vscode/LICENSE-MIT": {
-      "sha256": "24d88f36f2620d2b18d70bc2136e103b1f9910a63a4614d94404577b2a41f5a0",
-      "source": {
-        "git": "https://github.com/tomet-lang/commonfiles.git",
-        "rev": "main",
-        "path": "base/LICENSE-MIT"
-      },
-      "commit": "f5917d73c8cc20837a93d826828a9df67471ba58"
-    },
-    "editors/zed/LICENSE-APACHE": {
-      "sha256": "a549c19a5c34ad57b10e336bdfad9cb6040c2fc311ed217f01c7a9c4ddee6015",
-      "source": {
-        "git": "https://github.com/tomet-lang/commonfiles.git",
-        "rev": "main",
-        "path": "base/LICENSE-APACHE"
-      },
-      "commit": "f5917d73c8cc20837a93d826828a9df67471ba58"
-    },
-    "editors/zed/LICENSE-MIT": {
-      "sha256": "24d88f36f2620d2b18d70bc2136e103b1f9910a63a4614d94404577b2a41f5a0",
-      "source": {
-        "git": "https://github.com/tomet-lang/commonfiles.git",
-        "rev": "main",
-        "path": "base/LICENSE-MIT"
-      },
-      "commit": "f5917d73c8cc20837a93d826828a9df67471ba58"
-    },
     "nix/formatter.nix": {
       "sha256": "a8868cd1cda64877a3dc4986f5ec45fc1390aba49a6fa41846ca865438844772",
       "source": {
@@ -199,41 +163,41 @@
       },
       "commit": "f5917d73c8cc20837a93d826828a9df67471ba58"
     },
-    "tmtroot/schema/catasto@1.0.0.blueprint.ctmt": {
-      "sha256": "1fdf340842664a081c66ecebf956fb0e1a17483820ced2677242572e8b278001",
+    "tmtroot/schema/catasto@0.1.0.blueprint.ctmt": {
+      "sha256": "4e723aac057079cf32c49321320ff85c7e5ff02b261b061c9a563370271bf306",
       "source": {
         "git": "https://github.com/tomet-lang/fs-catasto.git",
         "rev": "main",
-        "path": "tmtroot/schema/catasto@1.0.0.blueprint.ctmt"
+        "path": "tmtroot/schema/catasto@0.1.0.blueprint.ctmt"
       },
-      "commit": "2406efd95617d2edbf25badb41f75e44a86b5e51"
+      "commit": "eb28aacc196c30f9ae45e20fabaf123da3267442"
     },
-    "tmtroot/schema/catasto@1.0.0.vocabulary.tmt": {
-      "sha256": "3259c87a389a1bf6ab279c195ef330f6600bdb551c0a768f38a338b7d9787be5",
+    "tmtroot/schema/catasto@0.1.0.vocabulary.tmt": {
+      "sha256": "5286fd67b4df2e7629ccd70ae12b1156e97a5870abfbc025678e9c2fe52c4d17",
       "source": {
         "git": "https://github.com/tomet-lang/fs-catasto.git",
         "rev": "main",
-        "path": "tmtroot/schema/catasto@1.0.0.vocabulary.tmt"
+        "path": "tmtroot/schema/catasto@0.1.0.vocabulary.tmt"
       },
-      "commit": "2406efd95617d2edbf25badb41f75e44a86b5e51"
+      "commit": "eb28aacc196c30f9ae45e20fabaf123da3267442"
     },
-    "tmtroot/schema/rust@1.0.0.vocabulary.tmt": {
-      "sha256": "41b022ca9a034d7894d041039fc85fb793a4e5149da52ccc3191e88056430209",
+    "tmtroot/schema/rust@0.1.0.vocabulary.tmt": {
+      "sha256": "a34a84db3416f5647ad877ba312973c42a8240adc17c73cc6841121d0c1acd02",
       "source": {
         "git": "https://github.com/tomet-lang/vocabularies.git",
         "rev": "main",
-        "path": "vocabularies/rust/rust@1.0.0.vocabulary.tmt"
+        "path": "vocabularies/rust/rust@0.1.0.vocabulary.tmt"
       },
-      "commit": "7c8a43e240bfb5680d24e9711c4a42f09df4e75f"
+      "commit": "373d3b5ba079666d9af19250c0c05d198b723330"
     },
-    "tmtroot/schema/writ@1.0.0.vocabulary.tmt": {
-      "sha256": "2662a7f93d70d90f0e6de79a333036a01e89875b6ceeb11f5a7207e263ef4677",
+    "tmtroot/schema/writ@0.1.0.vocabulary.tmt": {
+      "sha256": "65273b2ab397a2261ef9932c7a4bc3620c36e08dd7a2e3fd546851fca17e37da",
       "source": {
         "git": "https://github.com/tomet-lang/vocabularies.git",
         "rev": "main",
-        "path": "vocabularies/writ/writ@1.0.0.vocabulary.tmt"
+        "path": "vocabularies/writ/writ@0.1.0.vocabulary.tmt"
       },
-      "commit": "7c8a43e240bfb5680d24e9711c4a42f09df4e75f"
+      "commit": "373d3b5ba079666d9af19250c0c05d198b723330"
     }
   }
 }

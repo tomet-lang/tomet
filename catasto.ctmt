@@ -1,8 +1,8 @@
 ::kind(catasto, version: "0.1.0")
 ::upstream(
-  commonfiles:  catasto.git("https://github.com/tomet-lang/commonfiles.git", rev: main, root: base)
-  vocabularies: catasto.git("https://github.com/tomet-lang/vocabularies.git", rev: main, root: vocabularies)
-  fs_catasto:   catasto.git("https://github.com/tomet-lang/fs-catasto.git", rev: "main", root: "tmtroot/schema")
+  commonfiles:  catasto.git("https://github.com/tomet-lang/commonfiles.git", rev: main, path: base)
+  vocabularies: catasto.git("https://github.com/tomet-lang/vocabularies.git", rev: main, path: vocabularies)
+  fs_catasto:   catasto.git("https://github.com/tomet-lang/fs-catasto.git", rev: "main", path: "tmtroot/schema")
 )
 
 // --- Tomet ---
