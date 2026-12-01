@@ -21,10 +21,10 @@
 ``     about: | 日記の題。
 ``   )
 `` )
+`` ::id(<$uuid(default: auto)>)
 `` ::meta(
-``   id: ${generate.uuid()}
-``   date: ${generate.now().format("YYYY-MM-DD")}
-``   title: ${var.title}
+``   date: <$date(default: auto)>
+``   title: $(var.title)
 `` )
 ``
 `` #[ TODO ]#(todo)
@@ -33,14 +33,16 @@
 `` #[ Review ]#(review)
 ```
 
-**置き場所は自由で、代わりに vault が宣言する。** 設定の `blueprints` にパスを並べ、各ファイルは `::blueprint(X)` で自分の名前を名乗る。慣習でファイルを探しにいくことはしない —— 探して当たらなかったことは見えないが、宣言したパスが無いことは見えるため。
+**置き場所は自由で、代わりに vault が宣言する。** vault の設定の `::blueprint` にパスを並べ（設定の上の名前は `blueprints`）、各ファイルは `::blueprint(X)` で自分の名前を名乗る。慣習でファイルを探しにいくことはしない —— 探して当たらなかったことは見えないが、宣言したパスが無いことは見えるため。
 
 ```tm
-`` blueprints: (
-``   ".tomet/blueprints/daily-note.blueprint.tmt"
-``   "docs/examples/blueprints/rfc.blueprint.tmt"
+`` ::blueprint(
+``   daily-note: @file(.tomet/blueprints/daily-note.blueprint.tmt)
+``   rfc: @file(docs/examples/blueprints/rfc.blueprint.tmt)
 `` )
 ```
+
+設定の `::blueprint` のキーは、設定を重ねたときに、どの項目を上書きするかを決めるためのもの。`tomet new --blueprint` が引く名前は、ファイルが名乗る `::blueprint(X)` のほう。
 
 =[ 2. ブループリントからのドキュメント生成 (CLI) ]
 
@@ -57,17 +59,27 @@
 `` tomet new --list
 ```
 
-=[ 3. 動的変数と組み込み関数 ]
+=[ 3. 作るときに入る値 ]
 
-ブループリント内では `${...}` 式を使用して、生成時に動的な値を展開できます。呼ぶたびに結果が変わる関数は `generate` 名前空間に集められ、作成時（`tomet new`）にだけ使えます。出力時に書くと「作成時専用」のエラーになります（@file(tmtroot/spec/expressions/func.expr.tmt)）。
+作るときに値が入る場所は、二通りある。作るたびに変わる値は型の席、ブループリントの入力や作る文書から決まる値は式。
 
-- `${generate.uuid()}`: 新しいUUID v4文字列を生成。
-- `${generate.now()}`: 今の日時（RFC 3339）を生成。
-- `${generate.now().format("YYYY-MM-DD")}`: 日時を整形する。`.format` は渡された日時を整形するだけの純粋なメソッド（書式の記号は @file(tmtroot/spec/expressions/types.expr.tmt)）。
-- `${self::filename}`: 作成先ファイル名。
-- `${var.title}`: `::var` が宣言した変数。値は CLI の `--var title=...` か、宣言の `default`。`default` が無ければ必須。
+==[ 型の席 ]
 
-ブループリントが受け取る入力は、`::var` が宣言したものだけ（@file(tmtroot/spec/elements/std.vars.element.tmt)）。宣言にない名前を `--var` で渡すとエラーになり、宣言にない `${var.x}` は `tomet check` が報告する。
+`<$型(...)>` は、そこに何の型の値が入り、値がどこから来るかを書く。作った文書には席は残らず、`tomet new` がすべて埋める。
+
+- `default: auto`: 作るときに作る。`uuid`、`nanoid` は新しい id、`datetime`、`date` は今の日時。日時のオフセットは、設定が `created`（なければ `modified`）に宣言したもの、なければ UTC。1つの文書の中の席は、すべて同じ時刻になる。
+- `default` に値を書いた席は、その値（`<$int(default: 3)>`）。
+- `default` の無い席は、値の出どころがない。
+- 値の位置（`::meta(id: ...)`）の席には、値がそのまま入る。文章の中や、行ひとつのブロックの席には、テキストになる値だけが入る。
+
+埋められない席が1つでもあれば、`tomet new` は文書を作らない。埋められない席をすべて、ブループリントの位置を付けて報告し、ファイルもディレクトリも作らない。細部は実装（@file(crates/tomet-transform/src/seats.rs)）が正。
+
+==[ 式 ]
+
+- `$(var.title)`: `::var` が宣言した変数。値は CLI の `--var title=...` か、宣言の `default`。`default` が無ければ必須。
+- `$(self::filename)`: 作成先ファイル名。作るときの `self` は、作る文書（@file(tmtroot/spec/expressions/self.expr.tmt)）。
+
+ブループリントが受け取る入力は、`::var` が宣言したものだけ（@file(tmtroot/spec/elements/std.vars.element.tmt)）。宣言にない名前を `--var` で渡すとエラーになり、宣言にない `$(var.x)` は `tomet check` が報告する。
 
 UUID の形式の検査は式ではなく、フィールドの型（`type: uuid`）で行います。
 

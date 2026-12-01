@@ -1,5 +1,5 @@
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use rayon::prelude::*;
 use tomet_load::Vault;
@@ -144,9 +144,9 @@ pub(crate) struct ExportSettings<'a> {
 /// Determines which formats a document is exported to and where each is written,
 /// according to the document's `::export` configuration and the run's settings.
 ///
-/// Returns pairs of `(ExportType, Option<PathBuf>)`. A destination of `None` indicates
+/// Returns pairs of `(ExportType, destination)`. A destination of `Ok(None)` indicates
 /// that output goes to stdout (when a single format is exported and no output path is declared
-/// or overridden).
+/// or overridden); `Err` is a declared path refused by [`declared_export_path`].
 ///
 /// Output destination rules for `--out`:
 /// - In a directory export:
@@ -160,14 +160,15 @@ pub(crate) struct ExportSettings<'a> {
 ///     a trailing slash (`/` or `\`), `--out` is treated as a directory: `DIR/<stem>.<ext>`.
 ///   - Otherwise, `--out` is treated as the output file path.
 /// - Fallback when `--out` does not apply:
-///   - If the document declares an export path in `::export`, it is resolved relative to the project root.
+///   - If the document declares an export path in `::export`, it is resolved relative to the
+///     project root, and must stay inside it ([`declared_export_path`]).
 ///   - Otherwise, if exactly one format is exported, output goes to stdout (`None`).
 ///   - If multiple formats are exported without declared paths, each is written to `{stem}.{ext}`.
 pub(crate) fn document_export_destinations(
     doc: &tomet_ast::File,
     file_path: &Path,
     settings: &ExportSettings<'_>,
-) -> Vec<(ExportType, Option<PathBuf>)> {
+) -> Vec<(ExportType, Result<Option<PathBuf>, String>)> {
     let file_doc_ref = settings.vault.doc_ref(file_path);
 
     // Compute scope-specific directory/target info once.
@@ -275,22 +276,92 @@ pub(crate) fn document_export_destinations(
 
             // Shared fallback when `--out` does not impose a destination
             let out_path = if let Some(p) = out_override {
-                Some(p)
+                Ok(Some(p))
             } else if let Some(cfg_path) = config.export_path_for(&target) {
-                Some(tomet_indexer::resolve_document_relative(
-                    file_path,
-                    cfg_path,
-                    settings.project_root,
-                ))
+                declared_export_path(file_path, cfg_path, settings.project_root).map(Some)
             } else if targets_len == 1 {
-                None
+                Ok(None)
             } else {
-                Some(PathBuf::from(format!("{stem}.{ext}")))
+                Ok(Some(PathBuf::from(format!("{stem}.{ext}"))))
             };
 
             (target, out_path)
         })
         .collect()
+}
+
+/// Where a document's declared `::export(path: ...)` writes, or why it may not.
+///
+/// The declared path is the document's choice, and exporting a vault someone else wrote (a
+/// clone) must not let its documents write anywhere they like. So a declared path stays inside
+/// the project root: an absolute path is refused outright (it names a place on one machine),
+/// and so is one that `..` or a symlink takes out of the root. `--out` is not held to this:
+/// whoever runs the command chose it.
+///
+/// The check is made on absolute, real locations, so the answer does not depend on how the
+/// vault was named on the command line (`.` or an absolute path). The path returned keeps the
+/// spelling of `project_root`, as before.
+fn declared_export_path(
+    file_path: &Path,
+    declared: &str,
+    project_root: &Path,
+) -> Result<PathBuf, String> {
+    let refused = |why: &str| {
+        format!(
+            "export path \"{declared}\" {why}; a declared export path must stay inside the vault \
+             (use --out to write elsewhere)"
+        )
+    };
+    if Path::new(declared)
+        .components()
+        .any(|c| matches!(c, Component::Prefix(_) | Component::RootDir))
+    {
+        return Err(refused("is absolute"));
+    }
+    let root = lexical_absolute(project_root);
+    let dest =
+        tomet_indexer::resolve_document_relative(&lexical_absolute(file_path), declared, &root);
+    let leaves = || refused(&format!("leaves the vault ({})", root.display()));
+    if !dest.starts_with(&root) {
+        return Err(leaves());
+    }
+    let real_root = fs::canonicalize(&root)
+        .map_err(|e| refused(&format!("cannot be checked ({}: {e})", root.display())))?;
+    let real_dest = real_location(&dest)
+        .map_err(|e| refused(&format!("cannot be checked ({}: {e})", dest.display())))?;
+    if !real_dest.starts_with(&real_root) {
+        return Err(leaves());
+    }
+    let inside = dest
+        .strip_prefix(&root)
+        .expect("`dest` was checked to start with `root`");
+    Ok(project_root.join(inside))
+}
+
+/// `path` made absolute against the working directory, with `.` and `..` folded away by
+/// spelling alone (symlinks are [`real_location`]'s).
+fn lexical_absolute(path: &Path) -> PathBuf {
+    let abs = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
+    tomet_indexer::normalize_join(Path::new(""), &abs)
+}
+
+/// Where the absolute `path` really is on disk: its deepest part that exists (as a file, a
+/// directory or a link), with every symlink resolved, and then the rest of it. The rest does not
+/// exist yet, so no link can be hiding in it. A dangling link is an error, since where it would
+/// write cannot be known.
+fn real_location(path: &Path) -> std::io::Result<PathBuf> {
+    let mut existing = path;
+    let mut rest = Vec::new();
+    while fs::symlink_metadata(existing).is_err() {
+        let (Some(parent), Some(name)) = (existing.parent(), existing.file_name()) else {
+            break;
+        };
+        rest.push(name);
+        existing = parent;
+    }
+    let mut real = fs::canonicalize(existing)?;
+    real.extend(rest.iter().rev());
+    Ok(real)
 }
 
 /// Categorizes the destination for export link rewriting.
@@ -345,7 +416,14 @@ fn export_one(settings: &ExportSettings, file_path: &Path) -> anyhow::Result<One
     // is handed its value and none of them needs to know expressions exist.
     vault.prepare(&mut doc, file_path);
 
-    let destinations = document_export_destinations(&doc, file_path, settings);
+    // A document with a refused destination writes nothing, not even its other formats, and
+    // `--check` fails on it the same way.
+    let destinations: Vec<(ExportType, Option<PathBuf>)> =
+        document_export_destinations(&doc, file_path, settings)
+            .into_iter()
+            .map(|(target, dest)| dest.map(|dest| (target, dest)))
+            .collect::<Result<_, _>>()
+            .map_err(|e| anyhow::anyhow!("{e}"))?;
 
     let mut out = OneFileExport {
         stdout_lines: Vec::new(),
@@ -375,7 +453,8 @@ fn export_one(settings: &ExportSettings, file_path: &Path) -> anyhow::Result<One
             };
             let target_dests = document_export_destinations(&target_doc, &target_file, settings);
             for (fmt, path) in target_dests {
-                if let (true, Some(p)) = (fmt == target, path) {
+                // A refused destination is not written, so a link cannot lead to it.
+                if let (true, Ok(Some(p))) = (fmt == target, path) {
                     let abs_p = if p.is_absolute() { p } else { cwd.join(p) };
                     let norm_p = tomet_indexer::normalize_join(&abs_p, Path::new(""));
                     return Some(ExportTarget::Exported(
@@ -603,6 +682,125 @@ mod tests {
         let _ = fs::remove_dir_all(&root);
     }
 
+    /// A vault in `<tmp>/<name>/vault`, so that "outside the vault" is still inside the
+    /// test's own directory `<tmp>/<name>`, which is returned with it.
+    fn vault_in_a_sandbox(name: &str) -> (PathBuf, PathBuf) {
+        let sandbox = std::env::temp_dir().join(format!(
+            "tomet_test_export_escape_{name}_{}",
+            nanoid::nanoid!()
+        ));
+        let vault = sandbox.join("vault");
+        fs::create_dir_all(vault.join("sub")).expect("temp dirs");
+        fs::write(
+            vault.join(tomet_load_config::VAULT_CONFIG_FILE),
+            "::kind(config)\n",
+        )
+        .expect("config");
+        (sandbox, vault)
+    }
+
+    fn declaring(path: &str) -> String {
+        format!("::export(type: commonmark, path: \"{path}\")\n\n#[ Title ]\n")
+    }
+
+    /// A document chooses where its export goes, so a vault one did not write must not be able
+    /// to choose a place outside itself: an absolute path, a bare path that climbs, and a `../`
+    /// that climbs from the document's own directory are each refused, with nothing written,
+    /// whether the vault is named by its absolute path or found from a document in it.
+    #[test]
+    fn a_declared_export_path_cannot_leave_the_vault() {
+        let (sandbox, vault) = vault_in_a_sandbox("paths");
+        let absolute = sandbox.join("absolute.md");
+        let cases = [
+            ("abs.tmt", declaring(&absolute.display().to_string())),
+            ("bare.tmt", declaring("../bare.md")),
+            ("sub/rel.tmt", declaring("../../rel.md")),
+        ];
+        for (name, src) in &cases {
+            fs::write(vault.join(name), src).expect("source");
+        }
+
+        for (name, _) in &cases {
+            let file = vault.join(name);
+            let result = export_cmd(&file, None, None, false, false);
+            let error = result.expect_err(name).to_string();
+            assert!(
+                error.contains("must stay inside the vault"),
+                "{name}: {error}"
+            );
+            assert!(
+                export_cmd(&file, None, None, false, true).is_err(),
+                "{name}: --check refuses the same path"
+            );
+        }
+        assert!(
+            export_cmd(&vault, None, None, false, false).is_err(),
+            "the directory run fails"
+        );
+
+        let written: Vec<_> = fs::read_dir(&sandbox)
+            .expect("sandbox")
+            .map(|e| e.expect("entry").file_name())
+            .collect();
+        assert_eq!(written, ["vault"], "nothing was written outside the vault");
+        let _ = fs::remove_dir_all(&sandbox);
+    }
+
+    /// A refused format stops the document's other formats too: a document is exported whole
+    /// or not at all.
+    #[test]
+    fn a_refused_destination_writes_none_of_the_documents_formats() {
+        let (sandbox, vault) = vault_in_a_sandbox("whole");
+        let src = vault.join("doc.tmt");
+        fs::write(
+            &src,
+            "::export(\n  type: (commonmark, html)\n  path: (\n    commonmark: \"doc.md\"\n    html: \"../doc.html\"\n  )\n)\n\n#[ Title ]\n",
+        )
+        .expect("source");
+        assert!(export_cmd(&src, None, None, false, false).is_err());
+        assert!(
+            !vault.join("doc.md").exists(),
+            "the allowed format is not written either"
+        );
+        let _ = fs::remove_dir_all(&sandbox);
+    }
+
+    /// `..` that stays inside the vault is fine, and so is `--out` anywhere: the person running
+    /// the command chose that one.
+    #[test]
+    fn climbing_inside_the_vault_and_out_anywhere_are_allowed() {
+        let (sandbox, vault) = vault_in_a_sandbox("allowed");
+        let src = vault.join("sub/doc.tmt");
+        fs::write(&src, declaring("../doc.md")).expect("source");
+        export_cmd(&src, None, None, false, false).expect("stays inside");
+        assert!(vault.join("doc.md").is_file());
+
+        let elsewhere = sandbox.join("elsewhere.md");
+        export_cmd(&src, None, Some(&elsewhere), false, false).expect("--out is free");
+        assert!(elsewhere.is_file());
+        let _ = fs::remove_dir_all(&sandbox);
+    }
+
+    /// A clone can carry a symlink. A path that is inside the vault by spelling but goes
+    /// through a link to a directory outside it is refused.
+    #[cfg(unix)]
+    #[test]
+    fn a_symlink_out_of_the_vault_is_refused() {
+        let (sandbox, vault) = vault_in_a_sandbox("symlink");
+        let outside = sandbox.join("outside");
+        fs::create_dir_all(&outside).expect("outside dir");
+        std::os::unix::fs::symlink(&outside, vault.join("link")).expect("symlink");
+        let src = vault.join("doc.tmt");
+        fs::write(&src, declaring("link/doc.md")).expect("source");
+
+        let error = export_cmd(&src, None, None, false, false)
+            .expect_err("goes out through the link")
+            .to_string();
+        assert!(error.contains("leaves the vault"), "{error}");
+        assert!(!outside.join("doc.md").exists());
+        let _ = fs::remove_dir_all(&sandbox);
+    }
+
     /// `--check` has to fail before it is worth running. Exports once,
     /// confirms clean, edits the output by hand, confirms it is caught.
     #[test]
@@ -614,10 +812,7 @@ mod tests {
         let out = dir.join("doc.md");
         fs::write(
             &src,
-            format!(
-                "::export(type: commonmark, path: \"{}\")\n\n#[ Title ]\n",
-                out.display()
-            ),
+            "::export(type: commonmark, path: \"doc.md\")\n\n#[ Title ]\n",
         )
         .expect("write source");
 
@@ -695,10 +890,8 @@ mod tests {
         let src_file = temp_dir.join("test_doc.tmt");
         let out_file = temp_dir.join("test_out.md");
 
-        let src_content = format!(
-            "::export(\n  type: commonmark\n  path: \"{}\"\n)\n=[ Hello Export ]\n",
-            out_file.display()
-        );
+        let src_content =
+            "::export(\n  type: commonmark\n  path: \"test_out.md\"\n)\n=[ Hello Export ]\n";
         fs::write(&src_file, src_content).unwrap();
 
         let res = export_cmd(&src_file, None, None, false, false);

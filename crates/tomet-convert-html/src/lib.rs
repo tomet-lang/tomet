@@ -65,9 +65,9 @@ pub struct RenderOptions {
     pub auto_slug_headings: bool,
     /// `<html lang="...">` for [`render_page`]/[`render_page_with`]'s page
     /// shell. Ignored by [`render_body`]/[`render_body_with`], which never
-    /// emit an `<html>` tag at all. `None` keeps the historical `"ja"`
-    /// default so nothing changes for existing callers; `Some(lang)`
-    /// overrides it (e.g. `Some("en".to_string())`).
+    /// emit an `<html>` tag at all. `None` writes no `lang` attribute: a
+    /// language nobody stated is not guessed. `Some(lang)` writes it
+    /// (e.g. `Some("en".to_string())`).
     pub lang: Option<String>,
     /// A hook for element kinds this crate assigns no built-in meaning to
     /// -- `ElementKind::Custom`, most often a namespaced embedded-vocabulary
@@ -188,10 +188,13 @@ pub fn render_page_with(
     title: &str,
     options: &RenderOptions,
 ) -> String {
-    let lang = options.lang.as_deref().unwrap_or("ja");
+    let lang = options
+        .lang
+        .as_deref()
+        .map(|lang| format!(" lang=\"{}\"", escape_attr(lang)))
+        .unwrap_or_default();
     format!(
-        "<!DOCTYPE html>\n<html lang=\"{lang}\">\n<head>\n<meta charset=\"utf-8\">\n<title>{title}</title>\n<style>{style}</style>\n</head>\n<body>\n{body}</body>\n</html>\n",
-        lang = escape_attr(lang),
+        "<!DOCTYPE html>\n<html{lang}>\n<head>\n<meta charset=\"utf-8\">\n<title>{title}</title>\n<style>{style}</style>\n</head>\n<body>\n{body}</body>\n</html>\n",
         title = escape_html(title),
         style = DEFAULT_STYLE,
         body = render_body_with(doc, bindings, options),

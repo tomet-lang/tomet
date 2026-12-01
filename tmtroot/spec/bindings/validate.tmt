@@ -45,7 +45,7 @@ JS の `validate(source)` は、何も渡さない `Vault` の `validate` と同
 
 =[ 現状の実装との差 ]
 
-- 他の文書に届く式（`${doc#id}`、`include`）は報告しない。届く先の文書を渡す手段がない。
+- 他の文書に届く式（`$(doc#id)`、`include`）は報告しない。届く先の文書を渡す手段がない。
 - Java の名前は、既存の `validateJsonWith` の延長で `validateJsonWithSettings` とした。Python の `validate_with` とは揃っていない。
 - Python と Java は、JS の `Vault` と平らな `Diagnostic` にまだ揃えていない。
 - `tomet-edit` の編集後の報告（`diagnostics.rs`）は、設定を受け取らない。

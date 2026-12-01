@@ -66,7 +66,7 @@ vault が決めるのは、設定、語彙、`workspace.ignore` などの除外�
 
 =[ 式の評価 ]
 
-文書を別の形に書き出すコマンド（`html`、`to-md`、`to-typst`、`to-pandoc`、`export`）は、書き出す前に、文書の `${...}` をすべて、その vault で評価した値に置き換える（@file(tmtroot/spec/expressions/overview.expr.tmt)）。評価できなかったものは、書かれたままの文字として出す。変換器は、式があることを知らない。
+文書を別の形に書き出すコマンド（`html`、`to-md`、`to-typst`、`to-pandoc`、`export`）は、書き出す前に、文書の式をすべて、その vault で評価した値に置き換える（@file(tmtroot/spec/expressions/overview.expr.tmt)）。評価できなかったものは、書かれたままの文字として出す。変換器は、式があることを知らない。
 
 =[ 変換コマンドの入力と出力先 ]
 

@@ -27,9 +27,8 @@
 |[ `var`      ][ Map          ][ vault と文書の `::var` で宣言した変数。値は `default`、作成時は `--var` が上書きする（@file(tmtroot/spec/elements/std.vars.element.tmt)） ]
 |[ `vault`    ][ ディレクトリ ][ vault のルート ]
 |[ `cache`    ][ 名前空間     ][ 外部キャッシュ（@file(tmtroot/spec/features/cache.tmt)） ]
-|[ `generate` ][ 名前空間     ][ 作成時だけ。生成関数（@file(tmtroot/spec/expressions/func.expr.tmt)） ]
 
-作成時だけの名前を出力時に書くと、未知の名前ではなく「作成時専用」という専用のエラーになる。`var` は作成時専用ではない。文書の値なので、出力時にも使える。
+作成時だけの名前はない。`var` も文書の値なので、出力時に使える。作るたびに変わる値（新しい id、今の日時）は、名前ではなく型の席が埋める（@file(tmtroot/spec/features/blueprint.tmt)）。
 
 `var` の名前は、宣言したものに限る。宣言にない名前（`var.titel`）は未知の名前のエラーで、`tomet check` が出力の前に報告する。値のない変数（`default` が無く、`--var` でも渡されない）を読むと、エラー。
 
@@ -39,8 +38,8 @@
 
 式の名前は、予約された値か、無名関数が明示的に付けた名前だけ。
 
-- 裸の `${intro}` は書けない。文書内の要素は `#intro`（`self#intro` の省略）で指す。
-- マクロは `macro.` を必ず付ける。`$gh(...)` ではなく `$macro.gh(...)`。呼び出さない `${gh}` もエラー。
+- 裸の `$(intro)` は書けない。文書内の要素は `#intro`（`self#intro` の省略）で指す。
+- マクロは `macro.` を必ず付ける。`$gh(...)` ではなく `$macro.gh(...)`。呼び出さない `$(gh)` もエラー。
 - `filter` の中でも、候補の文書に自分で名前を付ける（@file(tmtroot/spec/expressions/lambda.expr.tmt)）。`meta.tags` のように裸では書けない。
 
 残る省略は1つだけ。`#intro` は `self#intro` の省略で、リンクの `@link(#intro)` と同じ意味を持つ。

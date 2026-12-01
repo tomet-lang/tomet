@@ -9,11 +9,11 @@
 
 ```tm
 `` $macro.gh(12)
-`` ${macro.gh("tomet/tomet")}
+`` $macro.gh("tomet/tomet")
 ```
 
 - `macro.` を必ず付ける。`macro` は予約された値で、定義されたマクロを持つ名前空間（@file(tmtroot/spec/expressions/names.expr.tmt)）。
-- 呼び出さない `${macro.gh}` はエラー。
+- 呼び出さない `$(macro.gh)` はエラー。
 - 戻り値は、文字列マクロなら文字列。ブロックマクロ・要素マクロなら断片（ブロックの並び）。
 
 マクロは、今のところ利用者が式に足せる唯一のもの（@file(tmtroot/spec/expressions/extension.expr.tmt)）。
@@ -26,12 +26,12 @@
 
 ```tm
 `` ::macro(
-``   gh: "https://github.com/tomet/tomet/issues/${1}"
-``   card: [ @card(title: ${1})[ ${2} ] ]
+``   gh: "https://github.com/tomet/tomet/issues/$(1)"
+``   card: [ @card(title: $(1))[ $(2) ] ]
 `` )
 ```
 
-- テンプレートの中の `${1}`、`${2}` は引数の位置、`${key}` は名前付き引数の差し込み位置。式ではない。
+- テンプレートの中の `$(1)`、`$(2)` は引数の位置、`$(key)` は名前付き引数の差し込み位置。式ではない。
 - 文書自身の定義が、vault の定義より優先される。
 
 =[ ブロックマクロと要素マクロ ]
@@ -40,18 +40,18 @@
 
 ```tm
 `` ::macro(
-``   card: [ @card(title: ${1})[ ${2} ] ]
-``   notice: [ Notice: ${msg} ]
-``   generated_by: @comment[ Generated from ${1}. ]
+``   card: [ @card(title: $(1))[ $(2) ] ]
+``   notice: [ Notice: $(msg) ]
+``   generated_by: @comment[ Generated from $(1). ]
 `` )
 ``
-`` ${macro.card("Welcome", "Hello")}
-`` 文章の中の ${macro.notice(msg: "ここ")} にも置ける。
+`` $macro.card("Welcome", "Hello")
+`` 文章の中の $macro.notice(msg: "ここ") にも置ける。
 ```
 
-- 差し込み位置は文字列マクロと同じ `${1}`、`${key}`。ブロックの中のどこに書いてもよく、要素の引数（`@card(title: ${1})`）の中でもよい。
+- 差し込み位置は文字列マクロと同じ `$(1)`、`$(key)`。ブロックの中のどこに書いてもよく、要素の引数（`@card(title: $(1))`）の中でもよい。
 - 引数は、データの位置（要素の引数、`{...}` の値）では型のまま入る。数 `7` は数のまま。文章の中と、行ひとつだけのブロックでは、文字になる。
-- 本体に書ける `${...}` は、差し込み位置だけ。ほかの式は、定義のエラー（`tomet check`）。
+- 本体に書ける式は、差し込み位置だけ。ほかの式は、定義のエラー（`tomet check`）。
 - 個数の検査は文字列マクロと同じ。位置引数の数が合わない、名前付き引数が足りない、は呼び出しのエラー。
 - 呼び出しがどこに置けるかは、断片の置き場の表に従う（@file(tmtroot/spec/expressions/overview.expr.tmt)）。ひとつの段落になるブロックマクロは、文章の中に入る。複数のブロックになるものは、行ひとつだけに書いたときだけ置ける。
 - 定義を `tomet` が書き直す（`standalone` 変換など）ときも、ブロックの中身は失われない。

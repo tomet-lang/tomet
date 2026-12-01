@@ -8,7 +8,7 @@
 
 =[ 動き ]
 
-+ `PATH` を読む。`-` なら標準入力。その vault で読み、`${...}` を評価した値に置き換える（@file(tmtroot/spec/cli/overview.tmt) の「式の評価」）。
++ `PATH` を読む。`-` なら標準入力。その vault で読み、式を評価した値に置き換える（@file(tmtroot/spec/cli/overview.tmt) の「式の評価」）。
 + Pandoc の構文木にして、1行の JSON にする。
 + 出す。出力先と、ディレクトリや `--dry-run` の扱いは、@file(tmtroot/spec/cli/overview.tmt) の「変換コマンドの入力と出力先」。
 

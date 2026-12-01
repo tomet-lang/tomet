@@ -29,13 +29,13 @@
 - 検証器の診断: 未知の要素、一つしか置けない要素の重複、前文に置くべきものの位置、引数の過不足、内容の形、同一文書内の壊れたアンカー、`::rule` の違反。その文書の `::kind` が束ねる語彙と、`::use` した語彙の要素を知っている。
 - `::kind` が名指すブループリントがあれば、それへの適合。
 - 設定の `meta` の `type:` の検査。`uuid` と `datetime` の形（@file(tmtroot/spec/expressions/types.expr.tmt)）。
-- 評価できなかった `${...}`（@file(tmtroot/spec/expressions/overview.expr.tmt)）。
+- 評価できなかった式（@file(tmtroot/spec/expressions/overview.expr.tmt)）。
 - `include` が持ち込んだ、取り込み先の未解決の件数（@file(tmtroot/spec/expressions/include.expr.tmt)）。
 - 展開の後で落とされた同じ id（二つ目以降の id は落とされる）。
 
 重大度は、検証器の診断が持つ重大度に従う。エラーは ERROR、文書が自分について言うもの（`@draft`、`@fixme`、`@conflict`）は WARNING。評価できなかった式、落とされた id は WARNING。
 
-メッセージは `tomet check` と同じ文面。評価できなかった式は `unresolved ${...} -- 理由`、落とされた id はその理由の一文。
+メッセージは `tomet check` と同じ文面。評価できなかった式は `unresolved {$ ... } -- 理由`、落とされた id はその理由の一文。
 
 検証器が出す「同じ id の重複」のエラーは、LSP では出さない。文字列だけの診断が、同じことをトークンの上に出しているため。
 

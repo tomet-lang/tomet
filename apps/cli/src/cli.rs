@@ -116,7 +116,7 @@ pub enum Command {
         /// ...) instead of the plain, unnumbered default.
         #[arg(long)]
         advanced: bool,
-        /// `<html lang="...">` for the page shell. Defaults to "ja".
+        /// `<html lang="...">` for the page shell. Without it, the page has no `lang`.
         #[arg(long)]
         lang: Option<String>,
         /// Emit just the rendered body, with no `<html>`/`<head>` shell,

@@ -23,13 +23,10 @@ fn flat_args_need_no_exact_copy() {
 }
 
 #[test]
-fn render_page_defaults_to_japanese_lang() {
+fn render_page_states_no_lang_nobody_gave() {
     let doc = parse_file("=[ One ]\n").unwrap();
     let page = render_page(&doc, &carried(&doc), "Title");
-    assert!(
-        page.contains("<html lang=\"ja\">"),
-        "expected default lang=\"ja\", got: {page}"
-    );
+    assert!(page.contains("<html>\n"), "expected no lang, got: {page}");
 }
 
 #[test]

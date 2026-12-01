@@ -147,7 +147,7 @@ And `hello.html` as a standalone HTML page:
 
 ```html
 <!DOCTYPE html>
-<html lang="ja">
+<html>
 <head>
 <meta charset="utf-8">
 <title>hello</title>
@@ -176,7 +176,7 @@ curl -s http://127.0.0.1:8787 | head -n 5
 
 ```html
 <!DOCTYPE html>
-<html lang="ja">
+<html>
 <head>
 <meta charset="utf-8">
 <title>hello</title>

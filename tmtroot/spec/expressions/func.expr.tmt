@@ -27,28 +27,21 @@
 - `raw(テキスト, lang: "...")` はコードブロックの断片を作る。テキストスカラーを受け取り、名前付き引数 `lang` は省略可能。
 - 比較できるのは、数同士、文字列同士、日時同士。それ以外の組み合わせはエラー。
 
-=[ 作成時だけの関数 ]
+=[ 呼ぶたびに結果が変わるもの ]
 
-呼ぶたびに結果が変わる関数は、`generate` 名前空間に集める。作成時（`tomet new`）にだけ使える。
+関数はすべて純粋で、呼ぶたびに結果が変わる関数はない。だから、出力は何度でも同じになり、`tomet export --check` が壊れない。
 
-@table
-|[ 関数              ][ 結果                 ]
-|[ `generate.now()`  ][ 今の日時（日時の値） ]
-|[ `generate.uuid()` ][ 新しい UUID v4       ]
+新しい id や今の日時のように、作るたびに変わる値は、式ではなく、ブループリントの型の席（`<$uuid(default: auto)>`、`<$datetime(default: auto)>`）が `tomet new` のときに埋める（@file(tmtroot/spec/features/blueprint.tmt)）。
 
 ```tm
 `` ::meta(
-``   id: ${generate.uuid()}
-``   created: ${generate.now()}
-``   date: ${generate.now().format("YYYY-MM-DD")}
-``   title: ${var.title}
+``   id: <$uuid(default: auto)>
+``   created: <$datetime(default: auto)>
+``   title: $(var.title)
 `` )
 ```
 
-- 出力時に `generate.` を使うと、「作成時専用」という専用のエラーになる。出力が再現でき、`tomet export --check` が壊れない。
-- `generate.now()` の時刻は、フィールドに設定されたオフセットに従う（`created` の `offset: "+09:00"` など）。
-- 時計と乱数は、実行側が差し替えられる（`tomet-semantics-expr` の `Generate`）。テストは、これで決定的な出力を得る。
-- 変数 `var.title` は作成時専用ではない。ブループリントの `::var` が宣言し、`tomet new --var key=value` が値を渡す（@file(tmtroot/spec/elements/std.vars.element.tmt)）。作成先のファイル名は `self.filename`。
+- 変数 `var.title` は作成時専用ではない。ブループリントの `::var` が宣言し、`tomet new --var key=value` が値を渡す（@file(tmtroot/spec/elements/std.vars.element.tmt)）。作成先のファイル名は `$(self::filename)`。
 
 UUID の形式の検証は式ではなく、フィールドの型で行う。`type: uuid` と宣言したフィールドは、空なら生成され、`tomet check` が形式を検査する。
 
