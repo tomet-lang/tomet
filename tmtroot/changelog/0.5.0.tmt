@@ -1,0 +1,20 @@
+::id(changelog-0-5-0)
+::export(
+  type: commonmark
+  path: "docs/changelog/0.5.0.md"
+)
+::meta(
+  lang: "en"
+)
+
+$macro.generated_by(self::path)
+
+=[ 0.5.0 ]
+
+The first public release.
+
+- The Tomet language: headings, lists, tables, callouts and other blocks; typed values; ids and links between documents; and expressions (`$(ref)`, `$name(args)`, `{$ expr }`). The specification is @dir(tmtroot/spec/).
+- `tomet`, the command-line tool: `check`, `format`, `export`, `new` (documents from blueprints), `refactor`, `check-links`, `stats`, and conversions to CommonMark, HTML, Typst and Pandoc's JSON, and from CommonMark and Pandoc.
+- `tomet-lsp`, the language server.
+- Editor support for VS Code, Zed, Helix and Neovim (@dir(editors/)).
+- WebAssembly bindings for JavaScript (@dir(bindings/js/)).

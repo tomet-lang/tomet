@@ -22,7 +22,7 @@ The quickest way to get `sisho` and `tomet` together is with Nix:
 nix profile install github:tomet-lang/sisho#toolchain
 ```
 
-The `toolchain` package bundles `sisho`, `tomet`, `twrit`, `catasto`, and `sisho-desk`.
+The `toolchain` package bundles `tomet`, `tomet-lsp`, `tomet-shelf`, `twrit`, `catasto`, `tetch`, `sisho`, and `sisho-audit`.
 
 ## Command-line tools
 
@@ -66,12 +66,19 @@ This places the executable `sisho` in `target/release/sisho`. Move both executab
 > [!warning]
 > Not available yet.
 
-Pre-built binaries for Linux, macOS, and Windows are available on GitHub Releases:
+Each release of `tomet` on GitHub Releases carries pre-built `tomet` and `tomet-lsp` binaries:
 
 - https://github.com/tomet-lang/tomet/releases
-- https://github.com/tomet-lang/sisho/releases
 
-Download the archive for your operating system and architecture, unpack it, and place the executable on your `PATH`.
+There is one archive per platform:
+
+- `x86_64-unknown-linux-musl`: Linux on x86-64. Statically linked, so it runs on any distribution.
+- `aarch64-unknown-linux-musl`: Linux on ARM64. Statically linked.
+- `x86_64-apple-darwin`: macOS on Intel.
+- `aarch64-apple-darwin`: macOS on Apple silicon.
+- `x86_64-pc-windows-msvc`: Windows on x86-64 (a `.zip`; the others are `.tar.gz`).
+
+Download the archive for your platform, check it against its `.sha256` file, unpack it, and place the executables on your `PATH`.
 
 ### Homebrew
 
@@ -91,14 +98,14 @@ This installs both tools from the `tomet-lang/homebrew-tap` tap.
 > [!warning]
 > Not available yet.
 
-Install the tools from crates.io with Cargo:
+Cargo builds the tools from their Git repositories. The tools are not published on crates.io.
 
 ```bash
-cargo install tomet-cli --locked
-cargo install sisho-cli --locked
+cargo install --git https://github.com/tomet-lang/tomet --tag v0.5.0 --locked tomet-cli
+cargo install --git https://github.com/tomet-lang/sisho --locked sisho-cli
 ```
 
-The `tomet-cli` package installs the `tomet` executable. The `sisho-cli` package installs the `sisho` executable.
+The `tomet-cli` package installs the `tomet` executable. The `sisho-cli` package installs the `sisho` executable. `--tag` picks a release; without it, Cargo builds the latest commit on `main`.
 
 ## Editors
 
@@ -168,11 +175,11 @@ const html = toHtml("=[ Hello ]");
 > [!warning]
 > Not available yet.
 
-Add `tomet` to your `Cargo.toml`:
+The crates are not published on crates.io. Depend on `tomet` through its Git repository, pinned to a release tag:
 
 ```toml
 [dependencies]
-tomet = "0.5"
+tomet = { git = "https://github.com/tomet-lang/tomet", tag = "v0.5.0" }
 ```
 
 ### Python

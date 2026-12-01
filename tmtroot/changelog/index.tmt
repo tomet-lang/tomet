@@ -1,0 +1,16 @@
+::id(changelog)
+::export(
+  type: commonmark
+  path: "CHANGELOG.md"
+)
+::meta(
+  lang: "en"
+)
+
+$macro.generated_by(self::path)
+
+=[ Changelog ]
+
+Each release has its own page. The newest is first.
+
+- @link[0.5.0](tmt:tmtroot/changelog/0.5.0.tmt)

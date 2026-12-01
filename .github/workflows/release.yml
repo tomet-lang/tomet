@@ -1,0 +1,148 @@
+name: Release
+
+# Pushing a tag `vX.Y.Z` publishes a GitHub Release: the `tomet` and
+# `tomet-lsp` binaries for each platform below, with the release's changelog
+# page, `docs/changelog/X.Y.Z.md` (exported from
+# `tmtroot/changelog/X.Y.Z.tmt`), as the notes. Nothing is published to
+# crates.io.
+#
+# Before tagging: set the workspace version to X.Y.Z, write
+# `tmtroot/changelog/X.Y.Z.tmt`, list it in `tmtroot/changelog/index.tmt`,
+# run `tomet export .`, commit, then tag that commit. The `check` job refuses
+# a tag whose version is not the workspace's, or that has no changelog page.
+#
+# Running the workflow by hand (workflow_dispatch) builds the archives and
+# keeps them as workflow artifacts, without the checks or a Release: a dry
+# run of the builds.
+
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  check:
+    name: Version · Changelog
+    runs-on: ubuntu-latest
+    if: github.event_name == 'push'
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: The tag is the workspace version
+        run: |
+          version="$(cargo pkgid -p tomet-cli | sed 's/.*[@#]//')"
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::tag $GITHUB_REF_NAME, but the workspace version is $version"
+            exit 1
+          fi
+
+      - name: The release has its changelog page
+        run: |
+          page="docs/changelog/${GITHUB_REF_NAME#v}.md"
+          if [ ! -s "$page" ]; then
+            echo "::error::no $page; write tmtroot/changelog/${GITHUB_REF_NAME#v}.tmt and run tomet export"
+            exit 1
+          fi
+          cp "$page" notes.md
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: notes
+          path: notes.md
+
+  build:
+    name: Build ${{ matrix.target }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-unknown-linux-musl
+            os: ubuntu-latest
+          - target: aarch64-unknown-linux-musl
+            os: ubuntu-24.04-arm
+          - target: x86_64-apple-darwin
+            os: macos-latest
+          - target: aarch64-apple-darwin
+            os: macos-latest
+          - target: x86_64-pc-windows-msvc
+            os: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      # musl, so that one Linux binary runs on every distribution. The C
+      # parts (tree-sitter, mimalloc, SQLite) are compiled with musl-gcc.
+      - name: musl toolchain
+        if: contains(matrix.target, 'musl')
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y musl-tools
+          target='${{ matrix.target }}'
+          echo "CC_${target//-/_}=musl-gcc" >> "$GITHUB_ENV"
+
+      - name: Build
+        run: cargo build --release --locked --target ${{ matrix.target }} -p tomet-cli -p tomet-lsp
+
+      # One archive per platform: .zip on Windows, .tar.gz elsewhere, each
+      # with a .sha256 file next to it.
+      - name: Package
+        run: |
+          name="tomet-${GITHUB_REF_NAME}-${{ matrix.target }}"
+          bin="target/${{ matrix.target }}/release"
+          mkdir -p "dist/$name"
+          cp README.md LICENSE-APACHE LICENSE-MIT "dist/$name/"
+          cd dist
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            cp "../$bin/tomet.exe" "../$bin/tomet-lsp.exe" "$name/"
+            archive="$name.zip"
+            7z a "$archive" "$name" > /dev/null
+            sha256sum "$archive" > "$archive.sha256"
+          else
+            cp "../$bin/tomet" "../$bin/tomet-lsp" "$name/"
+            archive="$name.tar.gz"
+            tar -czf "$archive" "$name"
+            shasum -a 256 "$archive" > "$archive.sha256"
+          fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tomet-${{ matrix.target }}
+          path: |
+            dist/*.tar.gz
+            dist/*.zip
+            dist/*.sha256
+
+  release:
+    name: GitHub Release
+    needs: [check, build]
+    runs-on: ubuntu-latest
+    if: github.event_name == 'push'
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "$GITHUB_REF_NAME" \
+            --notes-file artifacts/notes/notes.md \
+            artifacts/tomet-*/*

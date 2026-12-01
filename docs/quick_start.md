@@ -12,7 +12,7 @@ The quickest way to get `sisho` and `tomet` together is with Nix:
 nix profile install github:tomet-lang/sisho#toolchain
 ```
 
-The `toolchain` package bundles `sisho`, `tomet`, `twrit`, `catasto`, and `sisho-desk`.
+The `toolchain` package bundles `tomet`, `tomet-lsp`, `tomet-shelf`, `twrit`, `catasto`, `tetch`, `sisho`, and `sisho-audit`.
 
 For other installation methods, see [Install Tomet and Sisho](install_tools.md).
 
