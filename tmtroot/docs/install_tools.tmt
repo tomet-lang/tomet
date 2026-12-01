@@ -72,9 +72,6 @@ This places the executable `sisho` in `target/release/sisho`. Move both executab
 
 ===[ Release binaries ]
 
-@callout(warning)
-| Not available yet.
-
 Each release of `tomet` on GitHub Releases carries pre-built `tomet` and `tomet-lsp` binaries:
 
 - https://github.com/tomet-lang/tomet/releases
@@ -103,9 +100,6 @@ Install `tomet` and `sisho` using Homebrew:
 This installs both tools from the `tomet-lang/homebrew-tap` tap.
 
 ===[ cargo install ]
-
-@callout(warning)
-| Not available yet.
 
 Cargo builds the tools from their Git repositories. The tools are not published on crates.io.
 
@@ -180,9 +174,6 @@ Initialize the WebAssembly module, then convert or format Tomet markup:
 ```
 
 ===[ Rust ]
-
-@callout(warning)
-| Not available yet.
 
 The crates are not published on crates.io. Depend on `tomet` through its Git repository, pinned to a release tag:
 
