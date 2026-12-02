@@ -32,6 +32,7 @@ pub(crate) fn export_cmd(
 #[derive(Debug, Default)]
 pub(crate) struct StaleExports(pub Vec<PathBuf>);
 
+#[derive(Default)]
 struct OneFileExport {
     stdout_lines: Vec<String>,
     stdout_raw: Vec<String>,
@@ -169,6 +170,10 @@ pub(crate) fn document_export_destinations(
     file_path: &Path,
     settings: &ExportSettings<'_>,
 ) -> Vec<(ExportType, Result<Option<PathBuf>, String>)> {
+    if tomet_declaration::is_blueprint(doc) {
+        return Vec::new();
+    }
+
     let file_doc_ref = settings.vault.doc_ref(file_path);
 
     // Compute scope-specific directory/target info once.
@@ -412,6 +417,18 @@ fn export_one(settings: &ExportSettings, file_path: &Path) -> anyhow::Result<One
         .parse(&src)
         .map_err(|e| anyhow::anyhow!("{}", format_parse_error(file_path, &src, &e)))?;
 
+    // Blueprints are templates for instantiated documents (their `::export` path may contain
+    // unexpanded template variables like `$(var.version)`), not concrete export targets.
+    if tomet_declaration::is_blueprint(&doc) {
+        return match settings.scope {
+            ExportScope::SingleFile { .. } => Err(anyhow::anyhow!(
+                "cannot export a blueprint document: {}",
+                file_path.display()
+            )),
+            ExportScope::Directory { .. } => Ok(OneFileExport::default()),
+        };
+    }
+
     // Every `{$ ... }` is resolved before anything renders, so every converter
     // is handed its value and none of them needs to know expressions exist.
     vault.prepare(&mut doc, file_path);
@@ -528,6 +545,9 @@ fn export_one(settings: &ExportSettings, file_path: &Path) -> anyhow::Result<One
 }
 
 /// Exports all `.tmt` files under a directory.
+///
+/// Blueprint documents (`::kind(blueprint)` or `::blueprint(...)`) are skipped because their
+/// `::export` declarations are templates for instantiated documents rather than concrete targets.
 ///
 /// Running export across many documents parallelises per-file with rayon and
 /// acquires tokens from the jobserver gate. Profiling shows that parsing and
@@ -1390,5 +1410,87 @@ mod tests {
         );
 
         let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn directory_export_and_check_skip_blueprint_documents() {
+        let root = std::env::temp_dir().join(format!(
+            "tomet_test_export_skip_blueprint_dir_{}",
+            nanoid::nanoid!()
+        ));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).expect("create root");
+
+        fs::write(
+            root.join(tomet_load_config::VAULT_CONFIG_FILE),
+            "::kind(config)\n",
+        )
+        .expect("write config");
+        fs::write(
+            root.join("doc.tmt"),
+            "::export(type: commonmark, path: \"out/doc.md\")\n#[ Doc ]\nHello\n",
+        )
+        .expect("write doc");
+        fs::write(
+            root.join("changelog.blueprint.tmt"),
+            "::kind(blueprint)\n::blueprint(changelog)\n::var(\n  version: (type: string)\n)\n::export(type: commonmark, path: \"out/$(var.version).md\")\n#[ Changelog $(var.version) ]\n",
+        )
+        .expect("write blueprint");
+
+        export_cmd(&root, None, None, false, false).expect("directory export succeeds");
+        assert!(root.join("out/doc.md").is_file(), "normal doc exported");
+        assert!(
+            !root.join("out/$(var.version).md").exists(),
+            "blueprint export template must not be materialized"
+        );
+
+        export_cmd(&root, None, None, false, true).expect("directory --check passes");
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn single_file_export_rejects_blueprint_document() {
+        let root = std::env::temp_dir().join(format!(
+            "tomet_test_export_reject_blueprint_file_{}",
+            nanoid::nanoid!()
+        ));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).expect("create root");
+
+        fs::write(
+            root.join(tomet_load_config::VAULT_CONFIG_FILE),
+            "::kind(config)\n",
+        )
+        .expect("write config");
+        let bp = root.join("note.blueprint.tmt");
+        fs::write(
+            &bp,
+            "::kind(blueprint)\n::blueprint(note)\n::export(type: commonmark, path: \"out/note.md\")\n#[ Note ]\n",
+        )
+        .expect("write blueprint");
+
+        let err = export_cmd(&bp, None, None, false, false)
+            .expect_err("single-file export of a blueprint must fail");
+        assert!(
+            err.to_string()
+                .contains("cannot export a blueprint document"),
+            "unexpected error message: {err}"
+        );
+
+        let check_err = export_cmd(&bp, None, None, false, true)
+            .expect_err("single-file --check of a blueprint must fail");
+        assert!(
+            check_err
+                .to_string()
+                .contains("cannot export a blueprint document"),
+            "unexpected check error message: {check_err}"
+        );
+        assert!(
+            !root.join("out/note.md").exists(),
+            "rejected blueprint export must not write output"
+        );
+
+        let _ = fs::remove_dir_all(&root);
     }
 }
