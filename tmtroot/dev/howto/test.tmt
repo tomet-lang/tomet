@@ -8,6 +8,3 @@ This is a parser/CLI/LSP/editor-extensions project with no standalone GUI app. V
 
 When a snapshot fails, the actual output is written to `tests/store/` at the same relative path as its reference,
 so the two can be diffed directly.
-
-Editor extensions (@dir(editors/vscode), @dir(editors/zed), @dir(editors/helix)) carry their own tests; run those
-and read the code.

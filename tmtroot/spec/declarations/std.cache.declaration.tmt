@@ -25,4 +25,4 @@ vault が使うキャッシュの置き場所を宣言する。既定パスは�
 
 =[ 走査からの除外 ]
 
-`dir` で宣言したキャッシュディレクトリは、vault の通常の文書走査（`tomet check` の一般文書検査や `tomet export`、`tomet format` など）の対象から外れる。
+`dir` で宣言したキャッシュディレクトリは、vault の通常の文書走査（`tomet check` の一般文書検査や `tomet format`、`tomet-convert` の書き出しなど）の対象から外れる。

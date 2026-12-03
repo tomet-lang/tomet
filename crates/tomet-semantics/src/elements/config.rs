@@ -4,54 +4,19 @@ use tomet_tree::ValueExt;
 
 use tomet_declaration::{DeclKind, VarDecl};
 
-/// Supported target format for document exports.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub enum ExportType {
-    CommonMark,
-    Html,
-    Typst,
-    /// Pandoc's own AST, JSON-encoded -- not a rendering, but the input
-    /// `pandoc -f json` takes, and so the route to every format Pandoc
-    /// writes.
-    Pandoc,
-    Custom(String),
-}
-
-impl ExportType {
-    /// Parse an [`ExportType`] from a format name string (e.g. `"commonmark"`, `"html"`, `"typst"`).
-    pub fn parse(s: &str) -> Self {
-        let trimmed = s.trim();
-        match trimmed.to_lowercase().as_str() {
-            "commonmark" | "markdown" | "md" => ExportType::CommonMark,
-            "html" | "htm" => ExportType::Html,
-            "typst" | "typ" => ExportType::Typst,
-            "pandoc" | "json" => ExportType::Pandoc,
-            other => ExportType::Custom(other.to_string()),
-        }
-    }
-
-    /// Return the canonical string identifier for this export type.
-    pub fn as_str(&self) -> &str {
-        match self {
-            ExportType::CommonMark => "commonmark",
-            ExportType::Html => "html",
-            ExportType::Typst => "typst",
-            ExportType::Pandoc => "pandoc",
-            ExportType::Custom(s) => s.as_str(),
-        }
-    }
-}
-
 /// What a document declares about itself that is not formatting or a registry: where it is exported
 /// (`::export`), and the macros and variables it defines (`::macro`, `::var`).
+///
+/// A format in `::export` is a name, kept as written. What a name means, and how a document is
+/// written in it, is not the language's: `tomet-convert` reads these.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct DocumentConfig {
-    /// Target export types specified by `::export`'s `type`.
-    pub export_type: Vec<ExportType>,
+    /// The format names of `::export`'s `type`, in the order written, each once.
+    pub export_type: Vec<String>,
     /// Default output path specified by `::export`'s `path` as a plain string.
     pub export_path: Option<String>,
-    /// Per-export-type output paths specified by `::export`'s `path` as a map of format to path.
-    pub export_paths: HashMap<ExportType, String>,
+    /// Per-format output paths specified by `::export`'s `path` as a map of format name to path.
+    pub export_paths: HashMap<String, String>,
     /// User-defined macro templates, from the `::macro` declaration.
     pub macros: HashMap<String, Value>,
     /// The variables declared with `::var`, in the order written. A later
@@ -60,9 +25,10 @@ pub struct DocumentConfig {
 }
 
 impl DocumentConfig {
-    /// Returns the target output path for a specific [`ExportType`], falling back to [`export_path`](Self::export_path).
-    pub fn export_path_for(&self, target: &ExportType) -> Option<&str> {
-        if let Some(path) = self.export_paths.get(target) {
+    /// Returns the output path declared for the format `name`, falling back to
+    /// [`export_path`](Self::export_path).
+    pub fn export_path_for(&self, name: &str) -> Option<&str> {
+        if let Some(path) = self.export_paths.get(name) {
             return Some(path.as_str());
         }
         self.export_path.as_deref()
@@ -97,11 +63,11 @@ pub fn document_config<B>(doc: &File<B>) -> DocumentConfig {
 
 fn process_export_type(v: &Value, config: &mut DocumentConfig) {
     if let Some(s) = v.as_str() {
-        config.export_type.push(ExportType::parse(s));
+        config.export_type.push(s.trim().to_string());
     } else if let Value::Tuple(tuple) = v {
         for item in tuple.unnamed() {
             if let Some(s) = item.as_str() {
-                config.export_type.push(ExportType::parse(s));
+                config.export_type.push(s.trim().to_string());
             }
         }
     }
@@ -116,7 +82,7 @@ fn process_export_path(v: &Value, config: &mut DocumentConfig) {
         Value::Tuple(tuple) if !tuple.has_no_named() => {
             for (fk, fv) in tuple.named() {
                 if let Some(path_str) = clean_path_value(fv) {
-                    config.export_paths.insert(ExportType::parse(fk), path_str);
+                    config.export_paths.insert(fk.to_string(), path_str);
                 }
             }
         }
@@ -145,10 +111,10 @@ mod tests {
         let doc = parse_file("::export(\n  type: commonmark\n  path: \"README.md\"\n)\n").unwrap();
 
         let config = document_config(&doc);
-        assert_eq!(config.export_type, vec![ExportType::CommonMark]);
+        assert_eq!(config.export_type, vec!["commonmark".to_string()]);
         assert_eq!(config.export_path.as_deref(), Some("README.md"));
         assert_eq!(
-            config.export_path_for(&ExportType::CommonMark),
+            config.export_path_for("commonmark"),
             Some("README.md")
         );
     }
@@ -163,14 +129,14 @@ mod tests {
         let config = document_config(&doc);
         assert_eq!(
             config.export_type,
-            vec![ExportType::CommonMark, ExportType::Html]
+            vec!["commonmark".to_string(), "html".to_string()]
         );
         assert_eq!(
-            config.export_path_for(&ExportType::CommonMark),
+            config.export_path_for("commonmark"),
             Some("README.md")
         );
         assert_eq!(
-            config.export_path_for(&ExportType::Html),
+            config.export_path_for("html"),
             Some("index.html")
         );
     }

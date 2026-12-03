@@ -34,9 +34,3 @@
 ".github/workflows/nix-ci.yml": catasto.upstream(commonfiles, path: ".github/workflows/nix-ci.yml")
 ".github/workflows/pages.yml":  catasto.upstream(commonfiles, path: ".github/workflows/pages.yml")
 "nix/formatter.nix":            catasto.upstream(commonfiles, path: "nix/formatter.nix")
-
-// The editor extensions are published on their own, so each carries the licenses.
-"editors/vscode/LICENSE-APACHE": catasto.upstream(commonfiles, path: "LICENSE-APACHE")
-"editors/vscode/LICENSE-MIT":    catasto.upstream(commonfiles, path: "LICENSE-MIT")
-"editors/zed/LICENSE-APACHE":    catasto.upstream(commonfiles, path: "LICENSE-APACHE")
-"editors/zed/LICENSE-MIT":       catasto.upstream(commonfiles, path: "LICENSE-MIT")

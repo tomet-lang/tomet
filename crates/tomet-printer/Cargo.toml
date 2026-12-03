@@ -17,6 +17,5 @@ tomet-type      = { workspace = true }
 
 [dev-dependencies]
 tomet-ast-parser = { workspace = true }
-tomet-markdown   = { workspace = true }
 tomet-scalar     = { workspace = true }
 tomet-span       = { workspace = true }

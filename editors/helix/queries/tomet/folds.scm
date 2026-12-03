@@ -1,1 +1,0 @@
-../../../../crates/tree-sitter-tomet/queries/folds.scm

@@ -12,7 +12,7 @@ The quickest way to get `sisho` and `tomet` together is with Nix:
 nix profile install github:tomet-lang/sisho#toolchain
 ```
 
-The `toolchain` package bundles `tomet`, `tomet-lsp`, `tomet-shelf`, `twrit`, `catasto`, `tetch`, `sisho`, and `sisho-audit`.
+The `toolchain` package bundles `tomet`, `tomet-convert`, `tomet-lsp`, `tomet-shelf`, `twrit`, `catasto`, `tetch`, `sisho`, and `sisho-audit`.
 
 For other installation methods, see [Install Tomet and Sisho](install_tools.md).
 
@@ -48,13 +48,13 @@ sisho check .
 
 ```
 sisho check .
-tomet 0.5.0, twrit 0.4.0, catasto 0.1.0
+tomet 0.5.0, tomet-convert 0.1.0, twrit 0.4.0, catasto 0.1.0
 
 ✓ tomet check (0.02s)
 ✗ tomet format --check (0.01s): exit 1
     ./hello.tmt
     1 of 1 file(s) not formatted
-✓ tomet export --check (0.02s)
+✓ tomet-convert --check (0.02s)
 ✓ twrit check (0.02s)
 ✓ catasto check (0.03s)
 
@@ -71,10 +71,10 @@ sisho fix .
 
 ```
 sisho fix .
-tomet 0.5.0, twrit 0.4.0, catasto 0.1.0
+tomet 0.5.0, tomet-convert 0.1.0, twrit 0.4.0, catasto 0.1.0
 
 ✓ twrit check --fix (0.00s)
-✓ tomet export (0.01s)
+✓ tomet-convert (0.01s)
 ✓ tomet format -i (0.00s)
 
 all 3 steps passed
@@ -90,11 +90,11 @@ sisho check .
 
 ```
 sisho check .
-tomet 0.5.0, twrit 0.4.0, catasto 0.1.0
+tomet 0.5.0, tomet-convert 0.1.0, twrit 0.4.0, catasto 0.1.0
 
 ✓ tomet check (0.01s)
 ✓ tomet format --check (0.01s)
-✓ tomet export --check (0.01s)
+✓ tomet-convert --check (0.01s)
 ✓ twrit check (0.00s)
 ✓ catasto check (0.01s)
 
@@ -114,10 +114,10 @@ Add an `::export` declaration to the top of `hello.tmt` to define the target for
 )
 ```
 
-Run `tomet export hello.tmt` to generate the output files:
+Run `tomet-convert hello.tmt` to generate the output files:
 
 ```bash
-tomet export hello.tmt
+tomet-convert hello.tmt
 ```
 
 ```

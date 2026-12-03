@@ -1,16 +1,7 @@
 [workspace]
 resolver = "3"
 members = [
-  #--- CLI ---
-  "apps/cli",
-  "apps/lsp",
-  #--- Bindings ---
-  "bindings/core",
-  "bindings/java",
-  "bindings/js",
-  "bindings/python",
-  #--- Editor Support ---
-  "editors/zed",
+  "app",
 
   #= Facade -- the one crate a Rust consumer depends on
   "crates/tomet",
@@ -97,12 +88,8 @@ members = [
   #= Tome -- a vault's parsed documents as one tree, no disk
   "crates/tomet-tome",
 
-  #= Convert -- conversion to/from external document formats
-  "crates/tomet-convert-markdown",
-  "crates/tomet-convert-standalone",
-  "crates/tomet-convert-html",
-  "crates/tomet-convert-typst",
-  "crates/tomet-convert-pandoc",
+  #= Standalone -- a document taken out of its vault, still Tomet
+  "crates/tomet-standalone",
 
   #= Extract -- extraction of tomet from external source files / comments
   "crates/tomet-extract",
@@ -124,7 +111,7 @@ members = [
   #= Benches -- criterion benchmarks over the shared corpus and synthetic input
   "benches",
 ]
-default-members = ["apps/cli"]
+default-members = ["app"]
 
 [workspace.package]
 version      = "0.5.0"
@@ -136,7 +123,6 @@ repository   = "https://github.com/tomet-lang/tomet"
 [workspace.dependencies]
 #--- Facade ---
 cotomet = { path = "crates/cotomet", version = "0.5.0" }
-tomet   = { path = "crates/tomet", version = "0.5.0" }
 #---
 serde_cotomet       = { path = "crates/serde_cotomet", version = "0.5.0" }
 tree-sitter-cotomet = { path = "crates/tree-sitter-cotomet", version = "0.5.0" }
@@ -176,12 +162,8 @@ tomet-validator-rule      = { path = "crates/tomet-validator-rule", version = "0
 #--- Spec ---
 tomet-spec        = { path = "crates/tomet-spec", version = "0.5.0" }
 tomet-spec-derive = { path = "crates/tomet-spec-derive", version = "0.5.0" }
-#--- Convert ---
-tomet-convert-standalone = { path = "crates/tomet-convert-standalone", version = "0.5.0" }
-tomet-html               = { path = "crates/tomet-convert-html", version = "0.5.0" }
-tomet-markdown           = { path = "crates/tomet-convert-markdown", version = "0.5.0" }
-tomet-pandoc             = { path = "crates/tomet-convert-pandoc", version = "0.5.0" }
-tomet-typst              = { path = "crates/tomet-convert-typst", version = "0.5.0" }
+#--- Standalone ---
+tomet-standalone = { path = "crates/tomet-standalone", version = "0.5.0" }
 #--- Config ---
 tomet-config = { path = "crates/tomet-config", version = "0.5.0" }
 #---
@@ -203,8 +185,6 @@ tomet-links       = { path = "crates/tomet-workspace-links", version = "0.5.0", 
 tomet-load        = { path = "crates/tomet-load", version = "0.5.0" }
 tomet-load-config = { path = "crates/tomet-load-config", version = "0.5.0" }
 tomet-workspace   = { path = "crates/tomet-workspace", version = "0.5.0" }
-#--- Bindings ---
-tomet-binding = { path = "bindings/core", version = "0.5.0" }
 #---
 jobserver-gate = { git = "https://github.com/tomet-lang/jobserver-gate.git" }
 tomet-synth    = { git = "https://github.com/tomet-lang/tomet-corpus.git" }
@@ -223,26 +203,16 @@ cxx                  = "1"
 directories          = "6.0"
 divan                = "0.1"
 ignore               = "0.4"
-jni                  = "0.21"
 jobserver            = "0.1"
-js-sys               = "0.3"
-lsp-server           = "0.10"
-lsp-types            = "0.97"
 mimalloc             = { version = "0.1", default-features = false }
 nanoid               = "0.4"
 proc-macro2          = "1.0"
-pulldown-cmark       = "0.13"
-pyo3                 = { version = "0.23", features = ["serde"] }
-pythonize            = "0.23"
 quote                = "1.0"
 rayon                = "1"
-regex                = "1.12"
 rowan                = "0.16"
 rusqlite             = { version = "0.31", features = ["bundled"] }
 serde                = { version = "1", features = ["derive"] }
-serde-wasm-bindgen   = "0.6"
 serde_json           = { version = "1", features = ["preserve_order"] }
-serde_yaml           = "0.9"
 sha2                 = "0.10"
 syn                  = { version = "2.0", features = ["full", "extra-traits"] }
 time                 = "0.3"
@@ -250,8 +220,6 @@ tree-sitter          = "0.26"
 tree-sitter-language = "0.1"
 unicode-width        = "0.2"
 uuid                 = { version = "1.23", features = ["v4", "js"] }
-wasm-bindgen         = "=0.2.127"
-zed_extension_api    = "0.7"
 
 [profile.release]
 opt-level     = 3

@@ -29,7 +29,7 @@
 
 =[ 呼ぶたびに結果が変わるもの ]
 
-関数はすべて純粋で、呼ぶたびに結果が変わる関数はない。だから、出力は何度でも同じになり、`tomet export --check` が壊れない。
+関数はすべて純粋で、呼ぶたびに結果が変わる関数はない。だから、出力は何度でも同じになり、`tomet-convert --check` が壊れない。
 
 新しい id や今の日時のように、作るたびに変わる値は、式ではなく、ブループリントの型の席（`<$uuid(default: auto)>`、`<$datetime(default: auto)>`）が `tomet new` のときに埋める（@file(tmtroot/spec/features/blueprint.tmt)）。
 

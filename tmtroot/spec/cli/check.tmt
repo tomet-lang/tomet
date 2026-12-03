@@ -18,7 +18,7 @@
 - 設定の `meta` が `type: uuid` か `type: datetime` と宣言したフィールドが、その形をしている。
 - 式が評価できる。評価できないものは、書かれたまま残り、警告になる。
 
-これは `tomet stats` と LSP が文書について言うことと同じ。三つとも `Vault::findings` が組み立てる（@file(tmtroot/spec/lsp/diagnostics.tmt)）。
+これは `tomet stats` と LSP が文書について言うことと同じ。三つとも `Vault::findings` が組み立てる（LSP の側は tomet-lang/editors の `tmtroot/spec/lsp/diagnostics.tmt`）。
 
 =[ 何を調べるか決める vault ]
 

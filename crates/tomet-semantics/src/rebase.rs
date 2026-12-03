@@ -5,6 +5,10 @@
 //! (`@link`, `@embed`), where their target is kept and what a relative target looks like are the
 //! body's knowledge, so the evaluator does not do this itself: it asks the host
 //! (`tomet_expr::Resolver::rebase_links`), and a host that knows tomet documents calls this.
+//!
+//! The path helpers ([`directory`], [`relative_to`]) and [`set_target`] are public for the
+//! other place a link target is respelled: `tomet-convert`, which points a `tmt:` link at the
+//! file another document is exported to.
 
 use tomet_ast::{Block, Element, File, Value};
 use tomet_scalar::Scalar;
@@ -53,7 +57,7 @@ pub fn rebase_relative_links(blocks: Vec<Block>, from: &str, to: &str) -> Vec<Bl
 }
 
 /// The directory part of a vault-relative path, as components.
-pub(crate) fn directory(path: &str) -> Vec<&str> {
+pub fn directory(path: &str) -> Vec<&str> {
     let mut parts: Vec<&str> = path
         .split('/')
         .filter(|p| !p.is_empty() && *p != ".")
@@ -81,7 +85,7 @@ fn resolve(base: &[&str], relative: &str) -> Option<Vec<String>> {
 ///
 /// Returns the common relative path: `../` for each level remaining in `from`,
 /// followed by the remaining components of `to`.
-pub(crate) fn relative_to(from: &[&str], to: &[&str]) -> String {
+pub fn relative_to(from: &[&str], to: &[&str]) -> String {
     let common = from.iter().zip(to).take_while(|(a, b)| *a == *b).count();
     let ups = from.len() - common;
     let rest = to[common..].join("/");
@@ -93,7 +97,7 @@ pub(crate) fn relative_to(from: &[&str], to: &[&str]) -> String {
 }
 
 /// Writes a link's target back, whether it was given as the one argument or as `target:`.
-pub(crate) fn set_target(element: &mut Element, target: String) {
+pub fn set_target(element: &mut Element, target: String) {
     let Some(args) = &mut element.data.args else {
         return;
     };

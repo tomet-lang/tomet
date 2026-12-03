@@ -93,34 +93,29 @@ Assume this environment is active and rely on the tools provided by the flake, r
 
 This is a parser/CLI/LSP/editor-extensions project with no standalone GUI app. Verify with automated checks and code reading:
 
-- **`cargo test --workspace`**: Runs every test in the workspace (`just test`).
-- **`cargo test -p tomet-tests`**: Runs the cross-crate corpus and snapshot suite in `tests/` (`just test-suite`).
-- **`cargo test -p tomet-tests --test corpus`**: Runs one target of that suite.
-- **`cargo test -p tree-sitter-tomet`**: Runs the tree-sitter grammar tests.
-- **`TOMET_UPDATE_REF=1 cargo test -p tomet-tests`**: Rewrites the snapshot references in `tests/ref/` with the current output.
+- **\`cargo test --workspace\`**: Runs every test in the workspace (`just test`).
+- **\`cargo test -p tomet-tests\`**: Runs the cross-crate corpus and snapshot suite in `tests/` (`just test-suite`).
+- **\`cargo test -p tomet-tests --test corpus\`**: Runs one target of that suite.
+- **\`cargo test -p tree-sitter-tomet\`**: Runs the tree-sitter grammar tests.
+- **\`TOMET\_UPDATE\_REF=1 cargo test -p tomet-tests\`**: Rewrites the snapshot references in `tests/ref/` with the current output.
 
 When a snapshot fails, the actual output is written to `tests/store/` at the same relative path as its reference,
 so the two can be diffed directly.
 
-Editor extensions (`editors/vscode`, `editors/zed`, `editors/helix`) carry their own tests; run those
-and read the code.
-
 Useful recipes defined in `justfile`:
 
-- **`just test`**: Runs all workspace tests (`cargo test --workspace`).
-- **`just test-suite`**: Runs the cross-crate corpus and snapshot test suite (`cargo test -p tomet-tests`).
-- **`just docs-check`**: Runs the build of `tomet-cli`, `sisho check .` (`tomet check`, `tomet format --check`, `tomet export --check`, `twrit check`, `catasto check`), `tomet spec --all --check --out tmtroot/generated`, `tomet spec schema --check --out bindings/schema`, and `tomet spec typescript --check --out bindings/js`.
-- **`just docs`**: Updates, regenerates, and formats all derived documentation.
-- **`just writ-check`**: Verifies `.writ.tmt` guard rules and language conventions.
+- **\`just test\`**: Runs all workspace tests (`cargo test --workspace`).
+- **\`just test-suite\`**: Runs the cross-crate corpus and snapshot test suite (`cargo test -p tomet-tests`).
+- **\`just docs-check\`**: Runs the build of `tomet-cli`, `sisho check .` (`tomet check`, `tomet format --check`, `tomet-convert --check`, `twrit check`, `catasto check`) and `tomet spec --all --check --out tmtroot/generated`.
+- **\`just docs\`**: Updates, regenerates, and formats all derived documentation.
+- **\`just writ-check\`**: Verifies `.writ.tmt` guard rules and language conventions.
 
 Direct checks (if running individually):
 
 - `cargo check` / `cargo build` / `cargo test`
 - `twrit check`: Reads `.writ.tmt` files.
-- `tomet export --check`: Verifies that all exported `.md` documents match their source `.tmt` files.
+- `tomet-convert --check`: Verifies that all exported `.md` documents match their source `.tmt` files.
 - `tomet spec --all --check --out tmtroot/generated`: Verifies that generated specifications match source definitions.
-- `tomet spec schema --check --out bindings/schema`: Verifies that the JSON Schemas of the AST wire and of the bindings (`bindings/schema/`) match the Rust types they are generated from.
-- `tomet spec typescript --check --out bindings/js`: Verifies that the TypeScript declarations of the AST wire and of the bindings (`bindings/js/ast.d.ts`, `bindings/js/binding.d.ts`) match the JSON Schemas they are generated from.
 
 ### Writing tests
 

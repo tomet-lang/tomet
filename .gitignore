@@ -4,13 +4,6 @@
 # Keep project-specific ignore rules in the top section.
 # -----------------------------------------------------------------------
 
-# --- WASM build ---
-bindings/js/pkg/
-
-# --- Zed extension build ---
-editors/zed/extension.wasm
-editors/zed/grammars/
-
 # --- npm ---
 node_modules/
 

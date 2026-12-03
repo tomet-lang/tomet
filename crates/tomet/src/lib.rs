@@ -6,12 +6,12 @@
 //! re-exports: it holds no logic, and each item below is defined where the
 //! crate docs of its home say it is.
 //!
-//! `apps/*` do not use it. The CLI and LSP need the parts a consumer should
-//! not: the CST, the lexer, the resolver, the workspace and the TUI. Routing
-//! them through here would turn this crate into a mirror of the workspace.
-//! The language bindings (`bindings/python`, `java`, `js`) do use it, which
-//! is what keeps this surface honest -- what a binding still takes directly
-//! (`js`: `tomet-transform`) is what is missing here.
+//! `app` (the CLI) does not use it. It needs the parts a consumer should
+//! not: the CST, the lexer, the resolver and the workspace. Routing them
+//! through here would turn this crate into a mirror of the workspace. The
+//! language bindings (tomet-lang/bindings: `python`, `java`, `js`) do use it,
+//! which is what keeps this surface honest -- what a binding still takes
+//! directly (`js`: `tomet-transform`) is what is missing here.
 //!
 //! =[ Reading a document ]
 //!
@@ -52,11 +52,7 @@
 //! |[ `merge`    ][ `merge`      ][ `tomet-merge`     ]
 //! |[ `parser`   ][ `parser`     ][ `tomet-parser`    ]
 //! |[ `highlight` ][ `highlight`   ][ `tomet-highlight` ]
-//! |[ `html`     ][ `html`       ][ `tomet-html`      ]
 //! |[ `links`    ][ `links`      ][ `tomet-links`     ]
-//! |[ `markdown` ][ `markdown`   ][ `tomet-markdown`  ]
-//! |[ `typst`    ][ `typst`      ][ `tomet-typst`     ]
-//! |[ `pandoc`   ][ `pandoc`     ][ `tomet-pandoc`    ]
 //! |[ `format`   ][ `mod@format` ][ `tomet-formatter` ]
 //! |[ `printer`  ][ `printer`    ][ `tomet-printer`   ]
 //! |[ `stats`    ][ `stats`      ][ `tomet-stats`     ]
@@ -117,22 +113,14 @@ pub use tomet_deps as deps;
 
 #[cfg(feature = "format")]
 pub use tomet_formatter as format;
-#[cfg(feature = "html")]
-pub use tomet_html as html;
 /// Resolving a link target (`ref:name`, `./relative`, ...) to the file it
 /// names in a vault, without the SQLite link cache (opt-in feature `links`).
 #[cfg(feature = "links")]
 pub use tomet_links as links;
-#[cfg(feature = "markdown")]
-pub use tomet_markdown as markdown;
-#[cfg(feature = "pandoc")]
-pub use tomet_pandoc as pandoc;
 #[cfg(feature = "printer")]
 pub use tomet_printer as printer;
 #[cfg(feature = "stats")]
 pub use tomet_stats as stats;
-#[cfg(feature = "typst")]
-pub use tomet_typst as typst;
 
 /// Measures statistics for a single document on disk.
 #[cfg(feature = "stats")]

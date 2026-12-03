@@ -1,7 +1,7 @@
 name: Release
 
-# Pushing a tag `vX.Y.Z` publishes a GitHub Release: the `tomet` and
-# `tomet-lsp` binaries for each platform below, with the release's changelog
+# Pushing a tag `vX.Y.Z` publishes a GitHub Release: the `tomet` binary
+# for each platform below, with the release's changelog
 # page, `docs/changelog/X.Y.Z.md` (exported from
 # `tmtroot/changelog/X.Y.Z.tmt`), as the notes. Nothing is published to
 # crates.io.
@@ -94,7 +94,7 @@ jobs:
           echo "CC_${target//-/_}=musl-gcc" >> "$GITHUB_ENV"
 
       - name: Build
-        run: cargo build --release --locked --target ${{ matrix.target }} -p tomet-cli -p tomet-lsp
+        run: cargo build --release --locked --target ${{ matrix.target }} -p tomet-cli
 
       # One archive per platform: .zip on Windows, .tar.gz elsewhere, each
       # with a .sha256 file next to it.
@@ -106,12 +106,12 @@ jobs:
           cp README.md LICENSE-APACHE LICENSE-MIT "dist/$name/"
           cd dist
           if [ "$RUNNER_OS" = "Windows" ]; then
-            cp "../$bin/tomet.exe" "../$bin/tomet-lsp.exe" "$name/"
+            cp "../$bin/tomet.exe" "$name/"
             archive="$name.zip"
             7z a "$archive" "$name" > /dev/null
             sha256sum "$archive" > "$archive.sha256"
           else
-            cp "../$bin/tomet" "../$bin/tomet-lsp" "$name/"
+            cp "../$bin/tomet" "$name/"
             archive="$name.tar.gz"
             tar -czf "$archive" "$name"
             shasum -a 256 "$archive" > "$archive.sha256"

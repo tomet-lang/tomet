@@ -1,7 +1,0 @@
-@link(target: "url:")[`<?(text)>`]
-
-@meta()[]{ type: (hole: "") }
-
-@opt[]{ value: <name> }
-
-@opt[]{ key: <name> }

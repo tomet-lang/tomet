@@ -47,7 +47,7 @@ pub struct CheckReport {
     /// Files that couldn't be read/parsed, with their error message.
     /// Doesn't abort the whole check -- one unreadable/unparseable file
     /// (e.g. content the parser doesn't yet support) shouldn't prevent
-    /// checking the rest of the vault, matching `apps/cli`'s
+    /// checking the rest of the vault, matching `app`'s
     /// `export_directory`'s "report and keep going" convention.
     pub errors: Vec<(PathBuf, String)>,
 }

@@ -1,4 +1,0 @@
-# Notes
-
-# This is disallowed.
-

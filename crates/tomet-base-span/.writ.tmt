@@ -22,8 +22,8 @@
       "serde", "serde_core", "serde_derive"
       "proc-macro2", "quote", "syn", "unicode-ident"
       // The `schema` feature: JSON Schema of the AST wire, never in wasm.
-      "schemars", "schemars_derive", "serde_derive_internals", "dyn-clone",
-      "ref-cast", "ref-cast-impl", "serde_json", "itoa", "memchr", "zmij",
+      "schemars", "schemars_derive", "serde_derive_internals", "dyn-clone"
+      "ref-cast", "ref-cast-impl", "serde_json", "itoa", "memchr", "zmij"
       "indexmap", "equivalent", "hashbrown"
   ))
 }

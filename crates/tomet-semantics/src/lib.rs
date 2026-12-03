@@ -7,7 +7,7 @@
 //! - (Pure I/O-Free Semantic Layer)
 //!   | `tomet-semantics` is strictly a pure classification and semantic extraction layer.
 //!   | It performs zero I/O and does not depend on `tomet-parser`, allowing downstream
-//!   | consumers (`tomet-html`, `tomet-markdown`, `tomet-links`, `tomet-tui`, `tomet-lsp`) to
+//!   | consumers (the converters of `tomet-convert`, `tomet-links`, `tomet-lsp`) to
 //!   | classify elements without pulling in the parser.
 //! - (Declarations are not here)
 //!   | What `::kind`, `::meta`, `::macro`, `::var` and the other standard declarations *mean* --
@@ -51,7 +51,6 @@ mod connect_member;
 pub mod data;
 pub mod dictionary;
 pub mod elements;
-mod export_links;
 pub mod flatten;
 mod kind;
 mod positional;
@@ -64,7 +63,7 @@ pub use connect_member::{
 pub use data::element_data;
 pub use dictionary::{Definitions, Dictionary, LoadedDictionaries, Term, TermProblem, TermRef};
 pub use elements::comment::{comment_element, comment_text};
-pub use elements::config::{DocumentConfig, ExportType, document_config};
+pub use elements::config::{DocumentConfig, document_config};
 pub use elements::footnote::{self, FootnoteItem, FootnoteRegistry};
 pub use elements::heading::heading_level;
 pub use elements::table::{TableCell, TableRow, parse_table_rows};
@@ -73,7 +72,6 @@ pub use elements::target::{
     EXPLICIT_SCHEMES, TargetScheme, link_target, link_target_of, path_target, path_target_of,
     target_scheme,
 };
-pub use export_links::{ExportDestination, ExportTarget, rewrite_export_links};
 pub use flatten::{
     EXACT_DATA_KEY, FlatData, POSITIONAL_KEY, flatten_data, flatten_element_data, is_attribute_key,
     value_to_json,
@@ -89,7 +87,7 @@ pub use positional::{
     declaration_args_view, declaration_args_view_in, element_args_view, element_args_view_in,
     list_marker_view,
 };
-pub use rebase::rebase_relative_links;
+pub use rebase::{directory, rebase_relative_links, relative_to, set_target};
 pub use tomet_declaration::DeclKind;
 /// The view the `*_args_view` functions return, so a caller can name it without the core crate.
 pub use tomet_semantics_core::TupleView;

@@ -8,7 +8,7 @@
 
 =[ 動き ]
 
-- `tomet spec cli`: コマンドの定義（`apps/cli/src/cli.rs`、clap）から作る。定義が唯一の元（Single Source of Truth）。
+- `tomet spec cli`: コマンドの定義（`app/src/cli.rs`、clap）から作る。定義が唯一の元（Single Source of Truth）。
 - `tomet spec config`: 設定構造体（`crates/tomet-config/`、`#[derive(Config)]`）から作る。構造体の doc-comment と属性定義が唯一の元。
 - `--all`: すべての仕様（`cli.tmt` および `config.tmt`）を一度に生成する。`--out <DIR>` が必須。
 - 文書（AST）として組み立ててから印字し、整形器を通す。文字列を貼り合わせない。説明文に含まれる要素記号やバッククォートは安全にコードスパンへエスケープされる。出力は `tomet format --check` を最初から通る。

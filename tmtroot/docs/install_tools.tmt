@@ -31,7 +31,7 @@ The quickest way to get `sisho` and `tomet` together is with Nix:
 `` nix profile install github:tomet-lang/sisho#toolchain
 ```
 
-The `toolchain` package bundles `tomet`, `tomet-lsp`, `tomet-shelf`, `twrit`, `catasto`, `tetch`, `sisho`, and `sisho-audit`.
+The `toolchain` package bundles `tomet`, `tomet-convert`, `tomet-lsp`, `tomet-shelf`, `twrit`, `catasto`, `tetch`, `sisho`, and `sisho-audit`.
 
 ==[ Command-line tools ]
 
@@ -72,7 +72,7 @@ This places the executable `sisho` in `target/release/sisho`. Move both executab
 
 ===[ Release binaries ]
 
-Each release of `tomet` on GitHub Releases carries pre-built `tomet` and `tomet-lsp` binaries:
+Each release of `tomet` on GitHub Releases carries pre-built `tomet` binaries:
 
 - https://github.com/tomet-lang/tomet/releases
 
@@ -138,12 +138,12 @@ For VSCodium and other editors that use the Open VSX Registry:
 @callout(warning)
 | Not available yet.
 
-The extension source is in the @dir(editors/zed/) directory. It is not yet available in the Zed extension registry.
+The extension source is in the `zed/` directory of tomet-lang/editors. It is not yet available in the Zed extension registry.
 
 ===[ Helix and Neovim ]
 
 Both Helix and Neovim support Tomet through Tree-sitter and the language server.
-Follow the setup instructions in @file(editors/helix/README.md) for Helix and @file(editors/neovim/README.md) for Neovim.
+Follow the setup instructions in tomet-lang/editors: `helix/README.md` for Helix and `neovim/README.md` for Neovim.
 
 ===[ Language server ]
 

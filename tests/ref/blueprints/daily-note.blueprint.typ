@@ -1,8 +1,0 @@
-= TODO
-
-= Review
-
-= Feadback
-
-= Timeline
-
