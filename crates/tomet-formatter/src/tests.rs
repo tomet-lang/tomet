@@ -782,6 +782,8 @@ fn declaration_blank_lines_format_source_with_config() {
 
 #[test]
 fn collapse_closing_parens_format_source_with_config() {
+    use tomet_style::ClosingParens;
+
     let src = "\
 ::format(
   meta: (always_newline: true)
@@ -805,7 +807,7 @@ fn collapse_closing_parens_format_source_with_config() {
     let config = PrinterConfig {
         format: FormatConfig {
             map_align_values: true,
-            map_collapse_closing_parens: true,
+            map_collapse_closing_parens: Some(ClosingParens::Tight),
             ..Default::default()
         },
         ..Default::default()
@@ -828,6 +830,36 @@ fn collapse_closing_parens_format_source_with_config() {
         tomet_ast_parser::parse_file(src).unwrap()
     );
     assert_eq!(format_source_with_config(&formatted, &config), formatted);
+
+    let aligned_config = PrinterConfig {
+        format: FormatConfig {
+            map_align_values: true,
+            map_collapse_closing_parens: Some(ClosingParens::Aligned),
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let aligned_formatted = format_source_with_config(src, &aligned_config);
+    let aligned_expected = "\
+::format(
+  meta:    (always_newline: true)
+  heading: (space_inside_brackets: true)
+  element: (
+    table: (adjust_width: auto)
+    callout: (
+      style: (
+        content: block
+) ) ) )
+";
+    assert_eq!(aligned_formatted, aligned_expected);
+    assert_eq!(
+        tomet_ast_parser::parse_file(&aligned_formatted).unwrap(),
+        tomet_ast_parser::parse_file(src).unwrap()
+    );
+    assert_eq!(
+        format_source_with_config(&aligned_formatted, &aligned_config),
+        aligned_formatted
+    );
 }
 
 #[test]
@@ -865,7 +897,7 @@ fn multiline_comma_integrates_with_meta_align_and_collapse_parens() {
     let mut cfg_never = PrinterConfig::default();
     cfg_never.meta.field_layout = Some(tomet_style::GroupLayout::OnePerLine);
     cfg_never.format.map_align_values = true;
-    cfg_never.format.map_collapse_closing_parens = true;
+    cfg_never.format.map_collapse_closing_parens = Some(tomet_style::ClosingParens::Tight);
     cfg_never.format.map_multiline_comma = Some(MultilineComma::Never);
     check(
         &cfg_never,

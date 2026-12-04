@@ -545,4 +545,47 @@ mod tests {
         );
         assert_eq!(load("::format(map: (multiline_comma: unknown))\n"), None);
     }
+
+    #[test]
+    fn collapse_closing_parens_is_unset_tight_or_aligned() {
+        let load = |src: &str| {
+            load_config_from_str(src)
+                .expect("failed to parse format")
+                .format
+                .map_collapse_closing_parens
+        };
+        assert_eq!(load("::format()\n"), None);
+        assert_eq!(
+            load("::format(map: (collapse_closing_parens: true))\n"),
+            Some(tomet_style::ClosingParens::Tight)
+        );
+        assert_eq!(
+            load("::format(map: (collapse_closing_parens: tight))\n"),
+            Some(tomet_style::ClosingParens::Tight)
+        );
+        assert_eq!(
+            load("::format(map: (collapse_closing_parens: \"aligned\"))\n"),
+            Some(tomet_style::ClosingParens::Aligned)
+        );
+        assert_eq!(
+            load("::format(map.collapse_closing_parens: spaced)\n"),
+            Some(tomet_style::ClosingParens::Aligned)
+        );
+        assert_eq!(
+            load("::format(map: (collapse_closing_parens: false))\n"),
+            None
+        );
+        assert_eq!(
+            load("::format(map: (collapse_closing_parens: off))\n"),
+            None
+        );
+        assert_eq!(
+            load("::format(map: (collapse_closing_parens: separate))\n"),
+            None
+        );
+        assert_eq!(
+            load("::format(map: (collapse_closing_parens: unknown))\n"),
+            None
+        );
+    }
 }

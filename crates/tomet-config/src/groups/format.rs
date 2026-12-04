@@ -6,8 +6,8 @@ use tomet_ast::Value;
 use tomet_scalar::Scalar;
 use tomet_spec_derive::Config;
 use tomet_style::{
-    BracketSpacing, ColonSpacing, ContentLayout, FenceLines, GroupOrder, MultilineComma,
-    ParagraphSeparator, SectionTitleStyle,
+    BracketSpacing, ClosingParens, ColonSpacing, ContentLayout, FenceLines, GroupOrder,
+    MultilineComma, ParagraphSeparator, SectionTitleStyle,
 };
 use tomet_tree::ValueExt;
 
@@ -61,6 +61,14 @@ fn parse_fence_lines(value: &Value) -> Option<FenceLines> {
 
 fn parse_multiline_comma(value: &Value) -> Option<MultilineComma> {
     MultilineComma::from_name(value.as_str()?)
+}
+
+fn parse_closing_parens(value: &Value) -> Option<ClosingParens> {
+    match value {
+        Value::Scalar(Scalar::Bool(true)) => Some(ClosingParens::Tight),
+        Value::Scalar(Scalar::Bool(false)) => None,
+        _ => ClosingParens::from_name(value.as_str()?),
+    }
 }
 
 /// Configuration for a specific element type (e.g. `element.link.*`, `element.table.*`, or custom `element.<name>.*`).
@@ -178,10 +186,15 @@ pub struct FormatConfig {
     pub map_max_key_width: Option<usize>,
 
     /// Collapse consecutive standalone closing `)` lines of nested `(...)` groups onto a single
-    /// standalone line (`))))`), aligned to the indentation of the outermost closing `)` line. Off,
-    /// each closing `)` stays on its own line.
-    #[config(key = "map.collapse_closing_parens", default = false)]
-    pub map_collapse_closing_parens: bool,
+    /// standalone line: `tight` (`))))`) or `aligned` (`) ) ) )`, each `)` at its nesting
+    /// indentation column) ([`ClosingParens`]). `true` is accepted as an alias for `tight`.
+    /// Unset, `false`, or any other value leaves each closing `)` on its own line.
+    #[config(
+        key = "map.collapse_closing_parens",
+        type = "string",
+        parse_with = "parse_closing_parens"
+    )]
+    pub map_collapse_closing_parens: Option<ClosingParens>,
 
     /// How commas are written on the entries of a multi-line `(...)` group: `never`, `between`, or
     /// `always` ([`MultilineComma`]). `never` omits optional line-ending and trailing commas;

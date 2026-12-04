@@ -7,13 +7,19 @@ use tomet_ast_parser::parse_file;
 use tomet_config::PrinterConfig;
 use tomet_cst::SyntaxKind as K;
 use tomet_cst_parser::parse_cst;
+use tomet_style::ClosingParens;
 
 use crate::clean::collect_raw_spans;
 use crate::edit::{Edit, apply_keeping_the_document, is_formattable_args_group};
 
 /// Collapses consecutive standalone closing `)` lines of nested `(...)` groups onto a single
-/// standalone line (`))))`), aligned to the leading whitespace of the outermost closing `)` line,
-/// when `map.collapse_closing_parens` is on; off, `src` is returned unchanged.
+/// standalone line according to `map.collapse_closing_parens`:
+///
+/// - `None`: `src` is returned unchanged.
+/// - `Some(ClosingParens::Tight)`: collapses onto a single line without spaces (`))))`), aligned
+///   to the leading whitespace of the outermost closing `)` line.
+/// - `Some(ClosingParens::Aligned)`: collapses onto a single line with spaces (`) ) ) )`), placing
+///   each `)` at its original nesting indentation column.
 ///
 /// Only runs of two or more consecutive lines where each line holds solely horizontal whitespace
 /// and a single closing `)` of a `(...)` group (`Args`, `Tuple`, `Call`, etc.) are collapsed.
@@ -23,9 +29,9 @@ use crate::edit::{Edit, apply_keeping_the_document, is_formattable_args_group};
 /// AST equivalence is verified after editing: if re-parsing fails or changes the `File`, `src` is
 /// returned unchanged.
 pub fn format_closing_parens(src: &str, config: &PrinterConfig) -> String {
-    if !config.format.map_collapse_closing_parens {
+    let Some(style) = config.format.map_collapse_closing_parens else {
         return src.to_string();
-    }
+    };
     let Ok(doc) = parse_file(src) else {
         return src.to_string();
     };
@@ -38,7 +44,7 @@ pub fn format_closing_parens(src: &str, config: &PrinterConfig) -> String {
         return src.to_string();
     }
 
-    let edits = collect_collapse_edits(src, &r_paren_offsets);
+    let edits = collect_collapse_edits(src, &r_paren_offsets, style);
     if edits.is_empty() {
         return src.to_string();
     }
@@ -77,7 +83,11 @@ struct ClosingLine<'a> {
     indent: &'a str,
 }
 
-fn collect_collapse_edits(src: &str, r_paren_offsets: &HashSet<usize>) -> Vec<Edit> {
+fn collect_collapse_edits(
+    src: &str,
+    r_paren_offsets: &HashSet<usize>,
+    style: ClosingParens,
+) -> Vec<Edit> {
     let mut edits = Vec::new();
     let mut run: Vec<ClosingLine<'_>> = Vec::new();
     let mut line_start = 0;
@@ -96,20 +106,35 @@ fn collect_collapse_edits(src: &str, r_paren_offsets: &HashSet<usize>) -> Vec<Ed
                 indent: &body[..indent_len],
             });
         } else {
-            flush_run(&mut run, &mut edits);
+            flush_run(&mut run, &mut edits, style);
         }
 
         line_start += raw_line.len() + 1;
     }
-    flush_run(&mut run, &mut edits);
+    flush_run(&mut run, &mut edits, style);
     edits
 }
 
-fn flush_run(run: &mut Vec<ClosingLine<'_>>, edits: &mut Vec<Edit>) {
+fn flush_run(run: &mut Vec<ClosingLine<'_>>, edits: &mut Vec<Edit>, style: ClosingParens) {
     if run.len() >= 2 {
         let first = &run[0];
         let last = &run[run.len() - 1];
-        let collapsed = format!("{}{}", last.indent, ")".repeat(run.len()));
+        let collapsed = match style {
+            ClosingParens::Tight => format!("{}{}", last.indent, ")".repeat(run.len())),
+            ClosingParens::Aligned => {
+                let mut out = format!("{})", last.indent);
+                for i in (0..run.len() - 1).rev() {
+                    let delta = run[i]
+                        .indent
+                        .chars()
+                        .count()
+                        .saturating_sub(run[i + 1].indent.chars().count());
+                    out.push_str(&" ".repeat(delta.saturating_sub(1).max(1)));
+                    out.push(')');
+                }
+                out
+            }
+        };
         edits.push((first.start, last.end, collapsed));
     }
     run.clear();
@@ -120,10 +145,10 @@ mod tests {
     use super::*;
     use tomet_config::FormatConfig;
 
-    fn collapsed(src: &str) -> String {
+    fn collapsed_with(src: &str, style: ClosingParens) -> String {
         let config = PrinterConfig {
             format: FormatConfig {
-                map_collapse_closing_parens: true,
+                map_collapse_closing_parens: Some(style),
                 ..Default::default()
             },
             ..Default::default()
@@ -140,6 +165,14 @@ mod tests {
             "not idempotent: {out:?}"
         );
         out
+    }
+
+    fn collapsed(src: &str) -> String {
+        collapsed_with(src, ClosingParens::Tight)
+    }
+
+    fn aligned(src: &str) -> String {
+        collapsed_with(src, ClosingParens::Aligned)
     }
 
     #[test]
@@ -388,11 +421,87 @@ mod tests {
         let src = "::format(\n  a: (\n    b: 1\n";
         let config = PrinterConfig {
             format: FormatConfig {
-                map_collapse_closing_parens: true,
+                map_collapse_closing_parens: Some(ClosingParens::Tight),
                 ..Default::default()
             },
             ..Default::default()
         };
         assert_eq!(format_closing_parens(src, &config), src);
+    }
+
+    #[test]
+    fn aligned_places_each_paren_at_its_nesting_column_two_space_indent() {
+        let src = "\
+::format(
+  element: (
+    table: (adjust_width: auto)
+    callout: (
+      style: (
+        content: block
+      )
+    )
+  )
+)
+";
+        let want = "\
+::format(
+  element: (
+    table: (adjust_width: auto)
+    callout: (
+      style: (
+        content: block
+) ) ) )
+";
+        assert_eq!(aligned(src), want);
+    }
+
+    #[test]
+    fn aligned_places_each_paren_at_its_nesting_column_four_space_indent() {
+        let src = "\
+::format(
+    element: (
+        callout: (
+            content: block
+        )
+    )
+)
+";
+        let want = "\
+::format(
+    element: (
+        callout: (
+            content: block
+)   )   )
+";
+        assert_eq!(aligned(src), want);
+    }
+
+    #[test]
+    fn aligned_preserves_outermost_indent_inside_sections_and_lists() {
+        let src = "\
+=[ Config ]
+
+- [
+    @card(
+      meta: (
+        nested: (
+          a: 1
+        )
+      )
+    )
+  ]
+";
+        let want = "\
+=[ Config ]
+
+- [
+    @card(
+      meta: (
+        nested: (
+          a: 1
+    ) ) )
+  ]
+";
+        assert_eq!(aligned(src), want);
     }
 }
