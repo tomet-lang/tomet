@@ -7,14 +7,14 @@ license.workspace    = true
 repository.workspace = true
 
 [dependencies]
-serde_cotomet     = { workspace = true }
-tomet-ast         = { workspace = true }
-tomet-ast-parser  = { workspace = true }
-tomet-attribute = { workspace = true }
-tomet-expr        = { workspace = true }
-tomet-position    = { workspace = true }
-tomet-scalar      = { workspace = true }
-tomet-span        = { workspace = true }
-tomet-tree        = { workspace = true }
+serde_cotomet    = { workspace = true }
+tomet-ast        = { workspace = true }
+tomet-ast-parser = { workspace = true }
+tomet-attribute  = { workspace = true }
+tomet-expr       = { workspace = true }
+tomet-position   = { workspace = true }
+tomet-scalar     = { workspace = true }
+tomet-span       = { workspace = true }
+tomet-tree       = { workspace = true }
 # --- Crates.io ---
 sha2 = { workspace = true }

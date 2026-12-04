@@ -5,9 +5,7 @@
 //! schemas ergonomically in code and emit deterministically formatted `.blueprint.ctmt` files
 //! via [`render`] or [`to_ast`].
 
-use tomet_ast::{
-    Attribute, Document, Expr, ExprKind, Tuple, TupleEntry, TypeSlot, Value,
-};
+use tomet_ast::{Attribute, Document, Expr, ExprKind, Tuple, TupleEntry, TypeSlot, Value};
 use tomet_config::PrinterConfig;
 use tomet_scalar::Scalar;
 use tomet_spelling::{is_bare_key, key_text, scalar_spelling, scope_head_text};

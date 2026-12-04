@@ -1,7 +1,7 @@
 //! Lists: items, the sublist under each, and the spans of both from the tree's own facts.
 
-use super::nexus::lower_element;
 use super::groups::lower_groups;
+use super::nexus::lower_element;
 use super::paragraph::lower_inlines;
 use super::{range_of, unsupported};
 use crate::error::Result;

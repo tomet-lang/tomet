@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use std::fmt;
-use tomet_cst::TextRange;
 use tomet_attribute::Problem;
+use tomet_cst::TextRange;
 use tomet_position::LineIndex;
 use tomet_semantics_core::describe_tuple;
 use tomet_span::Span;
@@ -322,16 +322,10 @@ pub enum Diagnostic {
     /// `::blueprint` has a body; the others hold their entries in `(...)`.
     ///
     /// `span` is the whole declaration: a group has no span of its own.
-    UnexpectedAttributeMeta {
-        attribute: &'static str,
-        span: Span,
-    },
+    UnexpectedAttributeMeta { attribute: &'static str, span: Span },
     /// The `(...)` of a declaration of `name: value` entries holds something else, such as
     /// `::macro(gh)`. `span` is the whole declaration.
-    ExpectedEntries {
-        attribute: &'static str,
-        span: Span,
-    },
+    ExpectedEntries { attribute: &'static str, span: Span },
     /// A `[...]` on a declaration that has nothing it could be the prose of. `reason` says why.
     UnexpectedAttributeProse {
         attribute: &'static str,
@@ -876,9 +870,7 @@ impl Diagnostic {
                 )
             }
             Diagnostic::NotForThisHost {
-                attribute,
-                only_in,
-                ..
+                attribute, only_in, ..
             } => write!(f, "`::{attribute}` may only be written in {only_in}"),
             Diagnostic::InvalidUse { reason, first, .. } => {
                 write!(f, "{reason}")?;
@@ -895,17 +887,8 @@ impl Diagnostic {
                 write!(f, "{}", Problem::ExpectedEntries { attribute })
             }
             Diagnostic::UnexpectedAttributeProse {
-                attribute,
-                reason,
-                ..
-            } => write!(
-                f,
-                "{}",
-                Problem::UnexpectedProse {
-                    attribute,
-                    reason
-                }
-            ),
+                attribute, reason, ..
+            } => write!(f, "{}", Problem::UnexpectedProse { attribute, reason }),
             Diagnostic::RetiredAttribute {
                 written, instead, ..
             } => write!(

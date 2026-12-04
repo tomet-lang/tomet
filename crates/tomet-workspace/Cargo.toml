@@ -9,8 +9,8 @@ repository.workspace = true
 [dependencies]
 tomet-ast         = { workspace = true }
 tomet-ast-parser  = { workspace = true }
+tomet-attribute   = { workspace = true }
 tomet-config      = { workspace = true }
-tomet-attribute = { workspace = true }
 tomet-eval        = { workspace = true }
 tomet-expr        = { workspace = true }
 tomet-indexer     = { workspace = true }

@@ -1,7 +1,7 @@
 //! Whitespace-hygiene formatting preserving verbatim raw spans (fenced code
 //! blocks, and any `(content:raw)` element).
 
-use tomet_ast::{Block, ElementView, Document};
+use tomet_ast::{Block, Document, ElementView};
 use tomet_ast_parser::parse_document;
 use tomet_tree::{Place, ValueExt, Visit, walk};
 

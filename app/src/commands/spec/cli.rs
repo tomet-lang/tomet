@@ -22,7 +22,7 @@ mod tests {
     use crate::commands::spec::{SpecTarget, spec_cmd};
     use clap::Command;
     use std::fs;
-    use tomet_ast::{Block, Entry, Document};
+    use tomet_ast::{Block, Document, Entry};
     use tomet_spec::util::{guard_triggers, inlines};
 
     fn document(root: &mut Command) -> Document {

@@ -33,9 +33,14 @@ use crate::edit::{Edit, apply_keeping, is_formattable_tuple_group};
 /// Only spacing changes, and that is checked, not assumed: if the rewritten text does not parse to
 /// the `File` it started from, `src` is returned unchanged.
 pub fn format_map_alignment(src: &str, config: &PrinterConfig) -> String {
-    format_map_alignment_with(src, config, parse_cst, parse_document, false, |doc, spans| {
-        collect_raw_spans(doc, spans)
-    })
+    format_map_alignment_with(
+        src,
+        config,
+        parse_cst,
+        parse_document,
+        false,
+        |doc, spans| collect_raw_spans(doc, spans),
+    )
 }
 
 /// [`format_map_alignment`] for a standalone cotomet data file (`.ctmt`), aligning top-level
@@ -133,9 +138,7 @@ fn align_container(
     let slice = match container.kind() {
         K::ROOT => elements.as_slice(),
         K::ARGS => delimited_body(&elements, K::L_PAREN, K::R_PAREN).unwrap_or(&[]),
-        K::META | K::SCOPE => {
-            delimited_body(&elements, K::L_BRACE, K::R_BRACE).unwrap_or(&[])
-        }
+        K::META | K::SCOPE => delimited_body(&elements, K::L_BRACE, K::R_BRACE).unwrap_or(&[]),
         _ => return,
     };
 

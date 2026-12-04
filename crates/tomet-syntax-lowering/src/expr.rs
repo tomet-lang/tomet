@@ -344,13 +344,7 @@ fn lambda_head<'a>(cur: &Cursor<'a>) -> Option<(Vec<String>, Cursor<'a>)> {
     }
 }
 
-fn binary(
-    op: BinaryOp,
-    lhs: Expr,
-    rhs: Expr,
-    cur: &Cursor,
-    start_pos: usize,
-) -> Expr {
+fn binary(op: BinaryOp, lhs: Expr, rhs: Expr, cur: &Cursor, start_pos: usize) -> Expr {
     Expr {
         kind: ExprKind::Binary {
             op,

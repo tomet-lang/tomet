@@ -35,8 +35,8 @@ macro_rules! wire {
 #[test]
 fn every_document_of_the_corpus_reads_back_as_itself() {
     for (rel, src) in parseable_corpus() {
-        let doc =
-            parse_document(&src).unwrap_or_else(|e| panic!("{} does not parse: {e}", rel.display()));
+        let doc = parse_document(&src)
+            .unwrap_or_else(|e| panic!("{} does not parse: {e}", rel.display()));
         let written =
             serde_json::to_string(&doc).unwrap_or_else(|e| panic!("{}: {e}", rel.display()));
         let read: Document = serde_json::from_str(&written)
@@ -67,7 +67,8 @@ fn every_data_file_of_the_corpus_reads_back_as_itself() {
             continue;
         }
         let src = std::fs::read_to_string(&path).unwrap();
-        let doc = parse_data_document(&src).unwrap_or_else(|e| panic!("{name} does not parse: {e}"));
+        let doc =
+            parse_data_document(&src).unwrap_or_else(|e| panic!("{name} does not parse: {e}"));
         round_trip!(Document<Value>, &doc);
         checked += 1;
     }

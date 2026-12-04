@@ -15,10 +15,10 @@ tomet-validator-profile   = { workspace = true }
 tomet-validator-rule      = { workspace = true }
 
 [dev-dependencies]
-tomet-ast-parser  = { workspace = true }
-tomet-cst         = { workspace = true }
-tomet-cst-parser  = { workspace = true }
-tomet-attribute = { workspace = true }
-tomet-position    = { workspace = true }
-tomet-scalar      = { workspace = true }
-tomet-span        = { workspace = true }
+tomet-ast-parser = { workspace = true }
+tomet-attribute  = { workspace = true }
+tomet-cst        = { workspace = true }
+tomet-cst-parser = { workspace = true }
+tomet-position   = { workspace = true }
+tomet-scalar     = { workspace = true }
+tomet-span       = { workspace = true }

@@ -1031,7 +1031,8 @@ module.exports = grammar({
     // after the *last* entry, which belongs to whatever encloses the
     // group and is genuinely ambiguous to attribute here with only one
     // token of lookahead).
-    entries: ($) => seq($._entry_item, repeat(seq($._entry_sep, $._entry_item))),
+    entries: ($) =>
+      seq($._entry_item, repeat(seq($._entry_sep, $._entry_item))),
     _entry_item: ($) => choice($.pair, $.scope),
     // `name { ... }` / `"a/b" { ... }`: a colon-less namespace scope holding
     // `pair` entries and nested scopes inside `(...)` and `{...}` groups.

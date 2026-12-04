@@ -25,9 +25,7 @@
 use std::rc::Rc;
 
 use time::OffsetDateTime;
-use tomet_ast::{
-    Block, Connect, Attribute, Element, Expr, List, ListItem, Section, Tuple, Value,
-};
+use tomet_ast::{Attribute, Block, Connect, Element, Expr, List, ListItem, Section, Tuple, Value};
 use tomet_scalar::Scalar;
 use tomet_type::{Type, Version};
 

@@ -56,7 +56,10 @@ mod tests {
             assert_eq!(ClosingParens::from_name(variant.name()), Some(variant));
             assert_eq!(variant.to_string(), variant.name());
         }
-        assert_eq!(ClosingParens::from_name("spaced"), Some(ClosingParens::Aligned));
+        assert_eq!(
+            ClosingParens::from_name("spaced"),
+            Some(ClosingParens::Aligned)
+        );
         assert_eq!(ClosingParens::from_name("unknown"), None);
     }
 }

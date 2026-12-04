@@ -2,8 +2,9 @@
 //! or `[content]`, at the offset where the nexus begins; the tree it reads is the CST's, whole.
 
 use crate::{
-    Error, lower_cotomet_document, lower_cotomet_document_or_value, lower_cotomet_value, lower_data_document,
-    lower_data_document_or_value, lower_attribute, lower_document, lower_value,
+    Error, lower_attribute, lower_cotomet_document, lower_cotomet_document_or_value,
+    lower_cotomet_value, lower_data_document, lower_data_document_or_value, lower_document,
+    lower_value,
 };
 use tomet_ast::{Block, Entry, Tuple, Value};
 use tomet_cst_parser::{parse_cst, parse_cst_data_file, parse_cst_value};
@@ -117,7 +118,8 @@ fn a_nexus_inside_a_value_is_held_to_it_too() {
 #[test]
 fn a_data_file_body_is_held_to_it_too() {
     let root = parse_cst_value("k: @name{}\n");
-    let e = lower_data_document(&root, "k: @name{}\n").expect_err("a nexus without a primary group");
+    let e =
+        lower_data_document(&root, "k: @name{}\n").expect_err("a nexus without a primary group");
     assert!(e.message.contains("needs a primary group"), "{}", e.message);
     assert_eq!((e.line, e.column, e.offset), (1, 4, 3));
 }

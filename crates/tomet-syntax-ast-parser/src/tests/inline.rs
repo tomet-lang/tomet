@@ -257,8 +257,8 @@ fn general_backslash_escapes_lower_to_literal_text() {
     assert_eq!(el.content, wrap(vec![Inline::Text("a [ b ] c".into())]));
 
     // Escaped trailing groups on headings and list items stay part of the text.
-    let doc =
-        parse_document("= Heading \\#(id) \\:connect(x)\n\n- item \\#(id) \\:connect(x)\n").unwrap();
+    let doc = parse_document("= Heading \\#(id) \\:connect(x)\n\n- item \\#(id) \\:connect(x)\n")
+        .unwrap();
     let Block::Section(sec) = &doc.body[0] else {
         panic!("expected section");
     };

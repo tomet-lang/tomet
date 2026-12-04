@@ -30,7 +30,7 @@
 
 use std::path::Path;
 
-use tomet_ast::{Block, Element, Document, Inline, Paragraph, Text, Tuple, Value};
+use tomet_ast::{Block, Document, Element, Inline, Paragraph, Text, Tuple, Value};
 use tomet_scalar::Scalar;
 use tomet_semantics::{
     ElementKind, TargetScheme, classify_std_lenient, link_target, target_scheme,

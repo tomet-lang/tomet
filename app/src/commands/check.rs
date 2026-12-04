@@ -565,7 +565,8 @@ mod tests {
         let vault = tomet_load::Vault::discover(&root);
         let unresolved = |name: &str| {
             let path = root.join(name);
-            let doc = tomet_ast_parser::parse_document(&fs::read_to_string(&path).unwrap()).unwrap();
+            let doc =
+                tomet_ast_parser::parse_document(&fs::read_to_string(&path).unwrap()).unwrap();
             vault.findings(&path, &doc).unresolved
         };
 

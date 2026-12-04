@@ -79,12 +79,12 @@ pub use flatten::{
 pub use kind::{
     ContentShape, ElementKind, UnknownName, builtin_content_shape, builtin_kinds,
     classify_attribute, classify_attribute_lenient, classify_std, classify_std_attribute_name,
-    classify_std_lenient, classify_std_name, is_attribute, is_written_in_std, required_placement,
-    placement_mismatch,
+    classify_std_lenient, classify_std_name, is_attribute, is_written_in_std, placement_mismatch,
+    required_placement,
 };
 pub use positional::{
-    LIST_MARKER_POSITIONAL_KEY, builtin_positional_arg_keys, constructor_args_view,
-    attribute_args_view, attribute_args_view_in, element_args_view, element_args_view_in,
+    LIST_MARKER_POSITIONAL_KEY, attribute_args_view, attribute_args_view_in,
+    builtin_positional_arg_keys, constructor_args_view, element_args_view, element_args_view_in,
     list_marker_view,
 };
 pub use rebase::{directory, rebase_relative_links, relative_to, set_target};
@@ -93,10 +93,10 @@ pub use tomet_attribute::AttributeKind;
 pub use tomet_semantics_core::TupleView;
 pub use tomet_tree::{ElementExt, ValueExt};
 pub use vocabulary::{
-    ATTRIBUTE_KEYS, AttributeDecl, Bindings, CONSTRUCTOR_KEYS, ConstructorError, Constructed,
-    ConstructorDecl, ContentAllow, ELEMENT_KEYS, ElementDecl, EntryProblem, HOST_VALUES,
+    ATTRIBUTE_KEYS, AttributeDecl, Bindings, CONSTRUCTOR_KEYS, Constructed, ConstructorDecl,
+    ConstructorError, ContentAllow, ELEMENT_KEYS, ElementDecl, EntryProblem, HOST_VALUES,
     LoadedVocabularies, PARAM_KEYS, ParamDecl, RESERVED_ELEMENT_NAMES, RESERVED_NAMESPACES, TABLES,
     USE_ARGS, Use, UseProblem, VersionMismatch, Vocabulary, builtin_doc_vocabularies,
-    check_constructor_params, entry_problems_in, is_alias, is_reserved_element_name, read_constructor,
-    use_problems, uses,
+    check_constructor_params, entry_problems_in, is_alias, is_reserved_element_name,
+    read_constructor, use_problems, uses,
 };

@@ -81,7 +81,11 @@ pub fn eval_str(src: &str, vars: &[(String, Value)]) -> Result<Document, Vec<Err
 }
 
 /// Evaluates a pre-parsed [`File`], resolving `{$ ... }` expressions against `src`.
-pub fn eval_document(doc: Document, src: &str, vars: &[(String, Value)]) -> Result<Document, Vec<Error>> {
+pub fn eval_document(
+    doc: Document,
+    src: &str,
+    vars: &[(String, Value)],
+) -> Result<Document, Vec<Error>> {
     let lines = LineIndex::new(src);
     let mut errors = Vec::new();
 

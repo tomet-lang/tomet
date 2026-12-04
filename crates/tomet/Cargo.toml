@@ -18,15 +18,15 @@ printer   = ["dep:tomet-printer"]
 stats     = ["dep:tomet-stats"]
 
 [dependencies]
-tomet-ast         = { workspace = true }
-tomet-ast-parser  = { workspace = true }
-tomet-config      = { workspace = true }
-tomet-attribute = { workspace = true }
-tomet-load        = { workspace = true }
-tomet-semantics   = { workspace = true }
-tomet-transform   = { workspace = true }
-tomet-validator   = { workspace = true }
-tomet-vault       = { workspace = true }
+tomet-ast        = { workspace = true }
+tomet-ast-parser = { workspace = true }
+tomet-attribute  = { workspace = true }
+tomet-config     = { workspace = true }
+tomet-load       = { workspace = true }
+tomet-semantics  = { workspace = true }
+tomet-transform  = { workspace = true }
+tomet-validator  = { workspace = true }
+tomet-vault      = { workspace = true }
 #--- Optional ---
 tomet-deps      = { workspace = true, optional = true }
 tomet-edit      = { workspace = true, optional = true }

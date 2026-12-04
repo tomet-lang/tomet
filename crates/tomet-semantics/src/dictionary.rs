@@ -29,7 +29,7 @@
 
 use std::collections::BTreeMap;
 
-use tomet_ast::{Block, Element, Document, Placement};
+use tomet_ast::{Block, Document, Element, Placement};
 use tomet_attribute::{AttributeKind, dictionary_name};
 use tomet_span::Span;
 use tomet_tree::ValueExt;
@@ -271,10 +271,9 @@ impl LoadedDictionaries {
     /// the term is left out for a `@term` block with no name, a name defined twice and an
     /// identifier used twice.
     pub fn add(&mut self, label: &str, doc: &Document) {
-        let Some(found) = tomet_attribute::attributes(doc)
-            .into_iter()
-            .find(|found| found.kind == AttributeKind::Dictionary && found.attribute.is_own_header())
-        else {
+        let Some(found) = tomet_attribute::attributes(doc).into_iter().find(|found| {
+            found.kind == AttributeKind::Dictionary && found.attribute.is_own_header()
+        }) else {
             self.errors.push(format!(
                 "declared dictionary {label}: it does not declare a ::dictionary(name)"
             ));
@@ -420,7 +419,10 @@ mod tests {
     fn loaded(sources: &[(&str, &str)]) -> LoadedDictionaries {
         let mut loaded = LoadedDictionaries::default();
         for (label, src) in sources {
-            loaded.add(label, &tomet_ast_parser::parse_document(src).expect("parses"));
+            loaded.add(
+                label,
+                &tomet_ast_parser::parse_document(src).expect("parses"),
+            );
         }
         loaded
     }
@@ -565,7 +567,8 @@ mod tests {
         assert_eq!((defined, mentioned), (2, 1));
 
         // A document that is no dictionary defines nothing: its block `@term` is a mention.
-        let note = tomet_ast_parser::parse_document("::kind(note)\n\n;@term(\"a\")\n").expect("parses");
+        let note =
+            tomet_ast_parser::parse_document("::kind(note)\n\n;@term(\"a\")\n").expect("parses");
         let definitions = Definitions::of(&note);
         tomet_tree::for_each_element(&note, |el| assert!(!definitions.contains(el)));
     }

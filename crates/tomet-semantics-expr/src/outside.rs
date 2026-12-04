@@ -202,31 +202,29 @@ fn walk(expr: &Expr, own: &OwnNames, out: &mut Vec<Reaching>) {
                         push(Reach::Placement(function));
                     }
                 }
-                ExprKind::Member { object, member } => {
-                    match (name_of(object), member.as_str()) {
-                        (Some("macro"), name) => {
-                            if !own.macros.iter().any(|m| m == name) {
-                                push(Reach::Macro(name.to_string()));
+                ExprKind::Member { object, member } => match (name_of(object), member.as_str()) {
+                    (Some("macro"), name) => {
+                        if !own.macros.iter().any(|m| m == name) {
+                            push(Reach::Macro(name.to_string()));
+                        }
+                    }
+                    (_, "link") => {
+                        push(Reach::Placement("link"));
+                        walk(object, own, out);
+                    }
+                    (_, "addr") => match &object.kind {
+                        ExprKind::Literal(Scalar::Text(text)) => {
+                            if let Some(scheme) = outside_scheme(text) {
+                                push(Reach::Address(scheme));
                             }
                         }
-                        (_, "link") => {
-                            push(Reach::Placement("link"));
+                        _ => {
+                            push(Reach::UnknownAddress);
                             walk(object, own, out);
                         }
-                        (_, "addr") => match &object.kind {
-                            ExprKind::Literal(Scalar::Text(text)) => {
-                                if let Some(scheme) = outside_scheme(text) {
-                                    push(Reach::Address(scheme));
-                                }
-                            }
-                            _ => {
-                                push(Reach::UnknownAddress);
-                                walk(object, own, out);
-                            }
-                        },
-                        _ => walk(object, own, out),
-                    }
-                }
+                    },
+                    _ => walk(object, own, out),
+                },
                 _ => walk(callee, own, out),
             }
             for arg in args {

@@ -356,7 +356,8 @@ mod tests {
 
     #[test]
     fn an_expression_and_a_seat_are_placeholders_and_a_value_is_not() {
-        let parsed = tomet_ast_parser::parse_document("::meta(a: $(x), b: <$int>, c: 1)\n").unwrap();
+        let parsed =
+            tomet_ast_parser::parse_document("::meta(a: $(x), b: <$int>, c: 1)\n").unwrap();
         let Some(tuple) = &parsed.header[0].data.args else {
             panic!("a tuple");
         };

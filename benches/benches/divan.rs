@@ -79,9 +79,9 @@ mod parse {
                 .counter(divan::counter::BytesCount::new(total_bytes))
                 .bench(|| {
                     for i in &fx {
-                        let _ = divan::black_box(tomet_ast_parser::parse_document(divan::black_box(
-                            &i.text,
-                        )));
+                        let _ = divan::black_box(tomet_ast_parser::parse_document(
+                            divan::black_box(&i.text),
+                        ));
                     }
                 });
         }

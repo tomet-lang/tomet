@@ -16,7 +16,7 @@
 
 use std::collections::HashMap;
 
-use tomet_ast::{Element, Document, Value};
+use tomet_ast::{Document, Element, Value};
 use tomet_attribute::{
     AttributeKind, VarDecl, attributes, document_entries, document_vocabulary_entries,
 };
@@ -57,9 +57,7 @@ impl ConfigLayer {
             blueprints: document_entries(doc, AttributeKind::Blueprint),
             vocabularies: document_vocabulary_entries(doc),
             dictionaries: document_entries(doc, AttributeKind::Dictionary),
-            macros: tomet_attribute::document_macros(doc)
-                .into_iter()
-                .collect(),
+            macros: tomet_attribute::document_macros(doc).into_iter().collect(),
             vars: tomet_attribute::document_vars(doc),
         }
     }

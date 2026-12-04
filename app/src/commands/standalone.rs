@@ -17,8 +17,8 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Result, anyhow};
-use tomet_standalone::{Change, Options, Treatment, make_standalone};
 use tomet_position::LineIndex;
+use tomet_standalone::{Change, Options, Treatment, make_standalone};
 
 use crate::util::{format_parse_error, vault_for};
 

@@ -31,8 +31,8 @@
 //! in a resolver that returns the document from before this pass rewrote it.
 
 use tomet_ast::{
-    Block, Connect, Data, Attribute, Element, Entry, Document, MetaGroup, Id, Inline, Expr, List,
-    ListItem, Paragraph, Text, Tuple, Value,
+    Attribute, Block, Connect, Data, Document, Element, Entry, Expr, Id, Inline, List, ListItem,
+    MetaGroup, Paragraph, Text, Tuple, Value,
 };
 use tomet_expr::{EvalContext, EvalError, EvalValue, Note};
 use tomet_span::Span;

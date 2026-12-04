@@ -2,7 +2,7 @@
 
 use std::ops::ControlFlow;
 
-use tomet_ast::{Block, Connect, Data, Attribute, Document, Id, Inline, Section};
+use tomet_ast::{Attribute, Block, Connect, Data, Document, Id, Inline, Section};
 use tomet_tree::Visit;
 
 use crate::model::{Child, Folder, NamedFile, Tome, Vault};

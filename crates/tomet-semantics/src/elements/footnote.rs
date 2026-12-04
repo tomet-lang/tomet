@@ -3,7 +3,7 @@
 use crate::kind::{ElementKind, classify_std_lenient};
 use crate::positional::element_args_view;
 use std::collections::HashMap;
-use tomet_ast::{Element, ElementView, Document, Placement};
+use tomet_ast::{Document, Element, ElementView, Placement};
 use tomet_span::Span;
 use tomet_tree::for_each_element;
 

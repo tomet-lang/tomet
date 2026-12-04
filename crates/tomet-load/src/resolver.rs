@@ -624,8 +624,7 @@ mod tests {
             notes: Default::default(),
         };
 
-        let interp =
-            tomet_ast_parser::parse_expr_str("{$ tmt(\"data.txt\")::source }").unwrap();
+        let interp = tomet_ast_parser::parse_expr_str("{$ tmt(\"data.txt\")::source }").unwrap();
         let err_eval = evaluate(&interp.expr, &cx).unwrap_err();
         let err_eval_msg = err_eval.to_string();
         assert!(err_eval_msg.contains("not a document of this vault"));
@@ -656,8 +655,8 @@ mod tests {
         expr_src: &str,
     ) -> Result<EvalValue, EvalError> {
         let (doc, _) = vault.file(doc_path).expect("read doc");
-        let interp = tomet_ast_parser::parse_expr_str(&format!("{{$ {expr_src} }}"))
-            .expect("valid expr");
+        let interp =
+            tomet_ast_parser::parse_expr_str(&format!("{{$ {expr_src} }}")).expect("valid expr");
         vault.evaluate(&doc, doc_path, &interp.expr)
     }
 

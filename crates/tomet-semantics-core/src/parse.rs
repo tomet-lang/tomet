@@ -38,7 +38,9 @@ pub fn parse_type_spec(spec: &Value) -> Result<Type, TypeError> {
 /// plain value for a scalar (which `build` refuses where it is not wanted).
 fn arg(value: &Value) -> Result<Arg, TypeError> {
     match value {
-        Value::Scalar(Scalar::Text(_)) | Value::Constructor(..) => parse_type_spec(value).map(Arg::Type),
+        Value::Scalar(Scalar::Text(_)) | Value::Constructor(..) => {
+            parse_type_spec(value).map(Arg::Type)
+        }
         _ => value_to_datum(value)
             .map(Arg::Datum)
             .ok_or(TypeError::NotAType),

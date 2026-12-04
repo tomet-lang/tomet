@@ -24,8 +24,8 @@ use std::fmt::Write as _;
 use std::path::PathBuf;
 
 use tomet_ast::{
-    Block, Connect, Data, Attribute, ElementView, Entry, Document, MetaGroup, Hole, Inline, Expr,
-    Expression, List, ListItem, Placement, Tuple, TypeSlot, Value,
+    Attribute, Block, Connect, Data, Document, ElementView, Entry, Expr, Expression, Hole, Inline,
+    List, ListItem, MetaGroup, Placement, Tuple, TypeSlot, Value,
 };
 use tomet_ast_parser::parse_document;
 use tomet_scalar::Scalar;

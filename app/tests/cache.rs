@@ -63,7 +63,6 @@ fn check_fails_on_cache_miss_and_passes_when_cache_exists() {
         "cache miss must be an error, not a warning: {stderr}"
     );
 
-
     // 2. Populate both shared and local `.cache.ctmt` files.
     write_cache_entry(
         &root.join(".tomet/cache"),

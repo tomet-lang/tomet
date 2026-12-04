@@ -10,7 +10,7 @@
 //! other place a link target is respelled: `tomet-convert`, which points a `tmt:` link at the
 //! file another document is exported to.
 
-use tomet_ast::{Block, Element, Document, Value};
+use tomet_ast::{Block, Document, Element, Value};
 use tomet_scalar::Scalar;
 use tomet_span::Span;
 use tomet_tree::for_each_element_mut;

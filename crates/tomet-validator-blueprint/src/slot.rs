@@ -264,7 +264,9 @@ fn extract_constructor_default(args: &[Expr], head: &str) -> Result<Option<Datum
                 default = Some(expr_to_datum(value)?);
             }
             ExprKind::NamedArg { name, .. } => {
-                return Err(format!("`{head}` does not take blueprint argument `{name}`"));
+                return Err(format!(
+                    "`{head}` does not take blueprint argument `{name}`"
+                ));
             }
             _ => {
                 return Err(format!(
@@ -276,11 +278,7 @@ fn extract_constructor_default(args: &[Expr], head: &str) -> Result<Option<Datum
     Ok(default)
 }
 
-fn decode_enum_slot(
-    args: &[Expr],
-    optional: bool,
-    span: Span,
-) -> Result<SlotSpec, String> {
+fn decode_enum_slot(args: &[Expr], optional: bool, span: Span) -> Result<SlotSpec, String> {
     let (variants, default) = decode_enum_variants(args, true)?;
     if let Some(d) = &default {
         let val = datum_value(d);
@@ -370,9 +368,7 @@ fn decode_enum_variant(expr: &Expr) -> Result<EnumVariant, String> {
                 Ok(EnumVariant::Type(ty))
             }
         }
-        ExprKind::Seq(items) => {
-            Ok(EnumVariant::Tuple(Box::new(decode_interp_tuple(items)?)))
-        }
+        ExprKind::Seq(items) => Ok(EnumVariant::Tuple(Box::new(decode_interp_tuple(items)?))),
         ExprKind::Group(inner) => {
             if matches!(&inner.kind, ExprKind::NamedArg { .. }) {
                 Ok(EnumVariant::Tuple(Box::new(decode_interp_tuple(
@@ -425,9 +421,7 @@ fn decode_interp_tuple(items: &[Expr]) -> Result<TupleSchema, String> {
 fn decode_interp_value_schema(expr: &Expr) -> Result<ValueSchema, String> {
     match &expr.kind {
         ExprKind::Literal(s) => Ok(ValueSchema::Literal(s.clone())),
-        ExprKind::Seq(items) => {
-            Ok(ValueSchema::Tuple(Box::new(decode_interp_tuple(items)?)))
-        }
+        ExprKind::Seq(items) => Ok(ValueSchema::Tuple(Box::new(decode_interp_tuple(items)?))),
         ExprKind::Group(inner) => {
             if matches!(&inner.kind, ExprKind::NamedArg { .. }) {
                 Ok(ValueSchema::Tuple(Box::new(decode_interp_tuple(
@@ -437,9 +431,7 @@ fn decode_interp_value_schema(expr: &Expr) -> Result<ValueSchema, String> {
                 decode_interp_value_schema(inner)
             }
         }
-        ExprKind::Identifier(_)
-        | ExprKind::Member { .. }
-        | ExprKind::Call { .. } => {
+        ExprKind::Identifier(_) | ExprKind::Member { .. } | ExprKind::Call { .. } => {
             SlotSpec::from_expr(expr, expr.span).map(ValueSchema::Slot)
         }
         _ => Err(format!("unsupported item `{expr}` in blueprint tuple")),
@@ -511,7 +503,11 @@ mod tests {
         assert!(tuple.named.fixed[0].1.optional);
         assert!(matches!(
             &tuple.named.fixed[0].1.schema,
-            ValueSchema::Slot(SlotSpec { ty: SlotType::Builtin(_), optional: true, .. })
+            ValueSchema::Slot(SlotSpec {
+                ty: SlotType::Builtin(_),
+                optional: true,
+                ..
+            })
         ));
     }
 

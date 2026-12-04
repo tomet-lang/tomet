@@ -321,7 +321,8 @@ mod tests {
             .unwrap()
             .with_source("b.tmt", "::meta(title: B)\n")
             .unwrap();
-        let rewritten = Arc::new(tomet_ast_parser::parse_document("::meta(title: mine)\n").unwrap());
+        let rewritten =
+            Arc::new(tomet_ast_parser::parse_document("::meta(title: mine)\n").unwrap());
         let overlay = Overlay {
             path: DocRef("a.tmt".into()),
             snapshot: rewritten.clone(),

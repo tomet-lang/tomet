@@ -35,10 +35,9 @@ impl DataPolicy {
     fn expr_error(self) -> Option<&'static str> {
         match self {
             DataPolicy::AllowAll => None,
-            DataPolicy::NoExprInAttr
-            | DataPolicy::PureData {
-                in_attribute: true,
-            } => Some("an attribute takes no expression"),
+            DataPolicy::NoExprInAttr | DataPolicy::PureData { in_attribute: true } => {
+                Some("an attribute takes no expression")
+            }
             DataPolicy::PureData {
                 in_attribute: false,
             } => Some(NotDataReason::Expr.describe()),

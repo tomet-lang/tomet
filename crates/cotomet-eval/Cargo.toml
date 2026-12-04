@@ -7,13 +7,13 @@ license.workspace    = true
 repository.workspace = true
 
 [dependencies]
-tomet-ast         = { workspace = true }
-tomet-ast-parser  = { workspace = true }
-tomet-attribute = { workspace = true }
-tomet-eval        = { workspace = true }
-tomet-expr        = { workspace = true }
-tomet-position    = { workspace = true }
-tomet-span        = { workspace = true }
+tomet-ast        = { workspace = true }
+tomet-ast-parser = { workspace = true }
+tomet-attribute  = { workspace = true }
+tomet-eval       = { workspace = true }
+tomet-expr       = { workspace = true }
+tomet-position   = { workspace = true }
+tomet-span       = { workspace = true }
 
 [dev-dependencies]
 tomet-scalar = { workspace = true }

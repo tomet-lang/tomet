@@ -15,11 +15,11 @@ pub use diagnostic::{CstValidationError, Diagnostic, Severity};
 pub use id::{collect_ids, collect_ids_cst};
 pub use slots::{check_ctmt_type_slots, check_type_slots};
 
-use tomet_ast::{Block, ElementView, Document, Inline};
-use tomet_cst::{SyntaxNode, TextRange};
-use tomet_attribute::Host;
-use tomet_semantics::AttributeKind;
 use tomet_ast::Placement;
+use tomet_ast::{Block, Document, ElementView, Inline};
+use tomet_attribute::Host;
+use tomet_cst::{SyntaxNode, TextRange};
+use tomet_semantics::AttributeKind;
 use tomet_semantics::Bindings;
 use tomet_semantics_core::is_placeholder;
 use tomet_span::Span;
@@ -181,7 +181,8 @@ pub fn check_header(
         let name = &declaration.name;
         let span = declaration.span;
         let head = name.to_string();
-        if tomet_semantics::is_written_in_std(name) && AttributeKind::retired(&name.name).is_some() {
+        if tomet_semantics::is_written_in_std(name) && AttributeKind::retired(&name.name).is_some()
+        {
             continue;
         }
         let resolved = match bindings.classify_attribute(name) {
@@ -551,10 +552,7 @@ pub fn check_document_attributes(doc: &Document, errors: &mut Vec<Diagnostic>) {
             Problem::ExpectedEntries { attribute } => {
                 errors.push(Diagnostic::ExpectedEntries { attribute, span });
             }
-            Problem::UnexpectedProse {
-                attribute,
-                reason,
-            } => {
+            Problem::UnexpectedProse { attribute, reason } => {
                 errors.push(Diagnostic::UnexpectedAttributeProse {
                     attribute,
                     reason,
@@ -621,10 +619,7 @@ pub fn check_ctmt_attributes(declarations: &[Declared], errors: &mut Vec<Diagnos
             Problem::ExpectedEntries { attribute } => {
                 errors.push(Diagnostic::ExpectedEntries { attribute, span });
             }
-            Problem::UnexpectedProse {
-                attribute,
-                reason,
-            } => {
+            Problem::UnexpectedProse { attribute, reason } => {
                 errors.push(Diagnostic::UnexpectedAttributeProse {
                     attribute,
                     reason,

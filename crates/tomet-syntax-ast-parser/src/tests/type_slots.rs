@@ -360,7 +360,10 @@ fn a_seat_whose_paren_does_not_close_is_an_error_and_not_text() {
     for src in ["<$x(a>", "<$x(", "<$x(\"a>", "x <$x(a> y", "@a(<$x(a>)"] {
         assert!(parse_document(src).is_err(), "`{src}` is an error");
     }
-    assert!(parse_document("$x(a").is_err(), "the same text without the `<`");
+    assert!(
+        parse_document("$x(a").is_err(),
+        "the same text without the `<`"
+    );
 }
 
 #[test]
@@ -418,7 +421,8 @@ fn a_seat_in_a_value_file_is_a_value() {
         Some(Value::Tuple(items)) if items.len() == 1 && matches!(items.nth_unnamed(0), Some(Value::TypeSlot(_)))
     ));
 
-    let file = parse_data_document("::kind(blueprint)\n\ncreated: <$date(default: auto)>\n").unwrap();
+    let file =
+        parse_data_document("::kind(blueprint)\n\ncreated: <$date(default: auto)>\n").unwrap();
     let Value::Tuple(entries) = &file.body else {
         panic!("expected a tuple");
     };

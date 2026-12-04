@@ -16,9 +16,9 @@
 
 use std::fmt;
 
-use tomet_ast::{EntryKey, Document, Tuple, Value};
+use tomet_ast::{Document, EntryKey, Tuple, Value};
 use tomet_scalar::Scalar;
-use tomet_semantics::{Bindings, AttributeKind, ElementKind, classify_attribute_lenient};
+use tomet_semantics::{AttributeKind, Bindings, ElementKind, classify_attribute_lenient};
 use tomet_span::Span;
 use tomet_spelling::scalar_spelling;
 use tomet_tree::ValueExt;
@@ -215,7 +215,10 @@ pub fn extract_ctmt_blueprint_schema(blueprint: &Document<Value>) -> Option<Ctmt
 
 /// Validates a `.blueprint.ctmt` document itself: checks that all `TypeSlot`s decode cleanly
 /// and that any referenced constructors (`ns.name`) exist in `bindings`.
-pub fn validate_ctmt_blueprint(blueprint: &Document<Value>, bindings: &Bindings) -> Vec<Diagnostic> {
+pub fn validate_ctmt_blueprint(
+    blueprint: &Document<Value>,
+    bindings: &Bindings,
+) -> Vec<Diagnostic> {
     let mut errors = Vec::new();
     let Some(schema) = extract_ctmt_schema_with_errors(blueprint, &mut errors) else {
         return errors;
@@ -250,10 +253,7 @@ pub fn validate_ctmt_against_schema(
     // 1. Validate custom header attributes.
     let mut doc_attrs: Vec<(String, Value, Span)> = Vec::new();
     for decl in &doc.header {
-        if !matches!(
-            classify_attribute_lenient(decl),
-            ElementKind::Attribute(_)
-        ) {
+        if !matches!(classify_attribute_lenient(decl), ElementKind::Attribute(_)) {
             let val = declaration_value(decl);
             doc_attrs.push((decl.name.to_string(), val, decl.span));
         }

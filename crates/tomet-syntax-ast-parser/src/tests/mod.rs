@@ -5,12 +5,12 @@ mod connects;
 mod cost;
 mod document_attributes;
 mod elements;
+mod expr;
 mod fences;
 mod groups;
 mod holes;
 mod id;
 mod inline;
-mod expr;
 mod limits;
 mod lists;
 mod nexus;
@@ -25,8 +25,8 @@ mod values;
 
 use super::*;
 use tomet_ast::{
-    Block, Element, MetaGroup, Inline, Expr, ExprKind, Name, Paragraph, Placement,
-    SoftBreak, Tuple, TupleEntry, Value,
+    Block, Element, Expr, ExprKind, Inline, MetaGroup, Name, Paragraph, Placement, SoftBreak,
+    Tuple, TupleEntry, Value,
 };
 pub(crate) use tomet_cst_parser::parse_cst;
 pub(crate) use tomet_scalar::Scalar;

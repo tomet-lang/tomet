@@ -22,7 +22,7 @@
 //! - A vocabulary the document holds itself. No reader for one exists yet, so any element that is
 //!   not built in counts as taken from outside.
 
-use tomet_ast::{ElementView, Document};
+use tomet_ast::{Document, ElementView};
 use tomet_attribute::{Profile, document_profiles};
 use tomet_expr::{OwnNames, Reach, reaches_outside};
 use tomet_span::Span;

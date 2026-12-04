@@ -5,7 +5,7 @@
 //! below are exact: a walker that starts to miss a position, or to reach a new
 //! one, fails here. Where two walkers differ, the comment says which is meant.
 
-use tomet_ast::{Block, Entry, Document, Inline, Value};
+use tomet_ast::{Block, Document, Entry, Inline, Value};
 use tomet_tree::*;
 
 const SRC: &str = "\

@@ -180,8 +180,12 @@ impl Vault {
                         continue;
                     };
                     match found.kind {
-                        AttributeKind::Blueprint => tomet_attribute::document_blueprint(&registered),
-                        AttributeKind::Dictionary => tomet_attribute::document_dictionary(&registered),
+                        AttributeKind::Blueprint => {
+                            tomet_attribute::document_blueprint(&registered)
+                        }
+                        AttributeKind::Dictionary => {
+                            tomet_attribute::document_dictionary(&registered)
+                        }
                         _ => None,
                     }
                 };

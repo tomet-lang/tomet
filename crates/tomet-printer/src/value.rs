@@ -7,7 +7,7 @@
 
 use crate::element::{render_element_value, render_interp, render_type_seat};
 use crate::inline::render_content_blocks;
-use tomet_ast::{Block, Attribute, Entry, EntryKey, MetaGroup, Tuple, TupleEntry, Value};
+use tomet_ast::{Attribute, Block, Entry, EntryKey, MetaGroup, Tuple, TupleEntry, Value};
 use tomet_config::{FieldConfig, PrinterConfig};
 use tomet_spelling::{key_text, scalar_spelling, scope_head_text};
 use tomet_style::{ColonSpacing, GroupLayout, MultilineComma, ValueAlignment};

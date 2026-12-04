@@ -11,8 +11,8 @@ tomet-scalar   = { workspace = true }
 tomet-span     = { workspace = true }
 tomet-spelling = { workspace = true }
 #--- Crates.io ---
-serde         = { workspace = true }
 schemars      = { workspace = true, optional = true }
+serde         = { workspace = true }
 unicode-width = { workspace = true }
 
 [dev-dependencies]

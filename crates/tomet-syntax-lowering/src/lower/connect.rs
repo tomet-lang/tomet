@@ -8,8 +8,8 @@
 //! entry's key is its position among the unnamed entries, so `(a)` and `(b)` clash at position 0
 //! exactly as `(k: a)` and `(k: b)` clash at `k`.
 
-use super::nexus::require_primary_group;
 use super::groups::lower_groups_with;
+use super::nexus::require_primary_group;
 use super::{name_of, range_of, unsupported};
 use crate::element::{DataPolicy, EntryPath, Groups};
 use crate::error::Result;

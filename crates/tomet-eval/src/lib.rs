@@ -10,9 +10,7 @@
 
 use std::collections::HashMap;
 
-use tomet_ast::{
-    BinaryOp, Block, Document, Expr, ExprKind, Placement, Tuple, TupleEntry, Value,
-};
+use tomet_ast::{BinaryOp, Block, Document, Expr, ExprKind, Placement, Tuple, TupleEntry, Value};
 use tomet_attribute::{Arity, Placeholder, is_ident_placeholder, placeholder_of};
 use tomet_expr::{
     CacheRequest, Closure, DirRef, DocRef, Env, EvalContext, EvalError, EvalValue, Namespace,
@@ -290,12 +288,7 @@ fn eval_args(args: &[Expr], cx: &EvalContext, env: &Env) -> Result<Args, EvalErr
     Ok(out)
 }
 
-fn call(
-    callee: &Expr,
-    args: &[Expr],
-    cx: &EvalContext,
-    env: &Env,
-) -> Result<EvalValue, EvalError> {
+fn call(callee: &Expr, args: &[Expr], cx: &EvalContext, env: &Env) -> Result<EvalValue, EvalError> {
     match &callee.kind {
         ExprKind::Identifier(name) if is_constructor(name) => {
             construct_with(name, args, cx, env, &mut eval).map(EvalValue::Type)
@@ -415,11 +408,7 @@ fn cache_call(
     })
 }
 
-fn parse_cache_inputs(
-    kind: &str,
-    expr: &Expr,
-    value: EvalValue,
-) -> Result<Vec<String>, EvalError> {
+fn parse_cache_inputs(kind: &str, expr: &Expr, value: EvalValue) -> Result<Vec<String>, EvalError> {
     match value {
         EvalValue::Tuple(tuple) => {
             let mut out = Vec::with_capacity(tuple.len());

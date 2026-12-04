@@ -169,7 +169,8 @@ fn assert_none(what: &str, bad: &[String]) {
 
 /// Parses `src`, prints it, parses the print; `Err` says which of the three failed or differed.
 fn through_printer(src: &str) -> Result<(), String> {
-    let before: Document = tomet_ast_parser::parse_document(src).map_err(|e| format!("source: {e}"))?;
+    let before: Document =
+        tomet_ast_parser::parse_document(src).map_err(|e| format!("source: {e}"))?;
     let printed = tomet_printer::document_to_tmt(&before);
     let after = tomet_ast_parser::parse_document(&printed)
         .map_err(|e| format!("printed {printed:?} does not parse: {e}"))?;

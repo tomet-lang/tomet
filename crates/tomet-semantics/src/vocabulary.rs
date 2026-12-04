@@ -662,7 +662,10 @@ impl Vocabulary {
 /// mapped through [`TupleView`] and `default`s applied).
 ///
 /// See [`Vocabulary::read_constructor`] for an example.
-pub fn read_constructor(value: &Value, vocabulary: &Vocabulary) -> Result<Constructed, ConstructorError> {
+pub fn read_constructor(
+    value: &Value,
+    vocabulary: &Vocabulary,
+) -> Result<Constructed, ConstructorError> {
     let Value::Constructor(head, args) = value else {
         return Err(ConstructorError::NotAConstructor);
     };
@@ -1090,9 +1093,7 @@ impl Bindings {
             .find(|(_, d)| {
                 classify_attribute_lenient(d) == ElementKind::Attribute(AttributeKind::Kind)
             })
-            .and_then(|(idx, d)| {
-                tomet_attribute::Attribute::from_ast(d).map(|decl| (idx, decl))
-            })
+            .and_then(|(idx, d)| tomet_attribute::Attribute::from_ast(d).map(|decl| (idx, decl)))
             && let Some(kind_name) = tomet_attribute::kind_name(&decl)
         {
             let requested = tomet_attribute::kind_version(&decl);
@@ -2568,8 +2569,9 @@ mod tests {
     #[test]
     fn use_brings_a_namespace_into_scope_by_name() {
         let deck = vocab("::vocabulary(deck)\n\n::element(ref: ())\n");
-        let doc = tomet_ast_parser::parse_document("::kind(writ)\n::use(deck)\n\n@deck.ref(id:1)\n")
-            .expect("document parses");
+        let doc =
+            tomet_ast_parser::parse_document("::kind(writ)\n::use(deck)\n\n@deck.ref(id:1)\n")
+                .expect("document parses");
 
         let bound = Bindings::for_document(&doc, [vocab(WRIT), deck]);
         assert_eq!(
@@ -2678,8 +2680,8 @@ mod tests {
     #[test]
     fn an_available_vocabulary_is_not_in_scope_unless_the_document_asks() {
         let deck = vocab("::vocabulary(deck)\n\n::element(ref: ())\n");
-        let doc =
-            tomet_ast_parser::parse_document("::kind(writ)\n\n@layers()\n").expect("document parses");
+        let doc = tomet_ast_parser::parse_document("::kind(writ)\n\n@layers()\n")
+            .expect("document parses");
 
         let bound = Bindings::for_document(&doc, [vocab(WRIT), deck]);
         assert!(bound.classify(&name("layers")).is_ok());
@@ -2749,8 +2751,8 @@ mod tests {
     /// ever claim it, which is what makes binding it unconditionally safe.
     #[test]
     fn doc_icon_resolves_with_no_use_or_vocabulary_declaration() {
-        let doc =
-            tomet_ast_parser::parse_document("::kind(writ)\n\n@layers()\n").expect("document parses");
+        let doc = tomet_ast_parser::parse_document("::kind(writ)\n\n@layers()\n")
+            .expect("document parses");
         let bound = Bindings::for_document(&doc, builtin_doc_vocabularies());
         assert_eq!(
             bound.classify(&name("doc.icon")),
@@ -2764,8 +2766,8 @@ mod tests {
     /// all.
     #[test]
     fn doc_rejects_a_name_it_does_not_declare() {
-        let doc =
-            tomet_ast_parser::parse_document("::kind(writ)\n\n@layers()\n").expect("document parses");
+        let doc = tomet_ast_parser::parse_document("::kind(writ)\n\n@layers()\n")
+            .expect("document parses");
         let bound = Bindings::for_document(&doc, builtin_doc_vocabularies());
         assert!(bound.classify(&name("doc.glyph")).is_err());
     }
@@ -2776,8 +2778,8 @@ mod tests {
     /// `::vocabulary(doc)` document anywhere.
     #[test]
     fn doc_icon_declares_name_and_pkg() {
-        let doc =
-            tomet_ast_parser::parse_document("::kind(writ)\n\n@layers()\n").expect("document parses");
+        let doc = tomet_ast_parser::parse_document("::kind(writ)\n\n@layers()\n")
+            .expect("document parses");
         let bound = Bindings::for_document(&doc, builtin_doc_vocabularies());
         let decl = bound
             .element(&name("doc.icon"))

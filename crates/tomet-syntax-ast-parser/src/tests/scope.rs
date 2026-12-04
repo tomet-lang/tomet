@@ -132,7 +132,11 @@ fn declaration_header_splits_cleanly_before_scope_and_shifts_spans() {
     // Attribute after a scope is rejected with exact line/column.
     let late = "book {\n  title: \"a\"\n}\n::kind(shelf)\n";
     let err = parse_data_document(late).unwrap_err();
-    assert!(err.message.contains("top of the document"), "{}", err.message);
+    assert!(
+        err.message.contains("top of the document"),
+        "{}",
+        err.message
+    );
     assert_eq!((err.line, err.column), (4, 1));
 
     // Scope on the same line after a declaration is rejected.

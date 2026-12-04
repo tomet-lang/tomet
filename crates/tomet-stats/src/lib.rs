@@ -25,7 +25,7 @@
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
-use tomet_ast::{Block, ElementView, Document, Inline};
+use tomet_ast::{Block, Document, ElementView, Inline};
 use tomet_semantics::{ElementKind, TargetScheme, link_target_of, path_target_of, target_scheme};
 
 pub use tomet_address::LinkKind;

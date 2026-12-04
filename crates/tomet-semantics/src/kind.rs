@@ -482,9 +482,7 @@ pub fn classify_std_lenient(el: ElementView<'_>) -> ElementKind {
 /// counterpart of [`classify_std`], with the same caveat that a user
 /// vocabulary's attributes are unknown here (`Bindings::classify_attribute` knows them).
 /// See [`classify_std_attribute_name`].
-pub fn classify_attribute(
-    declaration: &tomet_ast::Attribute,
-) -> Result<ElementKind, UnknownName> {
+pub fn classify_attribute(declaration: &tomet_ast::Attribute) -> Result<ElementKind, UnknownName> {
     classify_std_attribute_name(&declaration.name)
 }
 
@@ -696,10 +694,7 @@ mod tests {
             "version",
             "vocabulary",
         ] {
-            assert!(
-                classify_attribute(&attribute_new(name)).is_ok(),
-                "::{name}"
-            );
+            assert!(classify_attribute(&attribute_new(name)).is_ok(), "::{name}");
             let err = classify_std(element_new(Name::bare(name)).as_view()).unwrap_err();
             assert!(err.wrong_sigil && !err.attribute, "@{name}");
             assert!(
@@ -851,7 +846,10 @@ mod tests {
             Value::Scalar(Scalar::Text("かんじ".to_string())),
         )]));
         assert_eq!(classify_std_lenient(el.as_view()), ElementKind::Ruby);
-        assert_eq!(required_placement(&ElementKind::Ruby), Some(Placement::Inline));
+        assert_eq!(
+            required_placement(&ElementKind::Ruby),
+            Some(Placement::Inline)
+        );
     }
 
     #[test]

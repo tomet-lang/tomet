@@ -24,9 +24,7 @@ pub enum Placeholder {
 /// expression.
 pub fn placeholder_of(interp: &Expression) -> Option<Placeholder> {
     match &interp.expr.kind {
-        ExprKind::Literal(Scalar::Int(n)) if *n >= 1 => {
-            Some(Placeholder::Positional(*n as usize))
-        }
+        ExprKind::Literal(Scalar::Int(n)) if *n >= 1 => Some(Placeholder::Positional(*n as usize)),
         ExprKind::Identifier(name) if is_ident_placeholder(name) => {
             Some(Placeholder::Named(name.clone()))
         }

@@ -30,7 +30,13 @@ pub fn format_multiline_commas(src: &str, config: &PrinterConfig) -> String {
 
 /// [`format_multiline_commas`] for a standalone cotomet data file (`.ctmt`).
 pub fn format_data_multiline_commas(src: &str, config: &PrinterConfig) -> String {
-    format_multiline_commas_with(src, config, parse_cst_data_file, parse_data_document, |_, _| {})
+    format_multiline_commas_with(
+        src,
+        config,
+        parse_cst_data_file,
+        parse_data_document,
+        |_, _| {},
+    )
 }
 
 fn format_multiline_commas_with<T, E>(

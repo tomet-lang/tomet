@@ -1,7 +1,7 @@
 use super::*;
 use crate::value::render_value_inner_with_config;
 use tomet_ast::{
-    Block, Data, Entry, Document, MetaGroup, Inline, Name, Paragraph, Section, Text, Tuple, Value,
+    Block, Data, Document, Entry, Inline, MetaGroup, Name, Paragraph, Section, Text, Tuple, Value,
 };
 use tomet_config::FormatConfig;
 use tomet_scalar::Scalar;
@@ -630,7 +630,10 @@ fn a_callout_without_a_primary_group_is_printed_with_an_empty_one() {
         );
         let printed = document_to_tmt_with_config(&doc, &cfg);
         assert_eq!(printed.trim(), "@callout()", "{style}");
-        assert!(tomet_ast_parser::parse_document(&printed).is_ok(), "{style}");
+        assert!(
+            tomet_ast_parser::parse_document(&printed).is_ok(),
+            "{style}"
+        );
     }
 }
 
@@ -647,7 +650,10 @@ fn a_declaration_without_a_primary_group_is_printed_with_an_empty_one() {
     let printed = document_to_tmt(&doc);
     assert_eq!(printed.trim(), "::thing()");
     assert_eq!(
-        tomet_ast_parser::parse_document(&printed).unwrap().header.len(),
+        tomet_ast_parser::parse_document(&printed)
+            .unwrap()
+            .header
+            .len(),
         1
     );
 }

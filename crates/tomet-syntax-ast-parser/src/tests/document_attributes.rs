@@ -9,8 +9,8 @@ fn element(block: &Block) -> &Element {
 
 #[test]
 fn a_double_colon_line_is_a_document_declaration() {
-    let doc =
-        parse_document("::kind(config, 2)\n::meta(id: x, title: T)\n\n=[ Title ]\n\nbody\n").unwrap();
+    let doc = parse_document("::kind(config, 2)\n::meta(id: x, title: T)\n\n=[ Title ]\n\nbody\n")
+        .unwrap();
     assert_eq!(doc.header.len(), 2);
     let kind = &doc.header[0];
     assert_eq!(kind.name, Name::bare("kind"));

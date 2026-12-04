@@ -418,11 +418,7 @@ fn test_jobserver_identical_output() {
     let vault_str = guard.path.to_str().unwrap();
     let bin = bin_path();
 
-    for subcmd in [
-        &["check"][..],
-        &["format", "--check"][..],
-        &["stats"][..],
-    ] {
+    for subcmd in [&["check"][..], &["format", "--check"][..], &["stats"][..]] {
         let mut full_args = subcmd.to_vec();
         full_args.push(vault_str);
 

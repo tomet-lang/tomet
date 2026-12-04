@@ -9,7 +9,7 @@ repository.workspace = true
 [dependencies]
 tomet-ast               = { workspace = true }
 tomet-ast-parser        = { workspace = true }
-tomet-attribute       = { workspace = true }
+tomet-attribute         = { workspace = true }
 tomet-eval              = { workspace = true }
 tomet-expr              = { workspace = true }
 tomet-scalar            = { workspace = true }
@@ -18,6 +18,6 @@ tomet-validator-profile = { workspace = true }
 tomet-vault             = { workspace = true }
 
 [dev-dependencies]
-tomet-config   = { workspace = true }
-tomet-printer  = { workspace = true }
-tomet-type     = { workspace = true }
+tomet-config  = { workspace = true }
+tomet-printer = { workspace = true }
+tomet-type    = { workspace = true }

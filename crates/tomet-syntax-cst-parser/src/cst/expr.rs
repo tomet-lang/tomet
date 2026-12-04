@@ -76,7 +76,8 @@ impl<'a, 't> CstParser<'a, 't> {
     /// - `$name(args)` holds a `SIGIL` (`$name`) and an `ARGS` (`(args)`) directly under `EXPR`.
     pub(super) fn parse_expr(&mut self) {
         if self.gate_at(self.pos)
-            || (self.current_kind() == Some(K::DOLLAR) && self.kind_at(self.pos + 1) == Some(K::L_PAREN))
+            || (self.current_kind() == Some(K::DOLLAR)
+                && self.kind_at(self.pos + 1) == Some(K::L_PAREN))
         {
             self.parse_bracketed_expr();
         } else {

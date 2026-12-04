@@ -136,7 +136,7 @@ pub fn parse_value_with_expressions(src: &str) -> Result<tomet_ast::Value> {
 
 pub mod syntax {
     pub use crate::{
-        Attribute, Error, Document, Result, Tuple, TupleEntry, Value, parse_document,
+        Attribute, Document, Error, Result, Tuple, TupleEntry, Value, parse_document,
         parse_document_with_expressions, parse_value, parse_value_with_expressions,
     };
 
@@ -468,7 +468,9 @@ element: @icon(flame, color: "#f97316")
     #[test]
     fn a_file_is_a_map_of_keyed_entries() {
         assert_eq!(
-            parse_document("a: 1\n// note\n\"b/c\": (x)\n").unwrap().body,
+            parse_document("a: 1\n// note\n\"b/c\": (x)\n")
+                .unwrap()
+                .body,
             map(&[
                 ("a", Value::Scalar(Scalar::Int(1))),
                 ("b/c", Value::Tuple(Tuple::from_unnamed([text("x")]))),

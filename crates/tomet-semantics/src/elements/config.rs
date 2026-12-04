@@ -49,9 +49,7 @@ pub fn document_config<B>(doc: &Document<B>) -> DocumentConfig {
             _ => {}
         }
     }
-    config.macros = tomet_attribute::document_macros(doc)
-        .into_iter()
-        .collect();
+    config.macros = tomet_attribute::document_macros(doc).into_iter().collect();
     config.vars = tomet_attribute::document_vars(doc);
 
     // Deduplicate export_type list while preserving order
@@ -108,15 +106,13 @@ mod tests {
 
     #[test]
     fn parses_the_export_declaration_args() {
-        let doc = parse_document("::export(\n  type: commonmark\n  path: \"README.md\"\n)\n").unwrap();
+        let doc =
+            parse_document("::export(\n  type: commonmark\n  path: \"README.md\"\n)\n").unwrap();
 
         let config = document_config(&doc);
         assert_eq!(config.export_type, vec!["commonmark".to_string()]);
         assert_eq!(config.export_path.as_deref(), Some("README.md"));
-        assert_eq!(
-            config.export_path_for("commonmark"),
-            Some("README.md")
-        );
+        assert_eq!(config.export_path_for("commonmark"), Some("README.md"));
     }
 
     #[test]
@@ -131,14 +127,8 @@ mod tests {
             config.export_type,
             vec!["commonmark".to_string(), "html".to_string()]
         );
-        assert_eq!(
-            config.export_path_for("commonmark"),
-            Some("README.md")
-        );
-        assert_eq!(
-            config.export_path_for("html"),
-            Some("index.html")
-        );
+        assert_eq!(config.export_path_for("commonmark"), Some("README.md"));
+        assert_eq!(config.export_path_for("html"), Some("index.html"));
     }
 
     #[test]

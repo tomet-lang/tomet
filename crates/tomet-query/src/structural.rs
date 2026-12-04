@@ -3,7 +3,7 @@
 //! Provides pure in-memory querying over Tomet AST elements by tag,
 //! attribute/property key, and value content.
 
-use tomet_ast::{Data, Attribute, Element, Document, Tuple, Value};
+use tomet_ast::{Attribute, Data, Document, Element, Tuple, Value};
 use tomet_scalar::Scalar;
 use tomet_semantics::Bindings;
 use tomet_span::Span;
@@ -90,7 +90,11 @@ fn matches_parts(tag: &str, data: &Data, query: &StructuralQuery) -> bool {
 
 /// Counts matching elements and declarations in `doc` for `query`. `bindings` are the names
 /// `doc` has in scope, as whoever loaded it bound them.
-pub fn count_structural_matches(doc: &Document, bindings: &Bindings, query: &StructuralQuery) -> usize {
+pub fn count_structural_matches(
+    doc: &Document,
+    bindings: &Bindings,
+    query: &StructuralQuery,
+) -> usize {
     find_structural_matches(doc, bindings, query).len()
 }
 
@@ -211,8 +215,8 @@ mod tests {
 
     #[test]
     fn matches_query_by_value_contains_in_call_and_interp() {
-        let doc =
-            parse_document("::meta(rule: allow:(\"special-item\"), expr: $(vault.name))\n").unwrap();
+        let doc = parse_document("::meta(rule: allow:(\"special-item\"), expr: $(vault.name))\n")
+            .unwrap();
         let q_call = StructuralQuery {
             value_contains: Some("special".to_string()),
             ..Default::default()

@@ -5,11 +5,9 @@ use tomet_expr::{EvalContext, evaluate_type};
 use tomet_id::IdSpec;
 use tomet_scalar::Scalar;
 use tomet_semantics::AttributeKind;
-use tomet_semantics::{ElementKind, classify_attribute_lenient, attribute_args_view};
+use tomet_semantics::{ElementKind, attribute_args_view, classify_attribute_lenient};
 use tomet_semantics_core::admits;
-use tomet_tree::{
-    DataExt, ValueExt, attribute_new, for_each_attribute, for_each_attribute_mut,
-};
+use tomet_tree::{DataExt, ValueExt, attribute_new, for_each_attribute, for_each_attribute_mut};
 use tomet_type::Type;
 
 use crate::expressions::{Evaluator, Unresolved, resolve_expressions_with};
@@ -456,11 +454,9 @@ pub fn apply_blueprint_with(
             .iter()
             .find(|d| classify_attribute_lenient(d) == ElementKind::Attribute(AttributeKind::Id))
         {
-            if let Some(doc_id) = doc
-                .header
-                .iter_mut()
-                .find(|d| classify_attribute_lenient(d) == ElementKind::Attribute(AttributeKind::Id))
-            {
+            if let Some(doc_id) = doc.header.iter_mut().find(|d| {
+                classify_attribute_lenient(d) == ElementKind::Attribute(AttributeKind::Id)
+            }) {
                 doc_id.data.args = patch_id.data.args.clone();
                 changed = true;
             }
@@ -569,7 +565,8 @@ mod tests {
 
         let mut kinds = Vec::new();
         for_each_attribute(&doc, |declaration| {
-            if classify_attribute_lenient(declaration) == ElementKind::Attribute(AttributeKind::Kind)
+            if classify_attribute_lenient(declaration)
+                == ElementKind::Attribute(AttributeKind::Kind)
                 && let Some(s) = declaration
                     .data
                     .args

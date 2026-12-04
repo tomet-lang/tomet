@@ -42,7 +42,11 @@ impl Default for RefactorOptions {
 }
 
 /// Applies configured refactoring transformations to a parsed [`Document`].
-pub fn refactor_file(doc: &mut Document, config: &PrinterConfig, options: &RefactorOptions) -> usize {
+pub fn refactor_file(
+    doc: &mut Document,
+    config: &PrinterConfig,
+    options: &RefactorOptions,
+) -> usize {
     let mut total_changes = 0;
 
     if options.url_to_macros {

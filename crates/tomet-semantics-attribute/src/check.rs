@@ -11,7 +11,7 @@ use tomet_semantics_core::{admits, is_placeholder};
 use tomet_type::{Kind, Type};
 
 use crate::attribute::{Attribute, EntriesError};
-use crate::kind::{Cardinality, AttributeKind, Host, Scope, Shape};
+use crate::kind::{AttributeKind, Cardinality, Host, Scope, Shape};
 use crate::profile::Profile;
 use crate::read::profile_names;
 use crate::vars::{VarDecl, read_var_decls};
@@ -121,10 +121,9 @@ impl std::fmt::Display for Problem {
                      write `::{attribute}(name: value)`"
                 )
             }
-            Problem::UnexpectedProse {
-                attribute,
-                reason,
-            } => write!(f, "`::{attribute}`: {reason}"),
+            Problem::UnexpectedProse { attribute, reason } => {
+                write!(f, "`::{attribute}`: {reason}")
+            }
             Problem::Retired { written, instead } => {
                 write!(
                     f,
@@ -817,10 +816,7 @@ mod tests {
             "::blueprint(note){ version: $(expr.ver) }\n",
         ] {
             let doc = parse(src);
-            let decls: Vec<_> = attributes(&doc)
-                .into_iter()
-                .map(|f| f.attribute)
-                .collect();
+            let decls: Vec<_> = attributes(&doc).into_iter().map(|f| f.attribute).collect();
             assert!(check_attributes(&decls, Host::Tmt).is_empty(), "{src}");
         }
     }
@@ -830,10 +826,7 @@ mod tests {
         let doc = parse(
             "::macro(ok: [ @card(title: $(1))[ $(who) ] ], bad: [ $(a.b) and $f(1) $(1) ])\n",
         );
-        let decls: Vec<_> = attributes(&doc)
-            .into_iter()
-            .map(|f| f.attribute)
-            .collect();
+        let decls: Vec<_> = attributes(&doc).into_iter().map(|f| f.attribute).collect();
         let problems = check_attributes(&decls, Host::Tmt);
         assert_eq!(problems.len(), 1, "{problems:?}");
         let Problem::InvalidDefinition { name, reason, .. } = &problems[0].1 else {
@@ -854,10 +847,7 @@ mod tests {
              bad_body: @card(title: $(1)){ k: $(x.y) }[ $f(1) $(2) ]\n\
              )\n",
         );
-        let decls: Vec<_> = attributes(&doc)
-            .into_iter()
-            .map(|f| f.attribute)
-            .collect();
+        let decls: Vec<_> = attributes(&doc).into_iter().map(|f| f.attribute).collect();
         let problems = check_attributes(&decls, Host::Tmt);
         assert_eq!(problems.len(), 2, "{problems:?}");
         let Problem::InvalidDefinition {
@@ -1126,10 +1116,7 @@ mod tests {
             );
         }
         assert_eq!(
-            Problem::UnexpectedMeta {
-                attribute: "meta"
-            }
-            .to_string(),
+            Problem::UnexpectedMeta { attribute: "meta" }.to_string(),
             "`::meta` takes no `{...}`; write its entries in the parentheses, `::meta(name: value)`"
         );
     }
@@ -1272,11 +1259,7 @@ mod tests {
         );
 
         let doc = parse("::fields(a: (type: string))\n::macros(m: \"x\")\n");
-        let decls: Vec<_> = doc
-            .header
-            .iter()
-            .filter_map(Attribute::from_ast)
-            .collect();
+        let decls: Vec<_> = doc.header.iter().filter_map(Attribute::from_ast).collect();
         let found = check_attributes(&decls, Host::Tmt);
         assert_eq!(
             found,
@@ -1316,9 +1299,7 @@ mod tests {
         );
         assert_eq!(
             problems_of("::cache(\"not-an-entry\")\n"),
-            [Problem::ExpectedEntries {
-                attribute: "cache",
-            }]
+            [Problem::ExpectedEntries { attribute: "cache" }]
         );
     }
 }

@@ -43,10 +43,10 @@
 //! formatting, and value alignment across root entries, tuples, and scopes.
 
 pub mod align;
+pub mod attribute;
 pub mod clean;
 pub mod comma;
 pub mod data;
-pub mod attribute;
 mod edit;
 pub mod fence;
 pub mod heading;
@@ -63,10 +63,10 @@ pub mod table;
 mod tests;
 
 pub use align::{format_data_map_alignment, format_map_alignment};
+pub use attribute::format_attribute_blank_lines;
 pub use clean::clean_whitespace;
 pub use comma::{format_data_multiline_commas, format_multiline_commas};
 pub use data::{format_data_source, format_data_source_with_config};
-pub use attribute::format_attribute_blank_lines;
 pub use fence::format_fence_lines;
 pub use heading::format_heading_blank_lines;
 pub use layout::format_content_layouts;

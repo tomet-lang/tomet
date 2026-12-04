@@ -58,9 +58,7 @@ pub fn parse_data_document(src: &str) -> Result<tomet_ast::Document<tomet_ast::V
 
 /// Parse an entire source string as a pure cotomet data document (`.ctmt`),
 /// rejecting expressions, type slots (in value or key position), holes, and block content.
-pub fn parse_cotomet_document(
-    src: &str,
-) -> Result<tomet_ast::Document<tomet_ast::cotomet::Value>> {
+pub fn parse_cotomet_document(src: &str) -> Result<tomet_ast::Document<tomet_ast::cotomet::Value>> {
     let root = tomet_cst_parser::parse_cst_data_file(src);
     tomet_lowering::lower_cotomet_document(&root, src).map_err(|e| e.located_in(src))
 }

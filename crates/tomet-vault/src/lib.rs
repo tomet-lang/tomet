@@ -291,9 +291,9 @@ impl Vault {
 
         if let Some(kind) = tomet_attribute::document_kind(doc)
             && kind != "blueprint"
-            && let Some(blueprint) = blueprints.iter().find(|b| {
-                tomet_attribute::document_blueprint(b).as_deref() == Some(kind.as_str())
-            })
+            && let Some(blueprint) = blueprints
+                .iter()
+                .find(|b| tomet_attribute::document_blueprint(b).as_deref() == Some(kind.as_str()))
         {
             diagnostics.extend(tomet_validator::validate_against_blueprint_with(
                 doc, blueprint, &bindings,

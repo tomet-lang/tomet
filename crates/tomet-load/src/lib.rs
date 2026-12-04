@@ -768,7 +768,8 @@ mod tests {
         let vault = Vault::discover(&root);
         let reported = |rel: &str| {
             let path = root.join(rel);
-            let doc = tomet_ast_parser::parse_document(&fs::read_to_string(&path).unwrap()).unwrap();
+            let doc =
+                tomet_ast_parser::parse_document(&fs::read_to_string(&path).unwrap()).unwrap();
             vault
                 .findings(&path, &doc)
                 .diagnostics

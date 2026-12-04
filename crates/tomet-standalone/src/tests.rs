@@ -270,7 +270,8 @@ See $macro.gh(7) about $(var.topic) in $(self::path).
     // An empty vault, no other file, and the file at a different place.
     let outside = {
         let vault = Vault::from_sources(PrinterConfig::default(), ".", &[]);
-        let mut doc = tomet_ast_parser::parse_document(&taken_out).expect("the printed file parses");
+        let mut doc =
+            tomet_ast_parser::parse_document(&taken_out).expect("the printed file parses");
         let resolver = MemoryResolver::new();
         let scope = vault.scope_for(&doc, Path::new("elsewhere/renamed.tmt"), &resolver);
         let unresolved = tomet_eval::resolve_expressions(&mut doc, &scope.context());

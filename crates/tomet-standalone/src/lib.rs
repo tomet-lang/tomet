@@ -362,8 +362,9 @@ fn declare_standalone(document: &mut Document) {
     }
     names.push(Profile::Standalone.name());
     // Read from text so the arguments have the shape the parser gives them, whatever it is.
-    let mut written = tomet_ast_parser::parse_document(&format!("::profile({})\n", names.join(", ")))
-        .expect("`::profile(...)` of known names parses");
+    let mut written =
+        tomet_ast_parser::parse_document(&format!("::profile({})\n", names.join(", ")))
+            .expect("`::profile(...)` of known names parses");
     let declaration = written.header.pop().expect("header has declaration");
     let existing = document
         .header

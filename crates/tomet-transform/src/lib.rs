@@ -15,8 +15,8 @@
 
 #![allow(clippy::doc_overindented_list_items)]
 
-pub mod blueprint;
 pub mod attribute;
+pub mod blueprint;
 pub mod expressions;
 pub mod links;
 pub mod macro_rewrite;
@@ -25,8 +25,8 @@ pub mod slots;
 pub mod source;
 pub mod structural;
 
-pub use blueprint::*;
 pub use attribute::*;
+pub use blueprint::*;
 pub use expressions::{
     Evaluator, Unresolved, UnresolvedKind, resolve_expressions_where_with, resolve_expressions_with,
 };

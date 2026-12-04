@@ -107,7 +107,8 @@ module.exports = grammar({
 
     // A value after a `:`: its scalar may
     // hold a `:` of its own (`note: see: this`, as the parser reads it).
-    _value: ($) => choice($.string, $.tuple, $.constructor, $.type_slot, $.scalar),
+    _value: ($) =>
+      choice($.string, $.tuple, $.constructor, $.type_slot, $.scalar),
 
     // A value where an entry could start instead, in a document or inside a tuple.
     // There the first word and the `:` after it make a key, so a bare
@@ -132,10 +133,7 @@ module.exports = grammar({
 
     type_slot_open: (_) =>
       token(
-        prec(
-          2,
-          /<\$[A-Za-z_][A-Za-z0-9_-]*(?:\.[A-Za-z_][A-Za-z0-9_-]*)*/,
-        ),
+        prec(2, /<\$[A-Za-z_][A-Za-z0-9_-]*(?:\.[A-Za-z_][A-Za-z0-9_-]*)*/),
       ),
 
     type_slot_close: (_) => token.immediate(">"),

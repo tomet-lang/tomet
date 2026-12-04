@@ -24,7 +24,7 @@ use std::path::{Path, PathBuf};
 
 pub use comment::{ExtractOptions, extract_comments};
 pub use lang::Language;
-use tomet_ast::{Element, Document};
+use tomet_ast::{Document, Element};
 use tomet_ast_parser::Error as ParseError;
 use tomet_span::Span;
 

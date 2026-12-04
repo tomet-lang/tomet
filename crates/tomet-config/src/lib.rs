@@ -662,8 +662,9 @@ mod tests {
 
     #[test]
     fn dotted_fields_merge_across_layers_regardless_of_form() {
-        let doc =
-            |src: &str| ConfigLayer::from_doc(&tomet_ast_parser::parse_document(src).expect("parses"));
+        let doc = |src: &str| {
+            ConfigLayer::from_doc(&tomet_ast_parser::parse_document(src).expect("parses"))
+        };
         let outer = doc("::field(url.wiki { type: list, always_newline: true })\n");
         let inner_flat = doc("::field(url.wiki: (always_newline: false, prefix: \"wiki:\"))\n");
         let cfg = Config::from_layers([&outer, &inner_flat]);

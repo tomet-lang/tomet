@@ -1,4 +1,4 @@
-use tomet_ast::{Data, Attribute, ElementView, Name, Tuple, Value};
+use tomet_ast::{Attribute, Data, ElementView, Name, Tuple, Value};
 use tomet_scalar::Scalar;
 use tomet_semantics_core::{Slots, TupleView};
 use tomet_tree::ValueExt;

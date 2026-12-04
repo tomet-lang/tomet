@@ -1,8 +1,8 @@
 //! Rendering elements, values, args, and connects.
 
 use tomet_ast::{
-    Block, Connect, Data, Attribute, ElementView, Entry, MetaGroup, Hole, Expr, ExprKind,
-    Expression, Placement, TypeSlot, Value,
+    Attribute, Block, Connect, Data, ElementView, Entry, Expr, ExprKind, Expression, Hole,
+    MetaGroup, Placement, TypeSlot, Value,
 };
 use tomet_config::PrinterConfig;
 use tomet_spelling::{is_name, key_text};
@@ -266,9 +266,7 @@ pub(crate) fn render_element_value(value: &MetaGroup, config: &PrinterConfig) ->
 /// which reads it as the expression it is.
 pub(crate) fn render_interp(interp: &Expression) -> String {
     match &interp.expr.kind {
-        ExprKind::Call { callee, .. }
-            if callee_name(callee).is_none_or(|name| !is_name(&name)) =>
-        {
+        ExprKind::Call { callee, .. } if callee_name(callee).is_none_or(|name| !is_name(&name)) => {
             format!("{{$ {} }}", interp.expr)
         }
         _ => interp.to_string(),
@@ -285,9 +283,7 @@ pub(crate) fn render_type_seat(seat: &TypeSlot) -> String {
 fn callee_name(callee: &Expr) -> Option<String> {
     match &callee.kind {
         ExprKind::Identifier(name) => Some(name.clone()),
-        ExprKind::Member { object, member } => {
-            Some(format!("{}.{member}", callee_name(object)?))
-        }
+        ExprKind::Member { object, member } => Some(format!("{}.{member}", callee_name(object)?)),
         _ => None,
     }
 }

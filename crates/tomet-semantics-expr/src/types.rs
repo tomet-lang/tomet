@@ -57,10 +57,7 @@ pub fn construct_with(
         match &arg.kind {
             ExprKind::NamedArg { name: key, value } => {
                 let mut arg = argument(name, eval_arg(value, cx, env)?)?;
-                if name == "list"
-                    && key == "default"
-                    && matches!(&value.kind, ExprKind::Group(_))
-                {
+                if name == "list" && key == "default" && matches!(&value.kind, ExprKind::Group(_)) {
                     if let Arg::Datum(d) = arg {
                         arg = Arg::Datum(Datum::Seq(vec![d]));
                     }
@@ -115,11 +112,9 @@ fn eval_type_arg(expr: &Expr, cx: &EvalContext, env: &Env) -> Result<EvalValue, 
             ExprKind::Identifier(name) if is_constructor(name) => {
                 construct_with(name, args, cx, env, &mut eval_type_arg).map(EvalValue::Type)
             }
-            ExprKind::Identifier(name) if super::is_function(name) => {
-                Err(EvalError::message(format!(
-                    "a type slot holds a type, and `{expr}` is a call to `{name}`"
-                )))
-            }
+            ExprKind::Identifier(name) if super::is_function(name) => Err(EvalError::message(
+                format!("a type slot holds a type, and `{expr}` is a call to `{name}`"),
+            )),
             ExprKind::Identifier(name) => Err(EvalError::UnknownFunction(name.clone())),
             _ => Err(EvalError::message(
                 "only a type constructor can be called here",
@@ -177,9 +172,7 @@ fn argument(ty: &str, value: EvalValue) -> Result<Arg, EvalError> {
 /// crate's words, and not an unknown name or function of the expression language.
 fn unknown_type(expr: &Expr, error: EvalError) -> EvalError {
     let head = match (&expr.kind, &error) {
-        (ExprKind::Identifier(name), EvalError::UnknownName(unknown)) if name == unknown => {
-            name
-        }
+        (ExprKind::Identifier(name), EvalError::UnknownName(unknown)) if name == unknown => name,
         (ExprKind::Call { callee, .. }, EvalError::UnknownFunction(unknown)) => {
             match &callee.kind {
                 ExprKind::Identifier(name) if name == unknown => name,

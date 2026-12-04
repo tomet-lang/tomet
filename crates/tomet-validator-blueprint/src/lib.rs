@@ -18,7 +18,7 @@ pub use slot::{EnumVariant, SlotSpec, SlotType};
 
 use std::collections::HashMap;
 
-use tomet_ast::{Block, Connect, ElementView, Document, Inline, Section, Value};
+use tomet_ast::{Block, Connect, Document, ElementView, Inline, Section, Value};
 use tomet_scalar::Scalar;
 use tomet_semantics::AttributeKind;
 use tomet_semantics::{Bindings, ElementKind, classify_attribute_lenient, classify_std_lenient};
