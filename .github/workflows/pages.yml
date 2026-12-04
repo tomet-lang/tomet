@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - "tmtroot/**"
+      - ".config/shelf.ctmt"
       - ".github/workflows/pages.yml"
   workflow_dispatch:
 
@@ -26,6 +27,11 @@ jobs:
 
       - name: Install Nix
         uses: DeterminateSystems/nix-installer-action@main
+
+      - name: Setup Cachix
+        uses: cachix/cachix-action@v15
+        with:
+          name: tomet
 
       - name: Enable Magic Nix Cache
         uses: DeterminateSystems/magic-nix-cache-action@main

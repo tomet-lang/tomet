@@ -2,13 +2,13 @@
   "version": 1,
   "files": {
     ".editorconfig": {
-      "sha256": "dd25aacb9e34b5819b0b0645843fd42f786ca0bb4f9089afa922f162e593179f",
+      "sha256": "804dc867a2f76a1e5833753a96173473e68156a291661ac78ba0a858a3bc9d89",
       "source": {
         "git": "https://github.com/tomet-lang/commonfiles.git",
         "rev": "main",
         "path": "base/.editorconfig"
       },
-      "commit": "f5917d73c8cc20837a93d826828a9df67471ba58"
+      "commit": "436b35213b1f0efd3b1cfdae025e8533997d497b"
     },
     ".envrc": {
       "sha256": "3c8bdb9d52dd4e7440a504e0f43bb3a1929c06f8f4f2d4d7ef41baab974e39e2",
@@ -29,13 +29,13 @@
       "commit": "f5917d73c8cc20837a93d826828a9df67471ba58"
     },
     ".github/workflows/pages.yml": {
-      "sha256": "9bdb09c4b67311dc28ed01f7398d9988a90d4df79497e8112b949c2c31e20528",
+      "sha256": "d7aa701fa1807979e7b8c344d4d9ecf7d9a9b586cfdb18b65bcdb0114cf2816c",
       "source": {
         "git": "https://github.com/tomet-lang/commonfiles.git",
         "rev": "main",
         "path": "base/.github/workflows/pages.yml"
       },
-      "commit": "f5917d73c8cc20837a93d826828a9df67471ba58"
+      "commit": "436b35213b1f0efd3b1cfdae025e8533997d497b"
     },
     "CLAUDE.md": {
       "sha256": "336cc4fbf19beaada7ccf9986414fa91851a8d7a07dfb3ccbe800a69eed0ab49",

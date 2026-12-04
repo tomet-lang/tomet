@@ -1,0 +1,20 @@
+::kind(shelf)
+
+book {
+  title: "tomet docs"
+  lang:  en
+  dest:  dist
+}
+
+build {
+  base:  "/tomet"
+  kinds: ("*", "!config", "!index", "!blueprint", "!vocabulary")
+}
+
+ui.markers {
+  enable:        true
+  strikethrough: true
+
+  custom {
+    fire: icon(flame, color: "#f97316")
+} }
