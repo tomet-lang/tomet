@@ -51,11 +51,12 @@
   tomet: @file(tmtroot/dict/tomet.dict.tmt)
 )
 ::blueprint(
-  writ:    @file(tmtroot/schema/writ.blueprint.tmt)
-  element: @file(tmtroot/schema/element.blueprint.tmt)
-  crate:   @file(tmtroot/schema/crate.blueprint.tmt)
-  demo:    @file(tmtroot/schema/demo.blueprint.tmt)
-  catasto: @file(tmtroot/schema/catasto@0.1.0.blueprint.ctmt)
+  writ:      @file(tmtroot/schema/writ.blueprint.tmt)
+  element:   @file(tmtroot/schema/element.blueprint.tmt)
+  crate:     @file(tmtroot/schema/crate.blueprint.tmt)
+  demo:      @file(tmtroot/schema/demo.blueprint.tmt)
+  catasto:   @file(tmtroot/schema/catasto@0.1.0.blueprint.ctmt)
+  changelog: @file(tmtroot/schema/changelog.blueprint.tmt)
 )
 ::workspace(
   ignore:  ("00-09 System/01 Apps/obsidian")

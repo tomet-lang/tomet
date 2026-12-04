@@ -1,0 +1,9 @@
+packages {
+  tomet {
+    tag_prefix: v
+    version_files: (
+      (path: "nix/pkgs/tomet.nix", pattern: [version = "<?version(version)>";])
+    )
+    changelog {
+      blueprint: "tmtroot/schema/changelog.blueprint.tmt"
+} } }
