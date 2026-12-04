@@ -7,10 +7,11 @@ name: Release
 # goes into the Scoop bucket tomet-lang/scoop-bucket. Nothing is published to
 # crates.io.
 #
-# Before tagging: set the workspace version to X.Y.Z, write
-# `tmtroot/changelog/X.Y.Z.tmt`, list it in `tmtroot/changelog/index.tmt`,
-# run `tomet export .`, commit, then tag that commit. The `check` job refuses
-# a tag whose version is not the workspace's, or that has no changelog page.
+# To release: run `sisho release` (or `sisho-release`). It sets the workspace
+# version, writes the changelog page, exports it and the changelog index
+# (`CHANGELOG.md`), and makes the release commit and the tag `vX.Y.Z`; push
+# both. The `check` job refuses a tag whose version is not the workspace's, or
+# that has no changelog page.
 #
 # Running the workflow by hand (workflow_dispatch) builds the archives and
 # keeps them as workflow artifacts, without the checks or a Release: a dry
