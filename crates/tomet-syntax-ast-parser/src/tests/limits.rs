@@ -125,4 +125,31 @@ fn cotomet_scope_nesting_to_and_past_the_limit() {
             );
         }
     }
+
+    // Nested scopes inside `(...)` and `.tmt` `{ ... }` also respect MAX_DEPTH.
+    let paren_ok = format!("p: ({})\n", scope_shape(MAX_DEPTH - 1).trim_end());
+    let ok = on_small_stack(move || {
+        parse_value(&paren_ok).is_ok() && parse_data_file(&paren_ok).is_ok()
+    });
+    assert!(ok, "paren scope depth {} should parse", MAX_DEPTH - 1);
+
+    let paren_deep = format!("p: ({})\n", scope_shape(MAX_DEPTH + 2).trim_end());
+    let (p_val_err, p_file_err) = on_small_stack(move || {
+        (
+            parse_value(&paren_deep).err(),
+            parse_data_file(&paren_deep).err(),
+        )
+    });
+    for err in [p_val_err, p_file_err] {
+        let err = err.unwrap_or_else(|| panic!("deep paren scope must error"));
+        assert!(err.message.contains("nested more than"), "{}", err.message);
+    }
+
+    let tmt_deep = format!("@a(){{{}}}\n", scope_shape(MAX_DEPTH + 2).trim_end());
+    let t_err = on_small_stack(move || parse_file(&tmt_deep).unwrap_err());
+    assert!(
+        t_err.message.contains("nested more than"),
+        "{}",
+        t_err.message
+    );
 }

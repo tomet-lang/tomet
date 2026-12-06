@@ -524,11 +524,12 @@ empty {}
             ("a.b: 1\na.b.c: 2\n", "cannot open `a.b` as a scope", 2, 1),
             ("book: { title: \"a\" }\n", "`{` cannot start a value", 1, 7),
             (
-                "custom: (book { title: \"a\" })\n",
-                "not allowed inside `(...)`",
+                "custom: ({ title: \"a\" })\n",
+                "`{` cannot start a value",
                 1,
-                15,
+                10,
             ),
+            ("call({ title: \"a\" })\n", "`{` cannot start a value", 1, 6),
             (
                 "book {\n  title: \"a\"\n",
                 "unterminated '{', expected '}'",
@@ -540,6 +541,20 @@ empty {}
             assert!(err.message.contains(msg_part), "{src:?}: {}", err.message);
             assert_eq!((err.line, err.column), (line, col), "{src:?}: {err:?}");
         }
+
+        let ok = parse_file(
+            "::constructor(git { args.url { type: string } })\ncustom: (book { title: \"a\" })\n",
+        )
+        .unwrap();
+        assert!(
+            ok.header[0]
+                .data
+                .args
+                .as_ref()
+                .unwrap()
+                .get("git")
+                .is_some()
+        );
     }
 
     #[test]

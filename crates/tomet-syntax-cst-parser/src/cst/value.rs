@@ -5,16 +5,6 @@ use tomet_cst::SyntaxKind;
 use tomet_cst::SyntaxKind as K;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum EntryContext {
-    /// Root of `parse_cst_value` or body of a `SCOPE`: accepts `key: value` and `name { ... }`.
-    Scope,
-    /// Inside `(...)`: accepts `key: value` and positional values; refuses `name { ... }` in cotomet.
-    Paren,
-    /// Inside `.tmt` `{value}` (or error recovery `{...}`): legacy entry grammar.
-    ValueGroup,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
 enum MapKey {
     String,
     Name,
@@ -120,7 +110,7 @@ impl<'a, 't> CstParser<'a, 't> {
         }
     }
 
-    pub(super) fn parse_entries(&mut self, close: SyntaxKind, ctx: EntryContext) {
+    pub(super) fn parse_entries(&mut self, close: SyntaxKind) {
         if self.too_deep() {
             let open = if close == K::R_PAREN {
                 K::L_PAREN
@@ -131,24 +121,19 @@ impl<'a, 't> CstParser<'a, 't> {
             return;
         }
         self.depth += 1;
-        self.parse_entries_inside(close, ctx);
+        self.parse_entries_inside(close);
         self.depth -= 1;
     }
 
     pub(super) fn parse_data_file_root(&mut self) {
-        self.parse_entries_loop(K::ROOT, EntryContext::Scope, true);
+        self.parse_entries_loop(K::ROOT, true);
     }
 
-    pub(super) fn parse_entries_inside(&mut self, close: SyntaxKind, ctx: EntryContext) {
-        self.parse_entries_loop(close, ctx, false);
+    pub(super) fn parse_entries_inside(&mut self, close: SyntaxKind) {
+        self.parse_entries_loop(close, false);
     }
 
-    fn parse_entries_loop(
-        &mut self,
-        close: SyntaxKind,
-        ctx: EntryContext,
-        allow_declarations: bool,
-    ) {
+    fn parse_entries_loop(&mut self, close: SyntaxKind, allow_declarations: bool) {
         while let Some(k) = self.current_kind() {
             if k == close {
                 self.bump();
@@ -163,7 +148,7 @@ impl<'a, 't> CstParser<'a, 't> {
             {
                 // Parsed as a root `BLOCK_FORM` declaration (with optional trailing `ERROR`).
             } else {
-                self.parse_entry(close, ctx);
+                self.parse_entry(close);
             }
         }
     }
@@ -182,18 +167,11 @@ impl<'a, 't> CstParser<'a, 't> {
         }
     }
 
-    fn parse_entry(&mut self, close: SyntaxKind, ctx: EntryContext) {
+    fn parse_entry(&mut self, close: SyntaxKind) {
         if let Some(k) = self.map_key_at(self.pos) {
-            self.parse_map_entry(close, ctx, k);
-        } else if ctx == EntryContext::Scope
-            && let Some(head) = self.scope_head_at(self.pos)
-        {
+            self.parse_map_entry(close, k);
+        } else if let Some(head) = self.scope_head_at(self.pos) {
             self.parse_scope(head);
-        } else if ctx == EntryContext::Paren
-            && self.in_value_root
-            && let Some(head) = self.scope_head_at(self.pos)
-        {
-            self.parse_invalid_scope_in_paren(head);
         } else {
             self.builder.start_node(K::SEQ_ITEM.into());
             self.parse_value(close);
@@ -201,7 +179,7 @@ impl<'a, 't> CstParser<'a, 't> {
         }
     }
 
-    fn parse_map_entry(&mut self, close: SyntaxKind, ctx: EntryContext, k: MapKey) {
+    fn parse_map_entry(&mut self, close: SyntaxKind, k: MapKey) {
         self.builder.start_node(K::MAP_ENTRY.into());
         match k {
             MapKey::String => self.bump_string_literal(),
@@ -228,8 +206,7 @@ impl<'a, 't> CstParser<'a, 't> {
             if has_indent && next_line_probe < self.tokens.len() {
                 let next_k = self.tokens[next_line_probe].0;
                 let starts_nested_entry = self.map_key_at(next_line_probe).is_some()
-                    || (ctx == EntryContext::Scope
-                        && self.scope_head_at(next_line_probe).is_some());
+                    || self.scope_head_at(next_line_probe).is_some();
                 if next_k != close && next_k != K::NEWLINE && !starts_nested_entry {
                     self.bump_while(K::WHITESPACE);
                     self.bump(); // newline
@@ -253,33 +230,7 @@ impl<'a, 't> CstParser<'a, 't> {
         self.bump_scope_head(head);
         self.bump_while(K::WHITESPACE);
         self.bump(); // '{'
-        self.parse_entries(K::R_BRACE, EntryContext::Scope);
-        self.builder.finish_node();
-    }
-
-    /// Consumes a `name { ... }` written inside `(...)` as a single `ERROR` node
-    /// without parsing a `SCOPE` node inside value arguments.
-    fn parse_invalid_scope_in_paren(&mut self, head: ScopeHead) {
-        self.builder.start_node(K::ERROR.into());
-        self.bump_scope_head(head);
-        self.bump_while(K::WHITESPACE);
-        self.bump(); // '{'
-        let mut depth = 1usize;
-        while let Some(k) = self.current_kind() {
-            if k == K::QUOTE {
-                self.bump_string_literal();
-                continue;
-            }
-            if k == K::L_BRACE {
-                depth += 1;
-            } else if k == K::R_BRACE {
-                depth -= 1;
-            }
-            self.bump();
-            if depth == 0 {
-                break;
-            }
-        }
+        self.parse_entries(K::R_BRACE);
         self.builder.finish_node();
     }
 
@@ -306,7 +257,7 @@ impl<'a, 't> CstParser<'a, 't> {
                 K::L_BRACE if is_first => {
                     self.builder.start_node(K::ERROR.into());
                     self.bump();
-                    self.parse_entries(K::R_BRACE, EntryContext::ValueGroup);
+                    self.parse_entries(K::R_BRACE);
                     self.builder.finish_node();
                     is_first = false;
                 }

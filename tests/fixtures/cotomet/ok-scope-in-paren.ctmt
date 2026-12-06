@@ -1,0 +1,29 @@
+::constructor(git {
+  args.url {
+    type: string
+  }
+})
+
+pipelines {
+  ci: (
+    env {
+      RUST_LOG: "info"
+      COLOR:    "always"
+    }
+    steps.build {
+      run: "cargo test"
+    }
+    "steps.test/unit" {
+      retries: 2
+    }
+    env {
+      CI: true
+    }
+  )
+  deploy: release(
+    1
+    target.prod {
+      region: "us-east"
+    }
+  )
+}

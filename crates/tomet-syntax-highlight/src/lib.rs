@@ -286,7 +286,7 @@ fn slot_tag(slot: &SyntaxNode) -> Tag {
 fn is_group_bracket(kind: K) -> bool {
     matches!(
         kind,
-        K::ARGS | K::VALUE_DATA | K::CONTENT | K::ID_GROUP | K::INTERP_EXPR
+        K::ARGS | K::VALUE_DATA | K::CONTENT | K::ID_GROUP | K::SCOPE | K::INTERP_EXPR
     )
 }
 
@@ -301,6 +301,7 @@ fn is_group_punctuation(kind: K) -> bool {
             | K::ID_GROUP
             | K::CONNECT
             | K::MAP_ENTRY
+            | K::SCOPE
             | K::INTERP_EXPR
     )
 }
@@ -337,22 +338,27 @@ fn is_pipe_opener(token: &SyntaxToken) -> bool {
         .is_some_and(|p| p.kind() == K::CONTENT && p.first_token().as_ref() == Some(token))
 }
 
-/// The key of a `key: value` entry: what stands before its colon.
+/// The key of a `key: value` entry or the head of a `name { ... }` scope.
 fn is_key(token: &SyntaxToken) -> bool {
     let Some(parent) = token.parent() else {
         return false;
     };
-    if parent.kind() != K::MAP_ENTRY || token.kind() == K::COLON {
+    let delimiter = match parent.kind() {
+        K::MAP_ENTRY => K::COLON,
+        K::SCOPE => K::L_BRACE,
+        _ => return false,
+    };
+    if token.kind() == delimiter || token.kind().is_trivia() {
         return false;
     }
     let mut before = token.prev_sibling_or_token();
     while let Some(element) = before {
-        if element.kind() == K::COLON {
+        if element.kind() == delimiter {
             return false;
         }
         before = element.prev_sibling_or_token();
     }
-    !token.kind().is_trivia()
+    true
 }
 
 /// Is the token a value -- in an argument list, a `{ }` group or an
@@ -360,7 +366,13 @@ fn is_key(token: &SyntaxToken) -> bool {
 fn in_value(token: &SyntaxToken) -> bool {
     for node in token.parent_ancestors() {
         match node.kind() {
-            K::ARGS | K::VALUE_DATA | K::ID_GROUP | K::MAP_ENTRY | K::SEQ_ITEM | K::INTERP_EXPR => {
+            K::ARGS
+            | K::VALUE_DATA
+            | K::ID_GROUP
+            | K::MAP_ENTRY
+            | K::SCOPE
+            | K::SEQ_ITEM
+            | K::INTERP_EXPR => {
                 return true;
             }
             K::PARAGRAPH
@@ -791,6 +803,20 @@ mod tests {
         let src = "@elem(tags: (a, sep: \",\"))\n";
         assert!(has(src, "tags", "propertyName"));
         assert!(has(src, "sep", "propertyName"));
+    }
+
+    #[test]
+    fn named_scopes_in_parens_and_value_groups_highlight_heads_brackets_and_values() {
+        let src = "==[ H ]{ ui { theme: \"dark\", enabled: true } }\n@card(git { args.url { count: 1 } })\n";
+        for key in ["ui", "theme", "enabled", "git", "args.url", "count"] {
+            assert!(
+                has(src, key, "propertyName"),
+                "missing propertyName for {key}"
+            );
+        }
+        assert!(has(src, "\"dark\"", "string"));
+        assert!(has(src, "true", "atom"));
+        assert!(has(src, "1", "number"));
     }
 
     #[test]

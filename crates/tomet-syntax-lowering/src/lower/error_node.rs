@@ -24,20 +24,6 @@ pub fn lower_error(node: &SyntaxNode) -> Error {
         return second_group(node);
     }
 
-    if node.parent().is_some_and(|p| p.kind() == K::ARGS)
-        && matches!(first, Some(K::IDENT | K::STRING_LITERAL))
-        && let Some(brace) = node
-            .children_with_tokens()
-            .filter_map(|e| e.into_token())
-            .find(|t| t.kind() == K::L_BRACE)
-    {
-        let brace_pos = usize::from(brace.text_range().start());
-        return err(
-            brace_pos,
-            "a scope `{ ... }` is not allowed inside `(...)`: write `key: (...)` or move it to scope level",
-        );
-    }
-
     if first == Some(K::L_BRACE) {
         return err(start, "`{` cannot start a value: write `(k: v)`");
     }

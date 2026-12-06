@@ -282,38 +282,54 @@ impl Writers<'_> {
 }
 
 fn is_entry(node: &SyntaxNode) -> bool {
-    matches!(node.kind(), K::MAP_ENTRY | K::SEQ_ITEM)
+    matches!(node.kind(), K::MAP_ENTRY | K::SEQ_ITEM | K::SCOPE)
 }
 
 /// The node of the entry at `path` in what `writer` wrote, if it wrote one there.
-fn entry_at(writer: &SyntaxNode, path: &[String]) -> Option<SyntaxNode> {
-    let mut within = writer.clone();
-    let mut found = None;
-    for key in path {
-        let holder = std::iter::once(within.clone())
-            .chain(within.descendants())
-            .find(|node| node.children().any(|child| is_entry(&child)))?;
-        let mut unnamed_count = 0usize;
-        let entry = holder.children().filter(is_entry).find(|entry| {
-            let entry_key = match entry.kind() {
-                K::MAP_ENTRY => crate::element::lower_map_entry(entry, false)
-                    .ok()
-                    .and_then(|(key, _, _)| key),
-                _ => None,
-            };
-            let entry_key = match entry_key {
-                Some(tomet_ast::EntryKey::Name(name)) => name,
-                Some(tomet_ast::EntryKey::TypeSeat(seat)) => seat.to_string(),
-                None => {
-                    let k = unnamed_count.to_string();
-                    unnamed_count += 1;
-                    k
-                }
-            };
-            entry_key == *key
-        })?;
-        within = entry.clone();
-        found = Some(entry);
+fn entry_at(within: &SyntaxNode, path: &[String]) -> Option<SyntaxNode> {
+    if path.is_empty() {
+        return Some(within.clone());
     }
-    found
+    let holder = std::iter::once(within.clone())
+        .chain(within.descendants())
+        .find(|node| node.children().any(|child| is_entry(&child)))?;
+    let mut unnamed_count = 0usize;
+    for entry in holder.children().filter(is_entry) {
+        let consumed = match entry.kind() {
+            K::MAP_ENTRY => {
+                let entry_key = crate::element::lower_map_entry(&entry, false)
+                    .ok()
+                    .and_then(|(key, _, _)| key);
+                let name = match entry_key {
+                    Some(tomet_ast::EntryKey::Name(name)) => name,
+                    Some(tomet_ast::EntryKey::TypeSeat(seat)) => seat.to_string(),
+                    None => {
+                        let k = unnamed_count.to_string();
+                        unnamed_count += 1;
+                        k
+                    }
+                };
+                (name == path[0]).then_some(1)
+            }
+            K::SEQ_ITEM => {
+                let k = unnamed_count.to_string();
+                unnamed_count += 1;
+                (k == path[0]).then_some(1)
+            }
+            K::SCOPE => crate::element::scope_head_segments(&entry)
+                .ok()
+                .filter(|segs| path.len() >= segs.len() && path[..segs.len()] == segs[..])
+                .map(|segs| segs.len()),
+            _ => None,
+        };
+        if let Some(n) = consumed {
+            if n == path.len() {
+                return Some(entry);
+            }
+            if let Some(found) = entry_at(&entry, &path[n..]) {
+                return Some(found);
+            }
+        }
+    }
+    None
 }

@@ -43,10 +43,11 @@ A declaration is `::name(args)`, with an optional `{data}` after the
 and in the grammar alike.
 
 A scope is `name { ... }` (colon-less, where `name` is bare/dotted or
-quoted), allowed at top level and nested inside another scope, holding
-`key: value` pairs and inner scopes (empty `{}` is allowed). `{ ... }` is
-a scope container, not a value, so `name: { ... }` and scopes inside
-`(...)` tuples, calls, or declaration arguments are syntax errors.
+quoted), allowed wherever named entries may appear (at top level, inside
+another scope, and inside `(...)` tuples, calls, or declaration groups),
+holding `key: value` pairs and inner scopes (empty `{}` is allowed).
+Anonymous `{ ... }` is not a value container, so `name: { ... }`,
+`({ ... })`, `call({ ... })`, and `::meta({ ... })` are syntax errors.
 
 ==[ Constants ]
 

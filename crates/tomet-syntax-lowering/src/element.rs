@@ -91,7 +91,7 @@ pub(crate) fn lower_paren_value(
             && node.text().to_string().trim_end().ends_with(')'));
     let entry_children: Vec<SyntaxNode> = node
         .children()
-        .filter(|c| matches!(c.kind(), K::MAP_ENTRY | K::SEQ_ITEM | K::ERROR))
+        .filter(|c| matches!(c.kind(), K::MAP_ENTRY | K::SEQ_ITEM | K::SCOPE | K::ERROR))
         .collect();
 
     if entry_children.is_empty() {
@@ -105,7 +105,7 @@ pub(crate) fn lower_paren_value(
         }
     }
 
-    let entries = lower_tuple_entries_with(node, false, true, false, false, expand_dotted, policy)?;
+    let entries = lower_tuple_entries_with(node, false, true, false, expand_dotted, policy)?;
 
     if !closed {
         return Err(err(usize::from(node.text_range().end()), "expected ')'"));
@@ -226,13 +226,22 @@ pub(crate) fn lower_hash_id(node: &SyntaxNode) -> Result<Id> {
 
 /// Lowers a `{...}` value group (`VALUE_DATA`) into a [`Group`].
 pub(crate) fn lower_value_group(node: &SyntaxNode, policy: DataPolicy) -> Result<Group> {
-    let closed = node.children_with_tokens().any(|e| e.kind() == K::R_BRACE);
+    enum GroupSlot {
+        Pair(String),
+        Other(Entry),
+    }
 
-    let mut entries = Vec::new();
-    let children: Vec<SyntaxNode> = node.children().collect();
-    let mut i = 0;
-    while i < children.len() {
-        let child = &children[i];
+    let closed = node.children_with_tokens().any(|e| e.kind() == K::R_BRACE);
+    let entry_children: Vec<SyntaxNode> = node
+        .children()
+        .filter(|c| matches!(c.kind(), K::MAP_ENTRY | K::SEQ_ITEM | K::SCOPE | K::ERROR))
+        .collect();
+
+    let mut scope = ScopeBuilder::new();
+    let mut path_prefix = Vec::new();
+    let mut slots: Vec<GroupSlot> = Vec::new();
+
+    for (i, child) in entry_children.iter().enumerate() {
         match child.kind() {
             K::ERROR => return Err(lower_error(child)),
             K::MAP_ENTRY => {
@@ -255,14 +264,25 @@ pub(crate) fn lower_value_group(node: &SyntaxNode, policy: DataPolicy) -> Result
                         ));
                     }
                 };
-                if entries
+                scope.insert_leaf(EntryKey::Name(key.clone()), value, &path_prefix, offset)?;
+                slots.push(GroupSlot::Pair(key));
+            }
+            K::SCOPE => {
+                let first_seg = lower_scope_entry(
+                    child,
+                    &mut scope,
+                    &mut path_prefix,
+                    true,
+                    false,
+                    false,
+                    policy,
+                )?;
+                if !slots
                     .iter()
-                    .any(|e| matches!(e, Entry::Pair(k, _) if *k == key))
+                    .any(|s| matches!(s, GroupSlot::Pair(existing) if existing == &first_seg))
                 {
-                    return Err(duplicate_key_error(offset, &key));
+                    slots.push(GroupSlot::Pair(first_seg));
                 }
-                entries.push(Entry::Pair(key, value));
-                i += 1;
             }
             K::SEQ_ITEM => {
                 let first_non_trivia = child.children_with_tokens().find(|e| !e.kind().is_trivia());
@@ -325,8 +345,7 @@ pub(crate) fn lower_value_group(node: &SyntaxNode, policy: DataPolicy) -> Result
                             }
                             _ => unreachable!("lower_embedded of an element node"),
                         };
-                        entries.push(entry);
-                        i += 1;
+                        slots.push(GroupSlot::Other(entry));
                     }
                     _ => {
                         let offset = usize::from(child.text_range().start());
@@ -338,9 +357,11 @@ pub(crate) fn lower_value_group(node: &SyntaxNode, policy: DataPolicy) -> Result
                     }
                 }
             }
-            _ => {
-                i += 1;
-            }
+            _ => {}
+        }
+
+        if i + 1 < entry_children.len() {
+            check_entry_separator(child, &entry_children[i + 1])?;
         }
     }
     if !closed {
@@ -349,6 +370,21 @@ pub(crate) fn lower_value_group(node: &SyntaxNode, policy: DataPolicy) -> Result
             "unterminated '{', expected '}'",
         ));
     }
+
+    let mut pairs: std::collections::HashMap<String, Value> =
+        scope.into_named_values().into_iter().collect();
+    let entries = slots
+        .into_iter()
+        .map(|slot| match slot {
+            GroupSlot::Pair(name) => {
+                let value = pairs
+                    .remove(&name)
+                    .expect("ScopeBuilder recorded every Pair key");
+                Entry::Pair(name, value)
+            }
+            GroupSlot::Other(entry) => entry,
+        })
+        .collect();
     Ok(Group(entries))
 }
 
@@ -367,7 +403,7 @@ pub(crate) fn lower_value_with_policy(root: &SyntaxNode, policy: DataPolicy) -> 
         return Ok(Value::Tuple(Tuple::new()));
     }
 
-    let tuple = lower_tuple_entries_with(root, false, true, false, true, true, policy)?;
+    let tuple = lower_tuple_entries_with(root, false, true, false, true, policy)?;
     if tuple.len() == 1 && tuple.has_no_named() {
         return Ok(tuple.into_entries().next().unwrap().into_value());
     }
@@ -428,7 +464,6 @@ pub(crate) fn lower_root_entries(
                     keyed_only,
                     true,
                     false,
-                    true,
                     true,
                     policy,
                 )?;
@@ -674,6 +709,22 @@ impl ScopeBuilder {
             None => tuple,
         }
     }
+
+    fn into_named_values(self) -> Vec<(String, Value)> {
+        self.entries
+            .into_iter()
+            .map(|(key, slot)| {
+                let Some(EntryKey::Name(name)) = key else {
+                    unreachable!("lower_value_group ScopeBuilder holds only named entries")
+                };
+                let value = match slot {
+                    SlotValue::Value { value } => value,
+                    SlotValue::Scope { builder, span } => Value::Tuple(builder.finish(span)),
+                };
+                (name, value)
+            })
+            .collect()
+    }
 }
 
 /// Lowers child `MAP_ENTRY`, `SEQ_ITEM`, and `SCOPE` nodes into a [`Tuple`].
@@ -682,7 +733,6 @@ fn lower_tuple_entries_with(
     keyed_only: bool,
     require_separator: bool,
     raw_scalars: bool,
-    allow_scopes: bool,
     expand_dotted: bool,
     policy: DataPolicy,
 ) -> Result<Tuple> {
@@ -695,7 +745,6 @@ fn lower_tuple_entries_with(
         keyed_only,
         require_separator,
         raw_scalars,
-        allow_scopes,
         expand_dotted,
         policy,
     )?;
@@ -710,7 +759,6 @@ fn lower_entries_into(
     keyed_only: bool,
     require_separator: bool,
     raw_scalars: bool,
-    allow_scopes: bool,
     expand_dotted: bool,
     policy: DataPolicy,
 ) -> Result<()> {
@@ -736,7 +784,6 @@ fn lower_entries_into(
             keyed_only,
             require_separator,
             raw_scalars,
-            allow_scopes,
             expand_dotted,
             policy,
         )?;
@@ -756,7 +803,6 @@ fn lower_entry_node(
     keyed_only: bool,
     require_separator: bool,
     raw_scalars: bool,
-    allow_scopes: bool,
     expand_dotted: bool,
     policy: DataPolicy,
 ) -> Result<()> {
@@ -778,61 +824,79 @@ fn lower_entry_node(
             builder.insert_unnamed(val, offset, keyed_only)?;
         }
         K::SCOPE => {
-            if !allow_scopes {
-                return Err(crate::lower::unsupported("scope outside scope context"));
-            }
-            let (path, offset) = lower_scope_head(child)?;
-            let closed = child.children_with_tokens().any(|e| e.kind() == K::R_BRACE);
-            let brace_span = if closed {
-                scope_brace_span(child)
-            } else {
-                None
-            };
-            let saved_len = path_prefix.len();
-            let target = match path {
-                EntryPath::Single(EntryKey::Name(name)) => {
-                    let next = builder.open_scope(&name, path_prefix, offset, brace_span)?;
-                    path_prefix.push(name);
-                    next
-                }
-                EntryPath::Single(EntryKey::TypeSeat(_)) => {
-                    unreachable!("scopes never have type-seat heads")
-                }
-                EntryPath::Segments(segs) => {
-                    let mut cur = &mut *builder;
-                    let last_idx = segs.len() - 1;
-                    for (idx, seg) in segs.into_iter().enumerate() {
-                        let span = if idx == last_idx { brace_span } else { None };
-                        cur = cur.open_scope(&seg, path_prefix, offset, span)?;
-                        path_prefix.push(seg);
-                    }
-                    cur
-                }
-            };
-            let res = lower_entries_into(
+            lower_scope_entry(
                 child,
-                target,
+                builder,
                 path_prefix,
-                true,
                 require_separator,
                 raw_scalars,
-                true,
-                true,
+                expand_dotted,
                 policy,
-            );
-            path_prefix.truncate(saved_len);
-            res?;
-            if !closed {
-                let brace_pos = child
-                    .children_with_tokens()
-                    .find(|e| e.kind() == K::L_BRACE)
-                    .map_or(offset, |e| usize::from(e.text_range().start()));
-                return Err(err(brace_pos, "unterminated '{', expected '}'"));
-            }
+            )?;
         }
         _ => {}
     }
     Ok(())
+}
+
+fn lower_scope_entry(
+    child: &SyntaxNode,
+    builder: &mut ScopeBuilder,
+    path_prefix: &mut Vec<String>,
+    require_separator: bool,
+    raw_scalars: bool,
+    expand_dotted: bool,
+    policy: DataPolicy,
+) -> Result<String> {
+    let (path, offset) = lower_scope_head(child)?;
+    let closed = child.children_with_tokens().any(|e| e.kind() == K::R_BRACE);
+    let brace_span = if closed {
+        scope_brace_span(child)
+    } else {
+        None
+    };
+    let saved_len = path_prefix.len();
+    let (first_seg, target) = match path {
+        EntryPath::Single(EntryKey::Name(name)) => {
+            let next = builder.open_scope(&name, path_prefix, offset, brace_span)?;
+            path_prefix.push(name.clone());
+            (name, next)
+        }
+        EntryPath::Single(EntryKey::TypeSeat(_)) => {
+            unreachable!("scopes never have type-seat heads")
+        }
+        EntryPath::Segments(segs) => {
+            let first = segs[0].clone();
+            let mut cur = &mut *builder;
+            let last_idx = segs.len() - 1;
+            for (idx, seg) in segs.into_iter().enumerate() {
+                let span = if idx == last_idx { brace_span } else { None };
+                cur = cur.open_scope(&seg, path_prefix, offset, span)?;
+                path_prefix.push(seg);
+            }
+            (first, cur)
+        }
+    };
+    let res = lower_entries_into(
+        child,
+        target,
+        path_prefix,
+        true,
+        require_separator,
+        raw_scalars,
+        expand_dotted,
+        policy,
+    );
+    path_prefix.truncate(saved_len);
+    res?;
+    if !closed {
+        let brace_pos = child
+            .children_with_tokens()
+            .find(|e| e.kind() == K::L_BRACE)
+            .map_or(offset, |e| usize::from(e.text_range().start()));
+        return Err(err(brace_pos, "unterminated '{', expected '}'"));
+    }
+    Ok(first_seg)
 }
 
 fn check_entry_separator(prev: &SyntaxNode, next: &SyntaxNode) -> Result<()> {
@@ -866,6 +930,18 @@ fn scope_brace_span(node: &SyntaxNode) -> Option<tomet_span::Span> {
         usize::from(l.text_range().start()),
         usize::from(r.text_range().end()),
     ))
+}
+
+/// Extracts the key path segments of a `SCOPE` node head (`a.b` -> `["a", "b"]`, `"a.b"` -> `["a.b"]`).
+pub(crate) fn scope_head_segments(node: &SyntaxNode) -> Result<Vec<String>> {
+    let (path, _) = lower_scope_head(node)?;
+    Ok(match path {
+        EntryPath::Single(EntryKey::Name(name)) => vec![name],
+        EntryPath::Segments(segs) => segs,
+        EntryPath::Single(EntryKey::TypeSeat(_)) => {
+            unreachable!("scopes never have type-seat heads")
+        }
+    })
 }
 
 fn lower_scope_head(node: &SyntaxNode) -> Result<(EntryPath, usize)> {
@@ -1110,6 +1186,9 @@ fn lower_single_value_from_children(
             "expected a value",
         ));
     }
+    if let Some(err_node) = first.as_node().filter(|n| n.kind() == K::ERROR) {
+        return Err(lower_error(err_node));
+    }
 
     if non_trivia_indices.len() >= 2 {
         let first = &elements[non_trivia_indices[0]];
@@ -1277,15 +1356,7 @@ fn lower_call_args(
         ));
     }
 
-    lower_tuple_entries_with(
-        args_node,
-        false,
-        true,
-        raw_args,
-        false,
-        expand_dotted,
-        policy,
-    )
+    lower_tuple_entries_with(args_node, false, true, raw_args, expand_dotted, policy)
 }
 
 /// Unescapes a `"..."` string literal.

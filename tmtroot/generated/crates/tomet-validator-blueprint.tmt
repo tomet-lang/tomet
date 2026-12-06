@@ -30,9 +30,11 @@ or the attribute declaration is empty (`::attr()`).
 
 - @strong[Body and nested maps] \(`MapSchema`): fixed named keys (`key: ...`) are required unless
 
-their value schema is a \[`SeatSpec`\] with `optional: true` or a `default`. Dynamic keys
-(`<$type>: <schema>`) accept any key matching `<$type>` that is not already a fixed key.
-Maps without a dynamic key are closed: unrecognized keys produce \[`Diagnostic::UnknownKey`\].
+their value schema is optional — either a \[`SeatSpec`\] with `optional: true` or a
+`default`, or a \[`TupleSchema`\] whose entries are all optional
+(\[`TupleSchema::is_all_optional`\], including empty `()`). Dynamic keys (`<$type>: <schema>`)
+accept any key matching `<$type>` that is not already a fixed key. Maps without a dynamic key
+are closed: unrecognized keys produce \[`Diagnostic::UnknownKey`\].
 
 ===[ Structs ]
 

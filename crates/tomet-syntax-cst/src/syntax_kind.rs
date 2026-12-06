@@ -103,8 +103,9 @@ pub enum SyntaxKind {
     CONNECT,
     VALUE_DATA,
     VALUE_CHILDREN,
-    /// A cotomet scope block: `name { ... }`, where `name` is a bare/dotted identifier
+    /// A named scope block: `name { ... }`, where `name` is a bare/dotted identifier
     /// or quoted string literal and the body holds `MAP_ENTRY` and nested `SCOPE` nodes.
+    /// Allowed in cotomet roots, nested scopes, `(...)` groups, and `.tmt` `{...}` groups.
     SCOPE,
     MAP_ENTRY,
     SEQ_ITEM,

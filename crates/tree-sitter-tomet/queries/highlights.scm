@@ -167,6 +167,10 @@
 ; grammar's) -- highlighting the `map_entry` key is close enough here.
 (map_entry key: (identifier) @property)
 (map_entry key: (string) @property)
+(scope name: (identifier) @type)
+(scope name: (string) @type)
+(scope "{" @punctuation.bracket)
+(scope "}" @punctuation.bracket)
 
 (string) @string
 (scalar) @string.special

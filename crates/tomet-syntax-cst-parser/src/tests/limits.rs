@@ -121,5 +121,28 @@ fn scope_nesting_respects_max_depth_and_stays_lossless() {
         });
         assert!(df_lossless, "data file scope x{n} must be lossless");
         assert!(df_has_too_deep, "data file scope x{n} must emit TOO_DEEP");
+
+        let paren_src = format!("p: ({})", scope_shape(n).trim_end());
+        let paren_expected = format!("{paren_src})");
+        let (p_lossless, p_has_too_deep) = on_small_stack(move || {
+            let root = crate::parse_cst_value(&paren_expected);
+            (
+                root.text().to_string() == paren_expected,
+                root.descendants().any(|d| d.kind() == K::TOO_DEEP),
+            )
+        });
+        assert!(p_lossless, "paren scope x{n} must be lossless");
+        assert!(p_has_too_deep, "paren scope x{n} must emit TOO_DEEP");
+
+        let tmt_src = format!("@a(){{{}}}\n", scope_shape(n).trim_end());
+        let (t_lossless, t_has_too_deep) = on_small_stack(move || {
+            let root = crate::parse_cst(&tmt_src);
+            (
+                root.text().to_string() == tmt_src,
+                root.descendants().any(|d| d.kind() == K::TOO_DEEP),
+            )
+        });
+        assert!(t_lossless, "tmt group scope x{n} must be lossless");
+        assert!(t_has_too_deep, "tmt group scope x{n} must emit TOO_DEEP");
     }
 }

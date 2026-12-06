@@ -53,6 +53,8 @@ module.exports = grammar({
     // which, and one token of lookahead cannot see it yet.
     [$._tuple_items],
     [$._entry_sep, $._tuple_items],
+    [$._scope_items],
+    [$._entry_sep, $._scope_items],
     [$.map],
     [$.children],
     // `(a)` is a group or the start of `(a) => ...`; only the `=>` after the
@@ -1037,7 +1039,25 @@ module.exports = grammar({
     // after the *last* entry, which belongs to whatever encloses the
     // map and is genuinely ambiguous to attribute here with only one
     // token of lookahead).
-    map: ($) => seq($.map_entry, repeat(seq($._entry_sep, $.map_entry))),
+    map: ($) => seq($._map_item, repeat(seq($._entry_sep, $._map_item))),
+    _map_item: ($) => choice($.map_entry, $.scope),
+    // `name { ... }` / `"a/b" { ... }`: a colon-less namespace scope holding
+    // `map_entry` pairs and nested scopes inside `(...)` and `{...}` groups.
+    scope: ($) =>
+      seq(
+        field("name", choice($.identifier, $.string)),
+        "{",
+        optional($._scope_items),
+        optional($._blank_gap),
+        "}",
+      ),
+    _scope_items: ($) =>
+      seq(
+        optional($._blank_gap),
+        $._map_item,
+        repeat(seq($._entry_sep, $._map_item)),
+        optional(","),
+      ),
     _entry_sep: ($) => choice($._blank_gap, seq(",", optional($._blank_gap))),
     // `key:` needs a scoped, higher-precedence identifier token here --
     // `scalar` (colon-inclusive, since values routinely contain one,
@@ -1099,7 +1119,7 @@ module.exports = grammar({
         repeat(seq($._entry_sep, $._tuple_entry)),
         optional(seq(",", optional($._blank_gap))),
       ),
-    _tuple_entry: ($) => choice($.map_entry, $._unnamed_entry),
+    _tuple_entry: ($) => choice($.map_entry, $.scope, $._unnamed_entry),
     _unnamed_entry: ($) =>
       choice($.call, $.tuple, $.string, $.type_seat, $.interpolation, $.scalar),
     _entry_value: ($) =>

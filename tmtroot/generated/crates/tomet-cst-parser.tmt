@@ -23,10 +23,10 @@ lossless.
 - ("Zero AST Dependency")
   - `tomet-cst-parser` knows only the concrete syntax tree and lexical structure,
 having zero dependency on AST representations or semantic lowering.
-- ("Cotomet Scopes & Data Files")
-  - \[`parse_cst_value`\] and \[`parse_cst_data_file`\] parse colon-less `name { ... }` blocks as
-`SCOPE` nodes in cotomet roots and inside nested scopes, while keeping `(...)` value
-contexts and `.tmt` markup (`parse_cst`) free of `SCOPE` nodes. \[`parse_cst_data_file`\]
+- ("Named Scopes & Cotomet Data Files")
+  - Colon-less `name { ... }` blocks are parsed as `SCOPE` nodes in every entry container
+(`ROOT`, nested `SCOPE`, `(...)` `ARGS` groups, and `.tmt` `{ ... }` `VALUE_DATA`),
+while anonymous `{ ... }` starting a value remains an `ERROR` node. \[`parse_cst_data_file`\]
 also parses root `::name(...)` declarations (`BLOCK_FORM`) in a single pass.
 
 ==[ Nexus Grammar ]
@@ -101,15 +101,13 @@ its groups -- `ARGS` `( )`, `VALUE_DATA` `{ }`, `CONTENT` `[ ]`, at most
 one of each -- then any `CONNECT` (`::name(...)`). A form is a nexus, which stands on
 `ARGS` or `CONTENT`; see the crate docs for the grammar of one, and for what is text.
 `{$ expr }` and `$(ref)` are each one `INTERP_EXPR`, the whole form, in an `INLINE_FORM`; `$name(args)`
-is a `SIGIL` and its `ARGS`. Inside `ARGS`/`VALUE_DATA` an entry is a
-`MAP_ENTRY` (`key: value`) or a `SEQ_ITEM`, and nested groups are
-`CONTENT` (a value written `[ ... ]` is blocks, as in the AST
+is a `SIGIL` and its `ARGS`. Inside `ARGS`/`VALUE_DATA`/`ROOT`, a named entry is a
+`MAP_ENTRY` (`key: value`) or a colon-less `SCOPE` (`name { ... }`, which may nest
+and hold `MAP_ENTRY` and inner `SCOPE` children), and positional entries are `SEQ_ITEM`.
+Nested value groups are `CONTENT` (`[ ... ]`, parsed as blocks, as in the AST
 parser; there is no list literal) or `ARGS` -- a bare `(a, b)` or `(k: v)` is a tuple,
-and `name(a, b)` a call. In cotomet roots (`parse_cst_value`, `parse_cst_data_file`),
-colon-less `name { ... }` blocks are parsed as `SCOPE` nodes that may nest and hold
-`MAP_ENTRY` and inner `SCOPE` children (while `(...)` value contexts refuse
-`{ ... }` scopes as `ERROR` nodes). `parse_cst_data_file` additionally parses
-root-level `::name(...)` declarations in the same single pass.
+and `name(a, b)` is a call. Anonymous `{ ... }` never starts a value (`ERROR` node).
+`parse_cst_data_file` additionally parses root-level `::name(...)` declarations in the same single pass.
 `CONTENT` recurses into the same block grammar `ROOT`/`SECTION` use
 (`SECTION`, `LIST`, `BLOCK_FORM`, `CODE_BLOCK`, `THEMATIC_BREAK`,
 `PARAGRAPH`), bounded by the group's own closing `]` instead of EOF or

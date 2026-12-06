@@ -7,8 +7,9 @@
 // `key: value` lines. Entries end at a newline or a `,`; a value is a quoted
 // string, a `(...)` tuple, a `name(...)` call (`list(string)` among them), or a
 // bare scalar, which may hold spaces (`hello world`) and stops at a `,` `)` `}`
-// or a `//` comment. A `{ ... }` block is always a Scope (or a declaration's
-// secondary `{data}` map), never a value.
+// or a `//` comment. Anonymous `{ ... }` is never a value, while named
+// `name { ... }` scopes may appear wherever named entries can appear
+// (top level, inside another scope, and inside `(...)` / `{ ... }` containers).
 //
 // A file may open with declarations about itself: `::name`, then `(args)`
 // and optionally a `{map}`, on one line (`::kind(catalog, 2)`,
@@ -40,13 +41,13 @@ module.exports = grammar({
   rules: {
     source_file: ($) => repeat($._root_item),
 
-    _root_item: ($) => choice($.declaration, $.scope, $._value_item),
+    _root_item: ($) => choice($.declaration, $._value_item),
 
-    _value_item: ($) => choice($.pair, $._bare_value, ",", $._newline),
+    _value_item: ($) => choice($.scope, $.pair, $._bare_value, ",", $._newline),
 
     // `name { ... }` / `"a/b" { ... }`: a colon-less namespace scope holding
-    // pairs and nested scopes (empty `{}` allowed). Never allowed as a value
-    // after `:` or inside `(...)`.
+    // pairs and nested scopes (empty `{}` allowed). Allowed anywhere named
+    // entries may appear, while anonymous `{ ... }` is never allowed as a value.
     scope: ($) =>
       seq(
         field(
@@ -107,8 +108,8 @@ module.exports = grammar({
     _bare_value: ($) =>
       choice($.string, $.tuple, $.call, alias($._bare_scalar, $.scalar)),
 
-    // `(a, b)` / `(k: v)`: a tuple, the one value container of the language.
-    // Holds named and unnamed entries (never scopes).
+    // `(a, b)` / `(k: v)` / `(name { ... })`: a tuple, the one value container of
+    // the language. Holds named entries, named scopes, and unnamed entries.
     tuple: ($) => seq("(", repeat($._value_item), ")"),
 
     map: ($) => seq("{", repeat($._value_item), "}"),

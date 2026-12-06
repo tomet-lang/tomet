@@ -14,6 +14,9 @@
 (value_group
   "}" @end) @indent
 
+(scope
+  "}" @end) @indent
+
 (call
   ")" @end) @indent
 

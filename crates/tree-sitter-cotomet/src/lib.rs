@@ -34,10 +34,11 @@
 //! and in the grammar alike.
 //!
 //! A scope is `name { ... }` (colon-less, where `name` is bare/dotted or
-//! quoted), allowed at top level and nested inside another scope, holding
-//! `key: value` pairs and inner scopes (empty `{}` is allowed). `{ ... }` is
-//! a scope container, not a value, so `name: { ... }` and scopes inside
-//! `(...)` tuples, calls, or declaration arguments are syntax errors.
+//! quoted), allowed wherever named entries may appear (at top level, inside
+//! another scope, and inside `(...)` tuples, calls, or declaration groups),
+//! holding `key: value` pairs and inner scopes (empty `{}` is allowed).
+//! Anonymous `{ ... }` is not a value container, so `name: { ... }`,
+//! `({ ... })`, `call({ ... })`, and `::meta({ ... })` are syntax errors.
 
 use tree_sitter_language::LanguageFn;
 
@@ -350,13 +351,33 @@ ui.hero_chips: (
     }
 
     #[test]
-    fn a_scope_is_rejected_after_colon_and_inside_value_containers() {
+    fn named_scopes_parse_in_parens_while_anonymous_braces_are_rejected() {
+        for good in [
+            "a: (b { c: 1 })\n",
+            "a: (\"x/y\" { c: 1 })\n",
+            "a: call(b { c: 1 })\n",
+            "::constructor(git { args.url { type: string } })\n",
+            "::meta(a: 1){ ui { theme: dark } }\n",
+        ] {
+            let tree = parse(good);
+            assert!(
+                !tree.root_node().has_error(),
+                "expected valid parse for {good:?} -> {}",
+                tree.root_node().to_sexp()
+            );
+            assert!(
+                tree.root_node().to_sexp().contains("(scope"),
+                "expected scope node in {good:?} -> {}",
+                tree.root_node().to_sexp()
+            );
+        }
+
         for bad in [
             "book: { title: \"x\" }\n",
-            "a: (b { c: 1 })\n",
-            "a: call(b { c: 1 })\n",
-            "::meta(b { c: 1 })\n",
-            "::meta(a: 1){ b { c: 1 } }\n",
+            "a: ({ c: 1 })\n",
+            "a: (k: { c: 1 })\n",
+            "a: call({ c: 1 })\n",
+            "::meta({ c: 1 })\n",
             "book { stray }\n",
             "book {\n  title: \"x\"\n",
         ] {

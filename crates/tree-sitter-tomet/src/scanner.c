@@ -325,22 +325,32 @@ bool tree_sitter_tomet_external_scanner_scan(void *payload, TSLexer *lexer,
     while (is_ident_continue(lexer->lookahead)) {
       lexer->advance(lexer, false);
     }
-    // `name(` is a call, whose callee the grammar reads as an `identifier`
-    // (`call`), not the start of a scalar.
-    if (lexer->lookahead == '(') {
+    // `name(` is a call, `name:` is a map entry key, and `name {` (except `name {$ ... }`)
+    // is a scope head: decline so the grammar's internal `identifier` wins instead of `scalar`.
+    if (lexer->lookahead == '(' || lexer->lookahead == ':') {
       return false;
     }
-    if (lexer->lookahead == ':') {
-      return false;
+    lexer->mark_end(lexer);
+    while (lexer->lookahead == ' ' || lexer->lookahead == '\t') {
+      lexer->advance(lexer, false);
+    }
+    if (lexer->lookahead == '{') {
+      lexer->advance(lexer, false);
+      if (lexer->lookahead != '$') {
+        return false;
+      }
+      lexer->result_symbol = SCALAR;
+      return true;
     }
   }
 
   // A quoted string followed by `:` is a map key too (`"tmtroot/a.tmt": 1`,
-  // `tomet-parser`'s `parse_one_entry_with`), so decline the same way and
-  // let the internal `string` token and `map_entry` win. A quoted string
-  // with no `:` after it stays a scalar, as it always was. `://` is a URI,
+  // `tomet-parser`'s `parse_one_entry_with`), and one followed by `{` (other
+  // than `{$ ... }`) is a named scope head (`"a/b" { ... }`), so decline the
+  // same way and let the internal `string` token win. A quoted string
+  // with neither after it stays a scalar, as it always was. `://` is a URI,
   // not a key -- the parser's `is_scheme_uri_colon` -- so it is not declined.
-  // The probe stops at a newline: a key is written on one line.
+  // The probe stops at a newline: a key or scope head is written on one line.
   if (lexer->lookahead == '"') {
     lexer->advance(lexer, false);
     while (!lexer->eof(lexer) && lexer->lookahead != '"' &&
@@ -355,6 +365,7 @@ bool tree_sitter_tomet_external_scanner_scan(void *payload, TSLexer *lexer,
     }
     if (lexer->lookahead == '"') {
       lexer->advance(lexer, false);
+      lexer->mark_end(lexer);
       while (lexer->lookahead == ' ' || lexer->lookahead == '\t') {
         lexer->advance(lexer, false);
       }
@@ -367,6 +378,14 @@ bool tree_sitter_tomet_external_scanner_scan(void *payload, TSLexer *lexer,
         if (lexer->lookahead != '/') {
           return false;
         }
+      }
+      if (lexer->lookahead == '{') {
+        lexer->advance(lexer, false);
+        if (lexer->lookahead != '$') {
+          return false;
+        }
+        lexer->result_symbol = SCALAR;
+        return true;
       }
     }
   }

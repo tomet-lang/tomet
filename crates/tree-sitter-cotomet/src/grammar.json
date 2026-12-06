@@ -18,10 +18,6 @@
         },
         {
           "type": "SYMBOL",
-          "name": "scope"
-        },
-        {
-          "type": "SYMBOL",
           "name": "_value_item"
         }
       ]
@@ -29,6 +25,10 @@
     "_value_item": {
       "type": "CHOICE",
       "members": [
+        {
+          "type": "SYMBOL",
+          "name": "scope"
+        },
         {
           "type": "SYMBOL",
           "name": "pair"

@@ -5,8 +5,9 @@ use crate::{
     Error, lower_cotomet_file, lower_cotomet_file_or_value, lower_cotomet_value, lower_data_file,
     lower_data_file_or_value, lower_declaration, lower_file, lower_value,
 };
-use tomet_ast::{Block, Tuple, Value};
+use tomet_ast::{Block, Entry, Tuple, Value};
 use tomet_cst_parser::{parse_cst, parse_cst_data_file, parse_cst_value};
+use tomet_tree::ValueExt;
 
 fn file(src: &str) -> Result<tomet_ast::File, Error> {
     lower_file(&parse_cst(src))
@@ -741,9 +742,28 @@ fn cotomet_rejects_invalid_braces_unclosed_scopes_and_bare_values_in_scope() {
         ("book: { title: \"a\" }\n", "`{` cannot start a value"),
         ("custom: ({ a: 1 })\n", "`{` cannot start a value"),
         ("custom: (k: { a: 1 })\n", "`{` cannot start a value"),
-        ("custom: (book { a: 1 })\n", "not allowed inside `(...)`"),
-        ("call(book { a: 1 })\n", "not allowed inside `(...)`"),
+        ("call({ a: 1 })\n", "`{` cannot start a value"),
+        ("icon({ color: \"#f97316\" })\n", "`{` cannot start a value"),
+        ("book: { title: \"a\" } extra\n", "`{` cannot start a value"),
+        ("a: ({ c: 1 } extra)\n", "`{` cannot start a value"),
+        (
+            "custom: (book { a: 1 }, 2)\n",
+            "a value without a name must come before the named ones",
+        ),
+        (
+            "call(book { a: 1 }, 2)\n",
+            "a value without a name must come before the named ones",
+        ),
+        (
+            "custom: (a: 1, b { c: 1 }, 2)\n",
+            "a value without a name must come before the named ones",
+        ),
         ("book {\n  title: \"a\"\n", "unterminated '{', expected '}'"),
+        (
+            "custom: (book {\n  title: \"a\"\n",
+            "unterminated '{', expected '}'",
+        ),
+        ("custom: (book {\n  title: \"a\"\n)\n", "expected"),
         ("book {\n  stray\n}\n", "expected 'key: value' entry"),
         (
             "book { a: 1 } other { b: 2 }\n",
@@ -772,6 +792,15 @@ fn cotomet_rejects_invalid_braces_unclosed_scopes_and_bare_values_in_scope() {
             err_val.message
         );
     }
+
+    let decl_anon = "::constructor({ a: 1 })\n";
+    let decl_err =
+        lower_data_file(&parse_cst_data_file(decl_anon), decl_anon).expect_err(decl_anon);
+    assert!(
+        decl_err.message.contains("`{` cannot start a value"),
+        "{decl_anon:?}: got {:?}",
+        decl_err.message
+    );
 }
 
 #[test]
@@ -907,4 +936,387 @@ fn tmt_markup_does_not_split_bare_dotted_keys() {
     };
     assert!(el.data.args.as_ref().unwrap().contains_key("a.b"));
     assert!(el.data.value.as_ref().unwrap().get("c.d").is_some());
+}
+
+#[test]
+fn scopes_work_inside_tuples_calls_declarations_and_value_groups() {
+    let ctmt_src = "\
+::constructor(git { args.url { type: string } })
+custom: (
+  b { c: 1 }
+  d.e { f.g: 2 }
+  \"h.i\" { j: 3 }
+)
+merged: (
+  a.b { x: 1 }
+  a { y: 2 }
+)
+pos_first: (1, b { c: 1 })
+invoked: call(1, b { c: 2 }, d { e: 3 })
+";
+    let root = parse_cst_data_file(ctmt_src);
+    let df = lower_data_file(&root, ctmt_src).unwrap();
+    assert_eq!(df.header.len(), 1);
+    let ctor_args = df.header[0].data.args.as_ref().unwrap();
+    let git = ctor_args.get("git").unwrap().as_tuple().unwrap();
+    let args = git.get("args").unwrap().as_tuple().unwrap();
+    let url = args.get("url").unwrap().as_tuple().unwrap();
+    assert_eq!(
+        url.get("type")
+            .and_then(|v| v.as_scalar())
+            .and_then(|s| s.text()),
+        Some(std::borrow::Cow::Borrowed("string"))
+    );
+
+    let top = df.body.as_tuple().unwrap();
+    let custom = top.get("custom").unwrap().as_tuple().unwrap();
+    assert_eq!(
+        custom
+            .get("b")
+            .unwrap()
+            .as_tuple()
+            .unwrap()
+            .get("c")
+            .unwrap()
+            .as_i64(),
+        Some(1)
+    );
+    assert_eq!(
+        custom
+            .get("d")
+            .unwrap()
+            .as_tuple()
+            .unwrap()
+            .get("e")
+            .unwrap()
+            .as_tuple()
+            .unwrap()
+            .get("f")
+            .unwrap()
+            .as_tuple()
+            .unwrap()
+            .get("g")
+            .unwrap()
+            .as_i64(),
+        Some(2)
+    );
+    assert_eq!(
+        custom
+            .get("h.i")
+            .unwrap()
+            .as_tuple()
+            .unwrap()
+            .get("j")
+            .unwrap()
+            .as_i64(),
+        Some(3)
+    );
+
+    let merged = top.get("merged").unwrap().as_tuple().unwrap();
+    let a = merged.get("a").unwrap().as_tuple().unwrap();
+    assert_eq!(
+        a.get("b")
+            .unwrap()
+            .as_tuple()
+            .unwrap()
+            .get("x")
+            .unwrap()
+            .as_i64(),
+        Some(1)
+    );
+    assert_eq!(a.get("y").unwrap().as_i64(), Some(2));
+
+    let pos_first = top.get("pos_first").unwrap().as_tuple().unwrap();
+    assert_eq!(pos_first.nth_unnamed(0).unwrap().as_i64(), Some(1));
+    assert_eq!(
+        pos_first
+            .get("b")
+            .unwrap()
+            .as_tuple()
+            .unwrap()
+            .get("c")
+            .unwrap()
+            .as_i64(),
+        Some(1)
+    );
+
+    let Value::Call(call_name, call_args) = top.get("invoked").unwrap() else {
+        panic!("expected call");
+    };
+    assert_eq!(call_name, "call");
+    assert_eq!(call_args.nth_unnamed(0).unwrap().as_i64(), Some(1));
+    assert_eq!(
+        call_args
+            .get("b")
+            .unwrap()
+            .as_tuple()
+            .unwrap()
+            .get("c")
+            .unwrap()
+            .as_i64(),
+        Some(2)
+    );
+
+    let tmt_src = "\
+::constructor(git { args.url { type: string, url.wiki: \"https://example.com\" } })
+
+==[ Heading ]{ ui { theme: dark } }
+
+=== Short { ui.colors { bg: black, text.primary: white } }
+
+- item { ui { theme: dark } }
+- Note { foo { bar } }
+
+@card(a.b { x: 1, y.z: 2 }){
+  ui { a: 1 }
+  @em[mid]
+  ui { b: 2 }
+  \"x.y\" { nested.k: 3 }
+  \"0\" { flag: true }
+}
+";
+    let doc = file(tmt_src).unwrap();
+    let decl_args = doc.header[0].data.args.as_ref().unwrap();
+    let decl_url = decl_args
+        .get("git")
+        .unwrap()
+        .as_tuple()
+        .unwrap()
+        .get("args")
+        .unwrap()
+        .as_tuple()
+        .unwrap()
+        .get("url")
+        .unwrap()
+        .as_tuple()
+        .unwrap();
+    assert!(decl_url.contains_key("url.wiki"));
+    assert!(!decl_url.contains_key("url"));
+
+    let Block::Section(sec) = &doc.body[0] else {
+        panic!("expected section");
+    };
+    assert_eq!(
+        sec.data
+            .value
+            .as_ref()
+            .unwrap()
+            .get("ui")
+            .unwrap()
+            .as_tuple()
+            .unwrap()
+            .get("theme")
+            .unwrap()
+            .as_scalar()
+            .unwrap()
+            .text()
+            .as_deref(),
+        Some("dark")
+    );
+    let Block::Section(short_sec) = &sec.blocks[0] else {
+        panic!("expected subsection");
+    };
+    let colors = short_sec
+        .data
+        .value
+        .as_ref()
+        .unwrap()
+        .get("ui")
+        .unwrap()
+        .as_tuple()
+        .unwrap()
+        .get("colors")
+        .unwrap()
+        .as_tuple()
+        .unwrap();
+    assert!(colors.contains_key("text.primary"));
+    assert!(!colors.contains_key("text"));
+
+    let Block::List(list) = &short_sec.blocks[0] else {
+        panic!("expected list");
+    };
+    assert_eq!(list.items.len(), 2);
+    let item0_val = list.items[0]
+        .data
+        .value
+        .as_ref()
+        .unwrap_or_else(|| panic!("expected data value on item[0]: {:?}", list.items[0]));
+    let item_ui = item0_val.get("ui").unwrap().as_tuple().unwrap();
+    assert_eq!(
+        item_ui
+            .get("theme")
+            .unwrap()
+            .as_scalar()
+            .unwrap()
+            .text()
+            .as_deref(),
+        Some("dark")
+    );
+    assert!(
+        list.items[1].data.value.is_none(),
+        "prose braces degrade cleanly"
+    );
+
+    let Block::Element(card) = &short_sec.blocks[1] else {
+        panic!("expected card element");
+    };
+    let card_args = card.data.args.as_ref().unwrap();
+    let card_b = card_args
+        .get("a")
+        .unwrap()
+        .as_tuple()
+        .unwrap()
+        .get("b")
+        .unwrap()
+        .as_tuple()
+        .unwrap();
+    assert!(card_b.contains_key("y.z"));
+    assert!(!card_b.contains_key("y"));
+
+    let card_group = card.data.value.as_ref().unwrap();
+    assert!(matches!(
+        card_group.0.as_slice(),
+        [
+            Entry::Pair(ui_k, Value::Tuple(_)),
+            Entry::Element(_),
+            Entry::Pair(xy_k, Value::Tuple(_)),
+            Entry::Pair(zero_k, Value::Tuple(_))
+        ] if ui_k == "ui" && xy_k == "x.y" && zero_k == "0"
+    ));
+    let ui_merged = card_group.get("ui").unwrap().as_tuple().unwrap();
+    assert_eq!(ui_merged.get("a").unwrap().as_i64(), Some(1));
+    assert_eq!(ui_merged.get("b").unwrap().as_i64(), Some(2));
+    let zero_tuple = card_group.get("0").unwrap().as_tuple().unwrap();
+    assert_eq!(zero_tuple.get("flag").unwrap().as_bool(), Some(true));
+}
+
+#[test]
+fn scopes_in_tmt_groups_and_connects_validate_conflicts_and_merges() {
+    for (src, msg_part) in [
+        (
+            "@card(){ ui: 1, ui { a: 2 } }\n",
+            "cannot open `ui` as a scope",
+        ),
+        (
+            "@card(){ ui { a: 1 }, ui: 2 }\n",
+            "cannot bind `ui` as a value",
+        ),
+        ("@card(){ ui { a: 1 }, ui { a: 2 } }\n", "duplicate key"),
+        ("@card(){ ui { a: 1 } b: 2 }\n", "expected ',' or a newline"),
+        ("==[ H ]{ ui { stray } }\n", "expected 'key: value' entry"),
+        ("==[ H ]{ ui { a: 1 }\n", "unterminated '{', expected '}'"),
+        (
+            "@card(x: 1)::(git { args.url { type: string } })::(git { args.url { type: int } })\n",
+            "duplicate key `git.args.url.type`: first written at 1:",
+        ),
+        (
+            "@card()[hi]::meta(a { x: 1 })::{ a { x: 2 } }\n",
+            "duplicate key `a.x`: first written at 1:",
+        ),
+    ] {
+        let err = file(src).expect_err(src);
+        assert!(err.message.contains(msg_part), "{src:?}: got {err:?}");
+    }
+
+    let ok = file("@card(x: 1)::(a { x: 1 })::{ ui { a: 1 } }::{ ui { b: 2 } }\n").unwrap();
+    let Block::Element(el) = &ok.body[0] else {
+        panic!("expected element");
+    };
+    assert_eq!(
+        el.data
+            .args
+            .as_ref()
+            .unwrap()
+            .get("a")
+            .unwrap()
+            .as_tuple()
+            .unwrap()
+            .get("x")
+            .unwrap()
+            .as_i64(),
+        Some(1)
+    );
+    let ui = el
+        .data
+        .value
+        .as_ref()
+        .unwrap()
+        .get("ui")
+        .unwrap()
+        .as_tuple()
+        .unwrap();
+    assert_eq!(ui.get("a").unwrap().as_i64(), Some(1));
+    assert_eq!(ui.get("b").unwrap().as_i64(), Some(2));
+
+    // Nested element inside `{...}`, interpolation gates, and flat dotted keys in `::decl`.
+    let nested_el = file("@elem(){ @child(){ ui { a: 1 } } }\n").unwrap();
+    let Block::Element(outer) = &nested_el.body[0] else {
+        panic!("expected outer element");
+    };
+    let Entry::Element(child) = &outer.data.value.as_ref().unwrap().0[0] else {
+        panic!("expected embedded child element");
+    };
+    assert_eq!(
+        child
+            .data
+            .value
+            .as_ref()
+            .unwrap()
+            .get("ui")
+            .unwrap()
+            .as_tuple()
+            .unwrap()
+            .get("a")
+            .unwrap()
+            .as_i64(),
+        Some(1)
+    );
+
+    assert!(file("@elem({$ x }){ a: {$ y } }\n").is_ok());
+    let gate_after_ident = file("@elem(a {$ x })\n").unwrap();
+    let Block::Element(gate_el) = &gate_after_ident.body[0] else {
+        panic!("expected element");
+    };
+    assert_eq!(
+        gate_el
+            .data
+            .args
+            .as_ref()
+            .unwrap()
+            .nth_unnamed(0)
+            .and_then(|v| v.as_scalar())
+            .and_then(|s| s.text())
+            .as_deref(),
+        Some("a {$ x }")
+    );
+    assert!(file("@elem(){ a {$ x } }\n").is_err());
+
+    let decl_flat = file("::decl(a { x: 1 }, a.x: 2)\n").unwrap();
+    let decl_args = decl_flat.header[0].data.args.as_ref().unwrap();
+    assert_eq!(
+        decl_args
+            .get("a")
+            .unwrap()
+            .as_tuple()
+            .unwrap()
+            .get("x")
+            .unwrap()
+            .as_i64(),
+        Some(1)
+    );
+    assert_eq!(decl_args.get("a.x").unwrap().as_i64(), Some(2));
+
+    for (paren_conflict, msg) in [
+        ("p: (a: 1, a { x: 1 })\n", "cannot open `a` as a scope"),
+        ("p: (a { x: 1 }, a: 2)\n", "cannot bind `a` as a value"),
+        ("p: (a { x: 1 }, a { x: 2 })\n", "duplicate key `a.x`"),
+        (
+            "p: call(a.b: 1, a.b { x: 2 })\n",
+            "cannot open `a.b` as a scope",
+        ),
+    ] {
+        let err = lower_data_file(&parse_cst_data_file(paren_conflict), paren_conflict)
+            .expect_err(paren_conflict);
+        assert!(err.message.contains(msg), "{paren_conflict:?}: {err:?}");
+    }
 }

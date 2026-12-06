@@ -20,6 +20,10 @@
           "named": true
         },
         {
+          "type": "scope",
+          "named": true
+        },
+        {
           "type": "string",
           "named": true
         },
@@ -59,6 +63,10 @@
         },
         {
           "type": "scalar",
+          "named": true
+        },
+        {
+          "type": "scope",
           "named": true
         },
         {
@@ -126,6 +134,10 @@
         },
         {
           "type": "scalar",
+          "named": true
+        },
+        {
+          "type": "scope",
           "named": true
         },
         {
@@ -333,6 +345,10 @@
         },
         {
           "type": "scalar",
+          "named": true
+        },
+        {
+          "type": "scope",
           "named": true
         },
         {

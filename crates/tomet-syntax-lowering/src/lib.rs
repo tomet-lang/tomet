@@ -12,13 +12,15 @@
 //! - (Nesting Limit)
 //!   -| Past [`tomet_cst::MAX_DEPTH`] levels the CST keeps the text flat in a `TOO_DEEP` node,
 //!    | and lowering refuses it with an error.
-//! - (Cotomet Scopes & Dotted Keys)
-//!   -| In cotomet value/data-file mode ([`lower_value`], [`lower_cotomet_value`],
-//!    | [`lower_data_file`], [`lower_cotomet_file`]), `SCOPE` nodes (`name { ... }`) and bare
-//!    | dotted keys (`a.b: v`) expand into hierarchical `Tuple`s, merging reopened scopes/parent
-//!    | paths and refusing duplicate leaf bindings or value-vs-scope conflicts. [`lower_data_file`]
-//!    | also lowers leading `::name(...)` header declarations directly in a single pass from
-//!    | `parse_cst_data_file`.
+//! - (Named Scopes & Dotted Keys)
+//!   -| Named `name { ... }` `SCOPE` nodes are allowed everywhere named `key: value` entries
+//!    | can appear: cotomet roots/nested scopes, `(...)` tuples/calls/declarations/element
+//!    | args (`ARGS`), and `.tmt` `{ ... }` groups (`VALUE_DATA`). Dotted scope heads
+//!    | (`a.b { ... }`) expand into hierarchical `Tuple`s everywhere, while bare dotted
+//!    | `key: value` expansion applies in cotomet mode (`expand_dotted = true`), keeping
+//!    | `.tmt` `key: value` flat. Reopened scopes merge while refusing duplicate leaf bindings
+//!    | or value-vs-scope conflicts. [`lower_data_file`] also lowers leading `::name(...)`
+//!    | header declarations directly in a single pass from `parse_cst_data_file`.
 //! - (Nexus Primary Group)
 //!   -| Lowering refuses a nexus (`@name`, a `::name` declaration, a `::name` connect) without a
 //!    | primary group, `(args)` or `[content]`, at the nexus, before it reads any group: a

@@ -255,14 +255,14 @@ impl<'a, 't> CstParser<'a, 't> {
     pub(super) fn parse_args_group(&mut self) {
         self.builder.start_node(K::ARGS.into());
         self.bump(); // '('
-        self.parse_entries(K::R_PAREN, super::value::EntryContext::Paren);
+        self.parse_entries(K::R_PAREN);
         self.builder.finish_node();
     }
 
     pub(super) fn parse_value_group(&mut self) {
         self.builder.start_node(K::VALUE_DATA.into());
         self.bump(); // '{'
-        self.parse_entries(K::R_BRACE, super::value::EntryContext::ValueGroup);
+        self.parse_entries(K::R_BRACE);
         self.builder.finish_node();
     }
 

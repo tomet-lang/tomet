@@ -167,10 +167,16 @@ fn error_line_and_column_are_accurate_after_declarations_for_conflicts_and_synta
             7,
         ),
         (
-            "::kind(shelf)\ncustom: (book { a: 1 })\n",
-            "not allowed inside `(...)`",
+            "::kind(shelf)\ncustom: ({ a: 1 })\n",
+            "`{` cannot start a value",
             2,
-            15,
+            10,
+        ),
+        (
+            "::kind(shelf)\ncall({ a: 1 })\n",
+            "`{` cannot start a value",
+            2,
+            6,
         ),
         (
             "::kind(shelf)\nbook {\n  title: \"a\"\n",
@@ -210,4 +216,35 @@ fn single_pass_data_file_handles_double_colon_inside_multiline_strings_and_scope
         err.message
     );
     assert_eq!((err.line, err.column), (3, 3));
+}
+
+#[test]
+fn scopes_parse_inside_parens_declarations_and_tmt_value_groups() {
+    let paren_scope_src =
+        "::constructor(git { args.url { type: string } })\ncustom: (book { a: 1 })\n";
+    let parsed = parse_data_file(paren_scope_src).unwrap();
+    let ctor_git = parsed.header[0]
+        .data
+        .args
+        .as_ref()
+        .unwrap()
+        .get("git")
+        .unwrap();
+    assert!(matches!(ctor_git, Value::Tuple(_)));
+    let Value::Tuple(root) = &parsed.body else {
+        panic!("expected tuple");
+    };
+    let Value::Tuple(custom) = root.get("custom").unwrap() else {
+        panic!("expected tuple");
+    };
+    let Value::Tuple(book) = custom.get("book").unwrap() else {
+        panic!("expected book scope in tuple");
+    };
+    assert_eq!(book.get("a"), Some(&Value::Scalar(Scalar::Int(1))));
+
+    let tmt_doc = parse_file("==[ H ]{ ui { theme: dark } }\n").unwrap();
+    let Block::Section(sec) = &tmt_doc.body[0] else {
+        panic!("expected section");
+    };
+    assert!(sec.data.value.as_ref().unwrap().get("ui").is_some());
 }

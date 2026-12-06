@@ -20,15 +20,13 @@
 //! one of each -- then any `CONNECT` (`::name(...)`). A form is a nexus, which stands on
 //! `ARGS` or `CONTENT`; see the crate docs for the grammar of one, and for what is text.
 //! `{$ expr }` and `$(ref)` are each one `INTERP_EXPR`, the whole form, in an `INLINE_FORM`; `$name(args)`
-//! is a `SIGIL` and its `ARGS`. Inside `ARGS`/`VALUE_DATA` an entry is a
-//! `MAP_ENTRY` (`key: value`) or a `SEQ_ITEM`, and nested groups are
-//! `CONTENT` (a value written `[ ... ]` is blocks, as in the AST
+//! is a `SIGIL` and its `ARGS`. Inside `ARGS`/`VALUE_DATA`/`ROOT`, a named entry is a
+//! `MAP_ENTRY` (`key: value`) or a colon-less `SCOPE` (`name { ... }`, which may nest
+//! and hold `MAP_ENTRY` and inner `SCOPE` children), and positional entries are `SEQ_ITEM`.
+//! Nested value groups are `CONTENT` (`[ ... ]`, parsed as blocks, as in the AST
 //! parser; there is no list literal) or `ARGS` -- a bare `(a, b)` or `(k: v)` is a tuple,
-//! and `name(a, b)` a call. In cotomet roots (`parse_cst_value`, `parse_cst_data_file`),
-//! colon-less `name { ... }` blocks are parsed as `SCOPE` nodes that may nest and hold
-//! `MAP_ENTRY` and inner `SCOPE` children (while `(...)` value contexts refuse
-//! `{ ... }` scopes as `ERROR` nodes). `parse_cst_data_file` additionally parses
-//! root-level `::name(...)` declarations in the same single pass.
+//! and `name(a, b)` is a call. Anonymous `{ ... }` never starts a value (`ERROR` node).
+//! `parse_cst_data_file` additionally parses root-level `::name(...)` declarations in the same single pass.
 //! `CONTENT` recurses into the same block grammar `ROOT`/`SECTION` use
 //! (`SECTION`, `LIST`, `BLOCK_FORM`, `CODE_BLOCK`, `THEMATIC_BREAK`,
 //! `PARAGRAPH`), bounded by the group's own closing `]` instead of EOF or
@@ -103,10 +101,9 @@ pub fn parse_cst(src: &str) -> SyntaxNode {
 pub fn parse_cst_value(src: &str) -> SyntaxNode {
     let tokens = tokenize(src);
     let mut parser = CstParser::new(src, &tokens);
-    parser.in_value_root = true;
     parser.builder.start_node(K::ROOT.into());
     // No closer: `ROOT` is never a token, so the entries run to the end.
-    parser.parse_entries_inside(K::ROOT, value::EntryContext::Scope);
+    parser.parse_entries_inside(K::ROOT);
     parser.builder.finish_node();
     SyntaxNode::new_root(parser.builder.finish())
 }
@@ -120,7 +117,6 @@ pub fn parse_cst_value(src: &str) -> SyntaxNode {
 pub fn parse_cst_data_file(src: &str) -> SyntaxNode {
     let tokens = tokenize(src);
     let mut parser = CstParser::new(src, &tokens);
-    parser.in_value_root = true;
     parser.builder.start_node(K::ROOT.into());
     // No closer: `ROOT` is never a token, so declarations and entries run to the end.
     parser.parse_data_file_root();
@@ -180,8 +176,6 @@ struct CstParser<'a, 't> {
     block_closers: Vec<usize>,
     /// True while inside a raw/fenced code block where comments are not parsed.
     in_raw_block: bool,
-    /// True when parsing a standalone cotomet/value root via [`parse_cst_value`].
-    in_value_root: bool,
 }
 
 impl<'a, 't> CstParser<'a, 't> {
@@ -212,7 +206,6 @@ impl<'a, 't> CstParser<'a, 't> {
             tail_verdicts: Rc::default(),
             block_closers,
             in_raw_block: false,
-            in_value_root: false,
         }
     }
 }

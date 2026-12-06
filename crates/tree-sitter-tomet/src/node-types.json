@@ -24,6 +24,10 @@
           "named": true
         },
         {
+          "type": "scope",
+          "named": true
+        },
+        {
           "type": "string",
           "named": true
         },
@@ -90,6 +94,10 @@
         },
         {
           "type": "scalar",
+          "named": true
+        },
+        {
+          "type": "scope",
           "named": true
         },
         {
@@ -1403,6 +1411,10 @@
         {
           "type": "map_entry",
           "named": true
+        },
+        {
+          "type": "scope",
+          "named": true
         }
       ]
     }
@@ -1705,6 +1717,40 @@
     "type": "scalar",
     "named": true,
     "fields": {}
+  },
+  {
+    "type": "scope",
+    "named": true,
+    "fields": {
+      "name": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          },
+          {
+            "type": "string",
+            "named": true
+          }
+        ]
+      }
+    },
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "map_entry",
+          "named": true
+        },
+        {
+          "type": "scope",
+          "named": true
+        }
+      ]
+    }
   },
   {
     "type": "section",
@@ -2073,6 +2119,10 @@
         },
         {
           "type": "scalar",
+          "named": true
+        },
+        {
+          "type": "scope",
           "named": true
         },
         {

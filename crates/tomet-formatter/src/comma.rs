@@ -75,7 +75,7 @@ fn collect_group_edits(args: &SyntaxNode, style: MultilineComma, edits: &mut Vec
     let mut groups: Vec<(SyntaxNode, Vec<SyntaxElement>)> = Vec::new();
     for el in args.children_with_tokens() {
         match &el {
-            SyntaxElement::Node(n) if matches!(n.kind(), K::MAP_ENTRY | K::SEQ_ITEM) => {
+            SyntaxElement::Node(n) if matches!(n.kind(), K::MAP_ENTRY | K::SEQ_ITEM | K::SCOPE) => {
                 groups.push((n.clone(), Vec::new()));
             }
             _ => {
@@ -449,6 +449,22 @@ $fn(
         assert_eq!(
             formatted(MultilineComma::Always, src),
             "::meta(\n  about: | One rule.\n  next: 1,\n)\n"
+        );
+    }
+
+    #[test]
+    fn formats_multiline_commas_around_scopes_in_args() {
+        let src = "::constructor(\n  git {\n    a: 1\n  }\n  ui {\n    b: 2\n  }\n)\n";
+        assert_eq!(
+            formatted(MultilineComma::Always, src),
+            "::constructor(\n  git {\n    a: 1\n  },\n  ui {\n    b: 2\n  },\n)\n"
+        );
+        assert_eq!(
+            formatted(
+                MultilineComma::Never,
+                "::constructor(\n  git {\n    a: 1\n  },\n  ui {\n    b: 2\n  },\n)\n"
+            ),
+            src
         );
     }
 }

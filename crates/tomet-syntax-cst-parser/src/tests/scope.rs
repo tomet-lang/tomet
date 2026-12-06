@@ -88,33 +88,74 @@ fn colon_before_brace_is_not_a_scope_and_wraps_brace_in_error() {
 }
 
 #[test]
-fn scopes_are_never_parsed_inside_parentheses() {
+fn named_scopes_are_parsed_inside_parentheses_while_anonymous_braces_are_errors() {
     for src in [
-        "custom: ({ a: 1 })\n",
-        "custom: (k: { a: 1 })\n",
         "custom: (book { title: \"a\" })\n",
         "custom: (\"a/b\" { c: 1 })\n",
         "call(book { title: \"a\" })\n",
-        "call({ a: 1 })\n",
+        "::constructor(git { args.url { type: string } })\n",
     ] {
-        let root = crate::parse_cst_value(src);
+        let root = crate::parse_cst_data_file(src);
+        assert_eq!(root.text().to_string(), src, "lossless: {src:?}");
+        assert!(
+            root.descendants().any(|n| n.kind() == K::SCOPE),
+            "{src:?} should emit SCOPE inside (...)"
+        );
+        assert_eq!(
+            root.descendants().filter(|n| n.kind() == K::ERROR).count(),
+            0,
+            "{src:?} must not emit ERROR"
+        );
+    }
+
+    for src in [
+        "custom: ({ a: 1 })\n",
+        "custom: (k: { a: 1 })\n",
+        "call({ a: 1 })\n",
+        "icon({ color: \"#f97316\" })\n",
+        "::constructor({ a: 1 })\n",
+        "book: { title: \"a\" } extra\n",
+    ] {
+        let root = crate::parse_cst_data_file(src);
         assert_eq!(root.text().to_string(), src, "lossless: {src:?}");
         assert_eq!(
             root.descendants().filter(|n| n.kind() == K::SCOPE).count(),
             0,
-            "{src:?} must not produce SCOPE inside (...)"
+            "{src:?} must not produce SCOPE for anonymous braces"
         );
         assert!(
             root.descendants().any(|n| n.kind() == K::ERROR),
-            "{src:?} must produce ERROR inside (...)"
+            "{src:?} must produce ERROR for anonymous braces"
+        );
+    }
+
+    for src in [
+        "@elem({ color: \"#f97316\" })\n",
+        "@elem(){ { color: \"#f97316\" } }\n",
+    ] {
+        let root = crate::parse_cst(src);
+        assert_eq!(root.text().to_string(), src, "lossless: {src:?}");
+        assert_eq!(
+            root.descendants().filter(|n| n.kind() == K::SCOPE).count(),
+            0,
+            "{src:?} must not produce SCOPE"
+        );
+        assert!(
+            root.descendants().any(|n| n.kind() == K::ERROR),
+            "{src:?} must produce ERROR"
         );
     }
 }
 
 #[test]
 fn interp_gate_after_ident_is_not_a_scope() {
-    let src = "book {$ x }\n";
-    assert!(scope_texts(src).is_empty());
+    for src in [
+        "book {$ x }\n",
+        "custom: (book {$ x })\n",
+        "custom: ({$ x })\n",
+    ] {
+        assert!(scope_texts(src).is_empty(), "{src:?}");
+    }
 }
 
 #[test]
@@ -131,12 +172,15 @@ fn unclosed_scope_remains_lossless() {
 }
 
 #[test]
-fn tmt_parse_cst_is_untouched_for_braces() {
+fn tmt_parse_cst_ignores_paragraph_braces_and_allows_scopes_in_groups() {
     for src in [
         "book { title: \"a\" }\n",
         "@memo(a: x {y})\n",
         "@memo(){ a: 1 }\n",
         "::meta(a: 1){ b: 2 }\n",
+        "@memo(){ a {$ x } }\n",
+        "@memo(a {$ x })\n",
+        "@memo({$ x })\n",
     ] {
         let root = crate::parse_cst(src);
         assert_eq!(root.text().to_string(), src);
@@ -144,6 +188,21 @@ fn tmt_parse_cst_is_untouched_for_braces() {
             root.descendants().filter(|n| n.kind() == K::SCOPE).count(),
             0,
             "{src:?} in .tmt must not emit SCOPE"
+        );
+    }
+
+    for src in [
+        "==[ H ]{ ui { theme: dark } }\n",
+        "= H { ui { theme: dark } }\n",
+        "- item { ui { theme: dark } }\n",
+        "@memo(git { url: \"x\" }){ ui { theme: dark } }\n",
+        "@elem(){ @child(){ ui { a: 1 } } }\n",
+    ] {
+        let root = crate::parse_cst(src);
+        assert_eq!(root.text().to_string(), src, "lossless: {src:?}");
+        assert!(
+            root.descendants().any(|n| n.kind() == K::SCOPE),
+            "{src:?} in .tmt group should emit SCOPE"
         );
     }
 }

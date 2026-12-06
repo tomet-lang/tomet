@@ -1153,16 +1153,59 @@ mod tests {
     }
 
     #[test]
-    fn a_value_braced_map_is_an_error_and_the_tuple_parses() {
-        // Value-position braced map and colon-less map entries are an error now.
-        let bad = "::settings() {\n  elements {\n    bookmark {\n      title: { type: string }\n    }\n  }\n}\n";
-        let tree = parse(bad);
-        assert!(tree.root_node().has_error());
+    fn a_value_braced_map_is_an_error_and_named_scopes_and_tuples_parse() {
+        // Value-position braced map (`key: { ... }`) and anonymous `{ ... }` are errors.
+        for bad in [
+            "::settings() {\n  elements {\n    bookmark {\n      title: { type: string }\n    }\n  }\n}\n",
+            "@card({ a: 1 })\n",
+            "@card(k: { a: 1 })\n",
+            "@card(){ { a: 1 } }\n",
+        ] {
+            let tree = parse(bad);
+            assert!(tree.root_node().has_error(), "expected error for {bad:?}");
+        }
 
-        // The unified tuple container parses cleanly.
-        let tuple_src = "::settings(\n  elements: (\n    bookmark: (\n      title: (type: string)\n    )\n  )\n)\n";
-        let tree = parse(tuple_src);
-        assert!(!tree.root_node().has_error());
+        // Named scopes work inside `(...)` and `{...}` containers alongside tuples.
+        for good in [
+            "::settings(\n  elements: (\n    bookmark: (\n      title: (type: string)\n    )\n  )\n)\n",
+            "::settings() {\n  elements {\n    bookmark {\n      title: (type: string)\n    }\n  }\n}\n",
+            "::constructor(git { args.url { type: string } })\n",
+            "==[ Heading ]{ ui { theme: dark } }\n",
+            "@card(a { x: 1 }, \"b/c\" { y: 2 }){ empty {}, outer { inner { k: 1 } } }\n",
+            "@card(1, b { c: 1 })\n",
+            "@elem(a: x){ ui { a: 1 } }\n",
+            "@elem({$ x }){ a: {$ y } }\n",
+        ] {
+            let tree = parse(good);
+            assert!(
+                !tree.root_node().has_error(),
+                "expected clean parse for {good:?}: {}",
+                tree.root_node().to_sexp()
+            );
+        }
+
+        // Verify highlights.scm captures named scope heads inside `(...)` and `{...}` as @type.
+        use tree_sitter::StreamingIterator;
+        let hl_src = "@card(git { args.url { type: string } }){ ui { theme: dark } }\n";
+        let hl_tree = parse(hl_src);
+        let query =
+            tree_sitter::Query::new(&LANGUAGE.into(), include_str!("../queries/highlights.scm"))
+                .unwrap();
+        let mut cursor = tree_sitter::QueryCursor::new();
+        let mut matches = cursor.matches(&query, hl_tree.root_node(), hl_src.as_bytes());
+        let mut captured: Vec<(String, String)> = Vec::new();
+        while let Some(m) = matches.next() {
+            for c in m.captures {
+                let name = query.capture_names()[c.index as usize].to_string();
+                let text = &hl_src[c.node.byte_range()];
+                captured.push((name, text.to_string()));
+            }
+        }
+        assert!(captured.contains(&("type".into(), "git".into())));
+        assert!(captured.contains(&("type".into(), "args.url".into())));
+        assert!(captured.contains(&("type".into(), "ui".into())));
+        assert!(captured.contains(&("property".into(), "type".into())));
+        assert!(captured.contains(&("property".into(), "theme".into())));
     }
 
     #[test]

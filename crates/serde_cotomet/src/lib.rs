@@ -1392,4 +1392,40 @@ extra_auto: auto
         let err = to_string(&DupMap).unwrap_err();
         assert!(err.to_string().contains("duplicate key `a`"), "{err}");
     }
+
+    #[test]
+    fn named_scopes_inside_tuples_deserialize_and_anonymous_braces_fail() {
+        use std::collections::BTreeMap;
+
+        #[derive(Debug, PartialEq, Deserialize)]
+        struct Service {
+            env: BTreeMap<String, String>,
+        }
+
+        let src = r#"
+pipeline: (
+  env {
+    RUST_LOG: "info"
+    COLOR: "always"
+  }
+)
+"#;
+        let top = from_str::<BTreeMap<String, Service>>(src).unwrap();
+        assert_eq!(
+            top["pipeline"].env,
+            BTreeMap::from([
+                ("COLOR".into(), "always".into()),
+                ("RUST_LOG".into(), "info".into()),
+            ])
+        );
+
+        let err = from_str::<BTreeMap<String, BTreeMap<String, String>>>(
+            "pipeline: ({ RUST_LOG: \"info\" })\n",
+        )
+        .unwrap_err();
+        assert!(
+            err.to_string().contains("`{` cannot start a value"),
+            "{err}"
+        );
+    }
 }
