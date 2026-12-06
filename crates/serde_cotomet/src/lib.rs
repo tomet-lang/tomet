@@ -12,9 +12,13 @@
 //!
 //! - **Maps & Scopes**: `book { ... }`, `ui.markers { ... }`, and bare dotted keys
 //!   (`ui.markers.enable: true`) expand into nested tuples before deserialization.
-//!   When writing values out, [`to_string`] / [`print_value`] quote literal keys
-//!   containing `.` (such as `"a.tmt"`) so `to_string` -> `from_str` round-trips
-//!   without unintended path expansion, while numeric keys (`1.0`) stay bare.
+//!   When writing values out, [`to_string`] / [`print_value`] emit non-empty nested
+//!   all-named maps inside scope contexts as 2-space indented `name { ... }` blocks,
+//!   while empty tuples stay `key: ()` and positional/mixed tuples and call arguments
+//!   stay inline `(...)`. Literal map keys containing `.` (such as `"a.tmt"`) are
+//!   quoted so `to_string` -> `from_str` round-trips without unintended path
+//!   expansion, while numeric keys (`1.0`) stay bare in `key: value` entries and are
+//!   quoted when emitted as scope heads (`"1.0" { ... }`).
 //! - **Structs**: deserialize from tuples with positional (unnamed) entries bound to
 //!   fields in declaration order followed by named entries (`(status, label: "Status")`).
 //! - **Enums**: unit variants map to bare text (`Point`), while newtype, tuple, and
@@ -630,14 +634,29 @@ ui.hero_chips: (status, updated)
         let round_tripped: BTreeMap<String, String> = from_str(&text).unwrap();
         assert_eq!(round_tripped, map);
 
-        // Nested maps inside parentheses also quote literal dotted keys.
+        // Nested non-empty maps in scope position render as `Scope {}` blocks and quote
+        // literal dotted scope heads (`"outer.key" { ... }`) and keys.
         let mut nested = BTreeMap::new();
-        nested.insert("outer.key".to_string(), map);
+        nested.insert("outer.key".to_string(), map.clone());
         let nested_text = to_string(&nested).unwrap();
-        assert!(nested_text.starts_with("\"outer.key\": ("), "{nested_text}");
+        assert!(
+            nested_text.starts_with("\"outer.key\" {\n  "),
+            "{nested_text}"
+        );
+        assert!(nested_text.contains("  \"a.tmt\": one"), "{nested_text}");
         let round_tripped_nested: BTreeMap<String, BTreeMap<String, String>> =
             from_str(&nested_text).unwrap();
         assert_eq!(round_tripped_nested, nested);
+
+        // Nested maps inside parentheses also quote literal dotted keys.
+        let in_list = vec![map];
+        let list_text = to_string(&in_list).unwrap();
+        assert!(list_text.contains("\"a.tmt\": one"), "{list_text}");
+        assert!(list_text.starts_with("(("), "{list_text}");
+        assert_eq!(
+            from_str::<Vec<BTreeMap<String, String>>>(&list_text).unwrap(),
+            in_list
+        );
     }
 
     #[test]
@@ -770,6 +789,33 @@ ui.hero_chips: (
         assert_eq!(parsed, expected);
 
         let printed = to_string(&parsed).unwrap();
+        assert_eq!(
+            printed,
+            "\
+book {
+  title: \"tomet-shelf docs\"
+  lang: en
+  dest: dist
+}
+build {
+  base: /tomet-shelf
+  kinds: (\"*\", \"!config\", \"!blueprint\", \"!vocabulary\")
+  routing: id
+}
+ui {
+  markers {
+    enable: true
+    strikethrough: true
+    custom {
+      fire {
+        icon: flame
+        color: #f97316
+      }
+    }
+  }
+  hero_chips: ((field: status, label: Status, format: none), (field: updated, label: none, format: YYYY-MM-DD), (field: author, label: Author, format: none))
+}"
+        );
         let round_tripped: ShelfConfig = from_str(&printed).unwrap();
         assert_eq!(round_tripped, expected);
     }
@@ -1304,8 +1350,98 @@ ui.hero_chips: (
         assert_eq!(from_str::<ShelfConfig>(src).unwrap(), expected);
 
         let printed = to_string(&parsed).unwrap();
+        assert_eq!(
+            printed,
+            "\
+book {
+  title: \"tomet-shelf docs\"
+  lang: en
+  dest: dist
+}
+build {
+  base: /tomet-shelf
+  kinds: (\"*\", \"!config\", \"!blueprint\", \"!vocabulary\")
+  routing: Id
+}
+ui {
+  markers {
+    enable: true
+    strikethrough: true
+    custom {
+      fire: Icon(icon: flame, color: #f97316)
+      star: Emoji(★)
+    }
+  }
+  hero_chips: ((field: status, label: Status, format: none), (field: updated, label: none, format: YYYY-MM-DD), (field: author, label: Author, format: none))
+}"
+        );
         let round_tripped: ShelfConfig = from_str(&printed).unwrap();
         assert_eq!(round_tripped, expected);
+    }
+
+    #[test]
+    fn print_value_emits_scopes_for_nested_maps_and_keeps_empty_tuples_and_non_identifier_heads() {
+        use std::collections::BTreeMap;
+
+        #[derive(Debug, PartialEq, Serialize, Deserialize)]
+        struct Book {
+            title: String,
+            lang: String,
+        }
+
+        #[derive(Debug, PartialEq, Serialize, Deserialize)]
+        struct Doc {
+            book: Book,
+            bookmarks: Vec<String>,
+            empty_map: BTreeMap<String, i32>,
+            meta: BTreeMap<String, BTreeMap<String, i32>>,
+        }
+
+        let doc = Doc {
+            book: Book {
+                title: "tomet-shelf docs".into(),
+                lang: "en".into(),
+            },
+            bookmarks: vec![],
+            empty_map: BTreeMap::new(),
+            meta: BTreeMap::from([
+                ("1.0".into(), BTreeMap::from([("v".into(), 1)])),
+                ("a.tmt".into(), BTreeMap::from([("v".into(), 2)])),
+                ("a/b".into(), BTreeMap::from([("v".into(), 3)])),
+                ("true".into(), BTreeMap::from([("v".into(), 4)])),
+                ("true-ish".into(), BTreeMap::from([("v".into(), 5)])),
+            ]),
+        };
+
+        let printed = to_string(&doc).unwrap();
+        assert_eq!(
+            printed,
+            "\
+book {
+  title: \"tomet-shelf docs\"
+  lang: en
+}
+bookmarks: ()
+empty_map: ()
+meta {
+  \"1.0\" {
+    v: 1
+  }
+  \"a.tmt\" {
+    v: 2
+  }
+  \"a/b\" {
+    v: 3
+  }
+  \"true\" {
+    v: 4
+  }
+  true-ish {
+    v: 5
+  }
+}"
+        );
+        assert_eq!(from_str::<Doc>(&printed).unwrap(), doc);
     }
 
     #[test]

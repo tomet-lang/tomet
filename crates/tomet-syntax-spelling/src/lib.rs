@@ -12,6 +12,9 @@
 //!   [`is_bare_cotomet_key`] says the parser reads it as a single unsplit key (quoting bare dotted
 //!   names such as `"a.tmt"`, which otherwise expand into nested maps, while keeping numeric keys
 //!   such as `1.0` bare).
+//! - [`write_scope_head`] / [`scope_head_text`]: a `name { ... }` scope head, bare when
+//!   [`is_bare_scope_head`] says the parser reads it as one unsplit identifier (quoting numbers,
+//!   value keywords, and bare dotted names such as `"1.0"`, `"true"`, `"a.tmt"`).
 //! - [`write_scalar`] / [`scalar_spelling`]: any scalar. What is bare is [`Scalar::bare`]'s; this
 //!   adds the quotes of a text and the call of a float with no finite value.
 //! - [`write_scalar_string`] / [`string_spelling`]: a string value, bare when no other value could be
@@ -44,6 +47,17 @@ pub fn is_bare_key(key: &str) -> bool {
 /// are not split and stay bare.
 pub fn is_bare_cotomet_key(key: &str) -> bool {
     Scalar::is_value_keyword(key) || is_number_key(key) || (is_name(key) && !key.contains('.'))
+}
+
+/// Whether `key` is read back as a single unsplit `name { ... }` scope head when written bare.
+///
+/// The CST parser only accepts an identifier (`Name`) or a quoted string (`String`) before `{`,
+/// and bare dotted names (`a.b { ... }`) expand into nested scopes in both `.ctmt` and `.tmt`.
+/// Therefore only non-dotted [names](is_name) can stand bare; numbers (`1.0`, `2024`), value
+/// keywords (`true`, `false`, `none`, `auto`), and keys containing `.` or non-name characters are
+/// quoted.
+pub fn is_bare_scope_head(key: &str) -> bool {
+    is_name(key) && !key.contains('.')
 }
 
 fn is_number_key(key: &str) -> bool {
@@ -133,6 +147,22 @@ pub fn write_cotomet_key(key: &str, out: &mut String) {
 pub fn cotomet_key_text(key: &str) -> String {
     let mut out = String::new();
     write_cotomet_key(key, &mut out);
+    out
+}
+
+/// Writes a `name { ... }` scope head: bare when [`is_bare_scope_head`], inside `"..."` otherwise.
+pub fn write_scope_head(key: &str, out: &mut String) {
+    if is_bare_scope_head(key) {
+        out.push_str(key);
+    } else {
+        write_quoted(key, out);
+    }
+}
+
+/// [`write_scope_head`] as an owned string.
+pub fn scope_head_text(key: &str) -> String {
+    let mut out = String::new();
+    write_scope_head(key, &mut out);
     out
 }
 
@@ -365,6 +395,30 @@ mod tests {
                 format!("\"{quoted}\""),
                 "{quoted}"
             );
+        }
+    }
+
+    #[test]
+    fn scope_head_quotes_numbers_keywords_and_dotted_names() {
+        for bare in ["a", "_", "a-b", "a1", "_1a", "title", "true-ish"] {
+            assert!(is_bare_scope_head(bare), "{bare}");
+            assert_eq!(scope_head_text(bare), bare, "{bare}");
+        }
+        for quoted in [
+            "a.b",
+            "a.tmt",
+            "1.0",
+            "2024",
+            "true",
+            "false",
+            "none",
+            "auto",
+            "a/b",
+            "with space",
+            "",
+        ] {
+            assert!(!is_bare_scope_head(quoted), "{quoted}");
+            assert_eq!(scope_head_text(quoted), format!("\"{quoted}\""), "{quoted}");
         }
     }
 

@@ -27,6 +27,11 @@ reads it as itself.
 names such as `"a.tmt"`, which otherwise expand into nested maps, while keeping numeric keys
 such as `1.0` bare).
 
+- `write_scope_head` / \[`scope_head_text`\]: a `name { ... }` scope head, bare when
+
+\[`is_bare_scope_head`\] says the parser reads it as one unsplit identifier (quoting numbers,
+value keywords, and bare dotted names such as `"1.0"`, `"true"`, `"a.tmt"`).
+
 - `write_scalar` / \[`scalar_spelling`\]: any scalar. What is bare is \[`Scalar::bare`\]'s; this
 
 adds the quotes of a text and the call of a float with no finite value.
@@ -64,6 +69,16 @@ nested maps during cotomet lowering and therefore must be quoted when meant as a
 literal key. Numeric keys (`2024`, `1.0`) and value keywords (`true`, `false`, `none`, `auto`)
 are not split and stay bare.
 
+===[ fn is_bare_scope_head ]
+
+Whether `key` is read back as a single unsplit `name { ... }` scope head when written bare.
+
+The CST parser only accepts an identifier (`Name`) or a quoted string (`String`) before `{`,
+and bare dotted names (`a.b { ... }`) expand into nested scopes in both `.ctmt` and `.tmt`.
+Therefore only non-dotted [names](is_name) can stand bare; numbers (`1.0`, `2024`), value
+keywords (`true`, `false`, `none`, `auto`), and keys containing `.` or non-name characters are
+quoted.
+
 ===[ fn is_name ]
 
 Whether `name` is read as one name: an ASCII letter or `_`, then ASCII letters, digits, `_`, `-`
@@ -86,6 +101,14 @@ Writes a cotomet (`.ctmt`) map key: bare when \[`is_bare_cotomet_key`\], inside 
 ===[ fn cotomet_key_text ]
 
 \[`write_cotomet_key`\] as an owned string.
+
+===[ fn write_scope_head ]
+
+Writes a `name { ... }` scope head: bare when \[`is_bare_scope_head`\], inside `"..."` otherwise.
+
+===[ fn scope_head_text ]
+
+\[`write_scope_head`\] as an owned string.
 
 ===[ fn write_quoted ]
 

@@ -179,7 +179,7 @@ mod tests {
 
     #[test]
     fn parses_spec_example_with_meta() {
-        let src = r#"::kind(cache)
+        let paren_src = r#"::kind(cache)
 
 key:   "wc -l < scripts/deploy.sh"
 value: "42"
@@ -189,10 +189,22 @@ meta:  (
   )
 )
 "#;
-        let entry = parse_cache_entry(src, Some("wc -l < scripts/deploy.sh")).unwrap();
-        assert_eq!(entry.key, "wc -l < scripts/deploy.sh");
-        assert_eq!(entry.value, Value::Scalar(Scalar::Text("42".into())));
-        assert!(entry.meta.is_some());
+        let scope_src = r#"::kind(cache)
+
+key:   "wc -l < scripts/deploy.sh"
+value: "42"
+meta {
+  inputs {
+    "scripts/deploy.sh": "e3b0c442"
+  }
+}
+"#;
+        for src in [paren_src, scope_src] {
+            let entry = parse_cache_entry(src, Some("wc -l < scripts/deploy.sh")).unwrap();
+            assert_eq!(entry.key, "wc -l < scripts/deploy.sh");
+            assert_eq!(entry.value, Value::Scalar(Scalar::Text("42".into())));
+            assert!(entry.meta.is_some());
+        }
     }
 
     #[test]
@@ -251,6 +263,29 @@ exit_code: 0
 
         for entry in cases {
             let formatted = format_cache_entry(&entry);
+            if entry.key == "git status" {
+                assert_eq!(
+                    formatted,
+                    "\
+::kind(cache)
+
+key: \"git status\"
+value {
+  stdout: clean
+  code: 0
+  ok: true
+  lines: (a, b)
+}
+meta {
+  inputs {
+    \"scripts/deploy.sh\": e3b0c442
+  }
+}
+"
+                );
+            } else if entry.key == "empty-tuple" {
+                assert_eq!(formatted, "::kind(cache)\n\nkey: empty-tuple\nvalue: ()\n");
+            }
             let parsed = parse_cache_entry(&formatted, Some(&entry.key)).unwrap_or_else(|e| {
                 panic!("failed to round-trip {:?}: {e}\n{formatted}", entry.key)
             });

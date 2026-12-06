@@ -6,7 +6,7 @@
 
 外部コマンドの実行や外部取得のような不純（impure）な処理を `tomet` から隔離しつつ、その結果を文書の中で純粋に参照するための仕組み。
 
-状態: 設計確定（未実装）。
+状態: 実装済み。
 
 =[ 責務の境界 ]
 
@@ -18,7 +18,7 @@
 
 予約された名前空間 `cache` の下に種別を書き、第1引数にキー文字列を渡す。
 
-```tm
+```tmt
 `` $cache.command("git rev-parse --short HEAD")
 `` $cache.command("wc -l < scripts/deploy.sh", inputs: ("scripts/deploy.sh"))
 `` $cache.command("whoami", local: true)
@@ -53,16 +53,16 @@
 
 キャッシュファイルは `cotomet`（`.ctmt`）で書く。
 
-```text
+```ctmt
 `` ::kind(cache)
 ``
 `` key:   "wc -l < scripts/deploy.sh"
 `` value: "42"
-`` meta:  (
-``   inputs: (
+`` meta {
+``   inputs {
 ``     "scripts/deploy.sh": "e3b0c442..."
-``   )
-`` )
+``   }
+`` }
 ```
 
 - `tomet` が解釈するのは `::kind(cache)`、`key`、`value` のみ。

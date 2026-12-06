@@ -258,11 +258,21 @@ impl CstArgs {
     pub fn entries(&self) -> impl Iterator<Item = CstMapEntry> {
         self.syntax().children().filter_map(CstMapEntry::cast)
     }
+
+    /// Direct `SCOPE` children of these arguments.
+    pub fn scopes(&self) -> impl Iterator<Item = CstScope> {
+        self.syntax().children().filter_map(CstScope::cast)
+    }
 }
 
 impl CstValueData {
     pub fn entries(&self) -> impl Iterator<Item = CstMapEntry> {
         self.syntax().children().filter_map(CstMapEntry::cast)
+    }
+
+    /// Direct `SCOPE` children of this `{...}` value group.
+    pub fn scopes(&self) -> impl Iterator<Item = CstScope> {
+        self.syntax().children().filter_map(CstScope::cast)
     }
 }
 
@@ -609,5 +619,73 @@ impl CstThematicBreak {
 
     pub fn closing_fence(&self) -> Option<CstFence> {
         self.syntax().children().filter_map(CstFence::cast).nth(1)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{GreenNodeBuilder, SyntaxNode};
+
+    fn build_scope(builder: &mut GreenNodeBuilder, name: &str, nested: Option<&str>) {
+        builder.start_node(SyntaxKind::SCOPE.into());
+        builder.token(SyntaxKind::IDENT.into(), name);
+        builder.token(SyntaxKind::WHITESPACE.into(), " ");
+        builder.token(SyntaxKind::L_BRACE.into(), "{");
+        if let Some(child_name) = nested {
+            builder.start_node(SyntaxKind::SCOPE.into());
+            builder.token(SyntaxKind::IDENT.into(), child_name);
+            builder.token(SyntaxKind::L_BRACE.into(), "{");
+            builder.token(SyntaxKind::R_BRACE.into(), "}");
+            builder.finish_node();
+        }
+        builder.token(SyntaxKind::R_BRACE.into(), "}");
+        builder.finish_node();
+    }
+
+    #[test]
+    fn args_and_value_data_expose_direct_scopes() {
+        let mut builder = GreenNodeBuilder::new();
+        builder.start_node(SyntaxKind::ROOT.into());
+        builder.start_node(SyntaxKind::BLOCK_FORM.into());
+
+        builder.start_node(SyntaxKind::ARGS.into());
+        builder.token(SyntaxKind::L_PAREN.into(), "(");
+        builder.start_node(SyntaxKind::MAP_ENTRY.into());
+        builder.token(SyntaxKind::IDENT.into(), "plain");
+        builder.token(SyntaxKind::COLON.into(), ":");
+        builder.token(SyntaxKind::INT_NUMBER.into(), "1");
+        builder.finish_node();
+        build_scope(&mut builder, "url", Some("wiki"));
+        builder.token(SyntaxKind::R_PAREN.into(), ")");
+        builder.finish_node();
+
+        builder.start_node(SyntaxKind::VALUE_DATA.into());
+        builder.token(SyntaxKind::L_BRACE.into(), "{");
+        build_scope(&mut builder, "first", None);
+        build_scope(&mut builder, "second", Some("inner"));
+        builder.token(SyntaxKind::R_BRACE.into(), "}");
+        builder.finish_node();
+
+        builder.finish_node();
+        builder.finish_node();
+
+        let root = SyntaxNode::new_root(builder.finish());
+        let form = CstRoot::cast(root)
+            .unwrap()
+            .forms()
+            .next()
+            .expect("block form");
+
+        let args = form.args().expect("args");
+        let arg_scopes: Vec<CstScope> = args.scopes().collect();
+        assert_eq!(arg_scopes.len(), 1);
+        assert_eq!(arg_scopes[0].name().as_deref(), Some("url"));
+        let nested: Vec<String> = arg_scopes[0].scopes().filter_map(|s| s.name()).collect();
+        assert_eq!(nested, ["wiki"]);
+
+        let data = form.value_data().expect("value_data");
+        let data_scope_names: Vec<String> = data.scopes().filter_map(|s| s.name()).collect();
+        assert_eq!(data_scope_names, ["first", "second"]);
     }
 }

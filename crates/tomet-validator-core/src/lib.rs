@@ -799,12 +799,7 @@ pub fn check_field_types(
                     continue;
                 };
                 for (field, value) in entries.named() {
-                    errors.extend(field_value_error(
-                        field,
-                        value,
-                        field_types,
-                        declaration.span,
-                    ));
+                    check_meta_field_entry(field, value, field_types, declaration.span, errors);
                 }
             }
             // The identity of a document is the field `id` of its vault's settings, wherever
@@ -824,6 +819,27 @@ pub fn check_field_types(
                 ));
             }
             _ => {}
+        }
+    }
+}
+
+fn check_meta_field_entry(
+    field: &str,
+    value: &tomet_ast::Value,
+    field_types: &std::collections::BTreeMap<String, String>,
+    span: Span,
+    errors: &mut Vec<Diagnostic>,
+) {
+    errors.extend(field_value_error(field, value, field_types, span));
+    if let tomet_ast::Value::Tuple(nested) = value {
+        for (sub_field, sub_value) in nested.named() {
+            check_meta_field_entry(
+                &format!("{field}.{sub_field}"),
+                sub_value,
+                field_types,
+                span,
+                errors,
+            );
         }
     }
 }
@@ -911,4 +927,49 @@ pub fn validate_cst(root: &SyntaxNode) -> Vec<CstValidationError> {
     }
 
     errors
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::BTreeMap;
+
+    #[test]
+    fn check_field_types_handles_dotted_and_nested_meta_scopes() {
+        let mut field_types = BTreeMap::new();
+        field_types.insert("url.wiki".to_string(), "uuid".to_string());
+        field_types.insert("url.meta.created".to_string(), "datetime".to_string());
+
+        for valid_src in [
+            "::meta(url.wiki: \"550e8400-e29b-41d4-a716-446655440000\", url.meta.created: \"2026-01-01T00:00:00Z\")\n",
+            "::meta(url { wiki: \"550e8400-e29b-41d4-a716-446655440000\", meta { created: \"2026-01-01T00:00:00Z\" } })\n",
+            "::meta(url.wiki: \"550e8400-e29b-41d4-a716-446655440000\", url.meta { created: \"2026-01-01T00:00:00Z\" })\n",
+        ] {
+            let doc = tomet_ast_parser::parse_file(valid_src).expect("parses");
+            let mut errors = Vec::new();
+            check_field_types(&doc, &field_types, &mut errors);
+            assert!(errors.is_empty(), "{valid_src}: {errors:?}");
+        }
+
+        for invalid_src in [
+            "::meta(url.wiki: \"not-a-uuid\", url.meta.created: \"not-a-date\")\n",
+            "::meta(url { wiki: \"not-a-uuid\", meta { created: \"not-a-date\" } })\n",
+            "::meta(url.meta { created: \"not-a-date\" }, url { wiki: \"not-a-uuid\" })\n",
+        ] {
+            let doc = tomet_ast_parser::parse_file(invalid_src).expect("parses");
+            let mut errors = Vec::new();
+            check_field_types(&doc, &field_types, &mut errors);
+            assert_eq!(errors.len(), 2, "{invalid_src}: {errors:?}");
+            assert!(errors.iter().any(|e| matches!(
+                e,
+                Diagnostic::InvalidFieldValue { field, field_type, .. }
+                if field == "url.wiki" && field_type == "uuid"
+            )));
+            assert!(errors.iter().any(|e| matches!(
+                e,
+                Diagnostic::InvalidFieldValue { field, field_type, .. }
+                if field == "url.meta.created" && field_type == "datetime"
+            )));
+        }
+    }
 }

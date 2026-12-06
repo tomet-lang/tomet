@@ -1874,4 +1874,121 @@ rule: (<$string>, (strict: <$bool(optional: true)>))
             "{errs:?}"
         );
     }
+
+    #[test]
+    fn scope_formatted_blueprint_with_nested_scopes_and_dynamic_keys_roundtrips() {
+        let shelf_vocab = Vocabulary::from_file(
+            &tomet_ast_parser::parse_file(
+                r#"::kind(vocabulary)
+::vocabulary(shelf)
+
+::constructor(
+  icon: (args: (glyph: (type: string, required: true, positional: 0)))
+  text: (args: (label: (type: string, required: true, positional: 0)))
+)
+"#,
+            )
+            .expect("valid vocabulary"),
+        )
+        .expect("vocabulary");
+
+        let bp = parse_ctmt(
+            r#"::kind(blueprint)
+::blueprint(shelf-config)
+::use(shelf)
+
+book {
+  title: <$string(optional: true)>
+  lang: <$string(optional: true)>
+}
+ui {
+  markers {
+    enable: <$bool(optional: true)>
+    custom {
+      <$string(optional: true)>: <$enum(string, shelf.icon, shelf.text)>
+    }
+  }
+}
+empty_section {}
+"#,
+        );
+
+        let bp_bindings = Bindings::for_document(&bp, [shelf_vocab.clone()]);
+        let bp_errs = validate_ctmt_blueprint(&bp, &bp_bindings);
+        assert!(
+            bp_errs.is_empty(),
+            "blueprint self-check errors: {bp_errs:?}"
+        );
+
+        let schema = extract_ctmt_blueprint_schema(&bp).expect("schema");
+        assert_eq!(schema.target_kind, "shelf-config");
+        assert!(schema.body.is_all_optional());
+
+        let valid_scope_doc = parse_ctmt(
+            r#"::kind(shelf-config)
+::use(shelf)
+
+book {
+  title: "Notes"
+}
+ui {
+  markers {
+    enable: true
+    custom {
+      star: shelf.icon("*")
+      bullet: "-"
+      badge: shelf.text("NEW")
+    }
+  }
+}
+empty_section {}
+"#,
+        );
+        let doc_bindings = Bindings::for_document(&valid_scope_doc, [shelf_vocab.clone()]);
+        let valid_errs = validate_ctmt_against_blueprint(&valid_scope_doc, &bp, &doc_bindings);
+        assert!(valid_errs.is_empty(), "{valid_errs:?}");
+
+        let valid_empty_doc = parse_ctmt("::kind(shelf-config)\n");
+        assert!(
+            validate_ctmt_against_blueprint(&valid_empty_doc, &bp, &Bindings::default()).is_empty()
+        );
+
+        let invalid_doc = parse_ctmt(
+            r#"::kind(shelf-config)
+::use(shelf)
+
+book {
+  unknown_field: "x"
+}
+ui {
+  markers {
+    enable: "yes"
+    custom {
+      star: ("bad")
+    }
+  }
+}
+empty_section: ("unexpected")
+"#,
+        );
+        let invalid_bindings = Bindings::for_document(&invalid_doc, [shelf_vocab]);
+        let errs = validate_ctmt_against_blueprint(&invalid_doc, &bp, &invalid_bindings);
+        assert_eq!(errs.len(), 4, "{errs:?}");
+        assert!(matches!(
+            &errs[0],
+            Diagnostic::UnknownKey { key, .. } if key == "book.unknown_field"
+        ));
+        assert!(matches!(
+            &errs[1],
+            Diagnostic::InvalidBlueprintValue { path, .. } if path == "ui.markers.enable"
+        ));
+        assert!(matches!(
+            &errs[2],
+            Diagnostic::InvalidBlueprintValue { path, .. } if path == "ui.markers.custom.star"
+        ));
+        assert!(matches!(
+            &errs[3],
+            Diagnostic::InvalidBlueprintValue { path, .. } if path == "empty_section"
+        ));
+    }
 }

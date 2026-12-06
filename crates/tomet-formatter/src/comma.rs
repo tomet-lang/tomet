@@ -1,41 +1,64 @@
-//! Formatting optional line-ending and trailing commas in multi-line `(...)` groups
-//! according to `map.multiline_comma`.
+//! Formatting optional line-ending and trailing commas in multi-line `(...)`, `{...}`, and
+//! `name { ... }` groups according to `map.multiline_comma`.
 
-use tomet_ast_parser::parse_file;
+use tomet_ast_parser::{parse_data_file, parse_file};
 use tomet_config::PrinterConfig;
 use tomet_cst::{SyntaxElement, SyntaxKind as K, SyntaxNode, SyntaxToken};
-use tomet_cst_parser::parse_cst;
+use tomet_cst_parser::{parse_cst, parse_cst_data_file};
 use tomet_style::MultilineComma;
 
 use crate::clean::collect_raw_spans;
-use crate::edit::{Edit, apply_keeping_the_document, is_formattable_args_group};
+use crate::edit::{Edit, apply_keeping, is_formattable_map_group};
 
-/// Formats optional line-ending and trailing commas in multi-line `(...)` groups according to
-/// `map.multiline_comma` (`never`, `between`, or `always`). Unset, `src` is returned unchanged.
+/// Formats optional line-ending and trailing commas in multi-line `(...)` (`K::ARGS`),
+/// `{...}` (`K::VALUE_DATA`), and `name { ... }` (`K::SCOPE`) groups in a `.tmt` document
+/// according to `map.multiline_comma` (`never`, `between`, or `always`). Unset, `src` is returned
+/// unchanged.
 ///
-/// Only `(...)` groups (`K::ARGS`) that span multiple lines (at least one direct newline inside
-/// the group) and hold at least one entry are formatted. Single-line groups, same-line separators
-/// between entries on the same line (`a: 1, b: 2`), `|` pipe content values, raw/fenced code
-/// blocks, interpolation expressions, `$name(...)`, `<$type(...)>`, and error recovery nodes are
-/// preserved untouched.
+/// Only groups that span multiple lines (at least one direct newline inside the delimiters) and
+/// hold at least one entry are formatted. Single-line groups, same-line separators between entries
+/// on the same line (`a: 1, b: 2`), `|` pipe content values, raw/fenced code blocks, interpolation
+/// expressions, `$name(...)`, `<$type(...)>`, and error recovery nodes are preserved untouched.
 ///
 /// AST equivalence is verified after editing: if re-parsing fails or changes the `File`, `src` is
 /// returned unchanged.
 pub fn format_multiline_commas(src: &str, config: &PrinterConfig) -> String {
+    format_multiline_commas_with(src, config, parse_cst, parse_file, |doc, spans| {
+        collect_raw_spans(doc, spans)
+    })
+}
+
+/// [`format_multiline_commas`] for a standalone cotomet data file (`.ctmt`).
+pub fn format_data_multiline_commas(src: &str, config: &PrinterConfig) -> String {
+    format_multiline_commas_with(src, config, parse_cst_data_file, parse_data_file, |_, _| {})
+}
+
+fn format_multiline_commas_with<T, E>(
+    src: &str,
+    config: &PrinterConfig,
+    parse_cst_fn: fn(&str) -> SyntaxNode,
+    parse_ast_fn: fn(&str) -> Result<T, E>,
+    collect_raw: fn(&T, &mut Vec<(usize, usize)>),
+) -> String
+where
+    T: PartialEq,
+{
     let Some(style) = config.format.map_multiline_comma else {
         return src.to_string();
     };
-    let Ok(doc) = parse_file(src) else {
+    let Ok(doc) = parse_ast_fn(src) else {
         return src.to_string();
     };
 
     let mut raw_spans = Vec::new();
-    collect_raw_spans(&doc, &mut raw_spans);
+    collect_raw(&doc, &mut raw_spans);
 
-    let root = parse_cst(src);
+    let root = parse_cst_fn(src);
     let mut edits = Vec::new();
     for node in root.descendants() {
-        if node.kind() != K::ARGS || !is_formattable_args_group(&node) {
+        if !matches!(node.kind(), K::ARGS | K::VALUE_DATA | K::SCOPE)
+            || !is_formattable_map_group(&node)
+        {
             continue;
         }
         let start = usize::from(node.text_range().start());
@@ -50,40 +73,48 @@ pub fn format_multiline_commas(src: &str, config: &PrinterConfig) -> String {
     }
 
     edits.sort_by_key(|(start, end, _)| (*start, *end));
-    apply_keeping_the_document(src, edits).unwrap_or_else(|| src.to_string())
+    apply_keeping(src, edits, parse_ast_fn).unwrap_or_else(|| src.to_string())
 }
 
-fn collect_group_edits(args: &SyntaxNode, style: MultilineComma, edits: &mut Vec<Edit>) {
-    if args.first_token().is_none_or(|t| t.kind() != K::L_PAREN)
-        || args.last_token().is_none_or(|t| t.kind() != K::R_PAREN)
-    {
-        return;
-    }
-    if args
+fn collect_group_edits(group: &SyntaxNode, style: MultilineComma, edits: &mut Vec<Edit>) {
+    let (open_kind, close_kind) = match group.kind() {
+        K::ARGS => (K::L_PAREN, K::R_PAREN),
+        K::VALUE_DATA | K::SCOPE => (K::L_BRACE, K::R_BRACE),
+        _ => return,
+    };
+    if group
         .children()
         .any(|c| matches!(c.kind(), K::ERROR | K::TOO_DEEP))
     {
         return;
     }
-    if !args
-        .children_with_tokens()
-        .any(|el| el.kind() == K::NEWLINE)
-    {
+
+    let elements: Vec<SyntaxElement> = group.children_with_tokens().collect();
+    let Some(open_idx) = elements.iter().position(|el| el.kind() == open_kind) else {
+        return;
+    };
+    let Some(close_idx) = elements
+        .iter()
+        .rposition(|el| el.kind() == close_kind)
+        .filter(|&idx| idx > open_idx)
+    else {
+        return;
+    };
+
+    let inner = &elements[open_idx + 1..close_idx];
+    if !inner.iter().any(|el| el.kind() == K::NEWLINE) {
         return;
     }
 
     let mut groups: Vec<(SyntaxNode, Vec<SyntaxElement>)> = Vec::new();
-    for el in args.children_with_tokens() {
-        match &el {
+    for el in inner {
+        match el {
             SyntaxElement::Node(n) if matches!(n.kind(), K::MAP_ENTRY | K::SEQ_ITEM | K::SCOPE) => {
                 groups.push((n.clone(), Vec::new()));
             }
             _ => {
                 if let Some((_, between)) = groups.last_mut() {
-                    if el.kind() == K::R_PAREN {
-                        break;
-                    }
-                    between.push(el);
+                    between.push(el.clone());
                 }
             }
         }
@@ -170,11 +201,12 @@ fn last_non_trivia_end(entry: &SyntaxNode) -> Option<usize> {
 }
 
 fn entry_ends_with_pipe(entry: &SyntaxNode) -> bool {
+    if entry.kind() == K::CONTENT {
+        return entry.first_token().is_some_and(|t| t.kind() == K::PIPE);
+    }
     last_non_trivia(entry)
         .and_then(|el| el.into_node())
-        .is_some_and(|node| {
-            node.kind() == K::CONTENT && node.first_token().is_some_and(|t| t.kind() == K::PIPE)
-        })
+        .is_some_and(|node| entry_ends_with_pipe(&node))
 }
 
 #[cfg(test)]
@@ -453,18 +485,103 @@ $fn(
     }
 
     #[test]
-    fn formats_multiline_commas_around_scopes_in_args() {
-        let src = "::constructor(\n  git {\n    a: 1\n  }\n  ui {\n    b: 2\n  }\n)\n";
+    fn formats_multiline_commas_around_and_inside_scopes_and_value_data() {
+        let src = "::constructor(\n  git {\n    a: 1\n    nested {\n      x: 10\n    }\n  }\n  ui {\n    b: 2\n  }\n)\n";
+        let always_want = "::constructor(\n  git {\n    a: 1,\n    nested {\n      x: 10,\n    },\n  },\n  ui {\n    b: 2,\n  },\n)\n";
+        assert_eq!(formatted(MultilineComma::Always, src), always_want);
+        assert_eq!(formatted(MultilineComma::Never, always_want), src);
         assert_eq!(
-            formatted(MultilineComma::Always, src),
-            "::constructor(\n  git {\n    a: 1\n  },\n  ui {\n    b: 2\n  },\n)\n"
+            formatted(MultilineComma::Between, src),
+            "::constructor(\n  git {\n    a: 1,\n    nested {\n      x: 10\n    }\n  },\n  ui {\n    b: 2\n  }\n)\n"
+        );
+
+        let value_data_src = "::blueprint(memo){\n  version: \"1.0\"\n  ui {\n    theme: dark\n    compact: true\n  }\n}\n";
+        let value_data_always = "::blueprint(memo){\n  version: \"1.0\",\n  ui {\n    theme: dark,\n    compact: true,\n  },\n}\n";
+        assert_eq!(
+            formatted(MultilineComma::Always, value_data_src),
+            value_data_always
         );
         assert_eq!(
-            formatted(
-                MultilineComma::Never,
-                "::constructor(\n  git {\n    a: 1\n  },\n  ui {\n    b: 2\n  },\n)\n"
-            ),
-            src
+            formatted(MultilineComma::Never, value_data_always),
+            value_data_src
+        );
+    }
+
+    #[test]
+    fn formats_multiline_commas_in_data_files() {
+        let ctmt = "\
+::meta(
+  id: demo
+  ui {
+    theme: dark
+  }
+)
+
+book {
+  title: \"Guide\"
+  output {
+    format: enum(html, 1)
+    minify: true
+  }
+}
+";
+        let format_data = |style: MultilineComma, input: &str| {
+            let config = PrinterConfig {
+                format: FormatConfig {
+                    map_multiline_comma: Some(style),
+                    ..Default::default()
+                },
+                ..Default::default()
+            };
+            let out = format_data_multiline_commas(input, &config);
+            assert_eq!(
+                parse_data_file(&out).unwrap(),
+                parse_data_file(input).unwrap(),
+                "changed data file: {out:?}"
+            );
+            assert_eq!(format_data_multiline_commas(&out, &config), out);
+            out
+        };
+
+        let always = format_data(MultilineComma::Always, ctmt);
+        assert_eq!(
+            always,
+            "\
+::meta(
+  id: demo,
+  ui {
+    theme: dark,
+  },
+)
+
+book {
+  title: \"Guide\",
+  output {
+    format: enum(html, 1),
+    minify: true,
+  },
+}
+"
+        );
+        assert_eq!(format_data(MultilineComma::Never, &always), ctmt);
+        assert_eq!(
+            format_data(MultilineComma::Between, ctmt),
+            "\
+::meta(
+  id: demo,
+  ui {
+    theme: dark
+  }
+)
+
+book {
+  title: \"Guide\",
+  output {
+    format: enum(html, 1),
+    minify: true
+  }
+}
+"
         );
     }
 }

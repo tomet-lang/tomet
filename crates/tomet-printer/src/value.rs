@@ -7,9 +7,9 @@
 
 use crate::element::{render_element_value, render_interp, render_type_seat};
 use crate::inline::render_content_blocks;
-use tomet_ast::{Block, Declaration, Entry, Group, Tuple, Value};
+use tomet_ast::{Block, Declaration, Entry, EntryKey, Group, Tuple, TupleEntry, Value};
 use tomet_config::{FieldConfig, PrinterConfig};
-use tomet_spelling::{key_text, scalar_spelling};
+use tomet_spelling::{key_text, scalar_spelling, scope_head_text};
 use tomet_style::{ColonSpacing, GroupLayout, MultilineComma, ValueAlignment};
 use tomet_tree::ValueExt;
 
@@ -57,15 +57,90 @@ pub(crate) fn render_value_inner_with_config(v: &Value, config: &PrinterConfig) 
     }
 }
 
+pub(crate) fn as_non_empty_map(v: &Value) -> Option<&Tuple> {
+    match v {
+        Value::Tuple(tuple) if !tuple.is_empty() && tuple.has_no_unnamed() => Some(tuple),
+        _ => None,
+    }
+}
+
 fn render_tuple(tuple: &Tuple, config: &PrinterConfig) -> String {
     if tuple.is_empty() {
         return "()".to_string();
+    }
+    if tuple_has_multiline_nested_map(tuple, config) {
+        let lines = render_scope_body_lines(tuple, 1, config);
+        let mut out = String::from("(\n");
+        for line in lines {
+            out.push_str("  ");
+            out.push_str(&line);
+            out.push('\n');
+        }
+        out.push(')');
+        return out;
     }
     let mut parts = Vec::new();
     for entry in tuple.entries() {
         parts.push(render_entry(entry, config));
     }
     format!("({})", parts.join(", "))
+}
+
+/// Whether `tuple` contains at least one non-empty named map whose rendered form spans multiple
+/// lines (and therefore should expand into a `name { ... }` scope).
+pub(crate) fn tuple_has_multiline_nested_map(tuple: &Tuple, config: &PrinterConfig) -> bool {
+    tuple.entries().any(|entry| {
+        matches!(entry.key(), Some(EntryKey::Name(_)))
+            && as_non_empty_map(entry.value()).is_some_and(|sub| map_renders_multiline(sub, config))
+    })
+}
+
+fn map_renders_multiline(tuple: &Tuple, config: &PrinterConfig) -> bool {
+    tuple.entries().any(|entry| {
+        if matches!(entry.key(), Some(EntryKey::Name(_)))
+            && let Some(sub) = as_non_empty_map(entry.value())
+        {
+            return map_renders_multiline(sub, config);
+        }
+        render_nested(entry.value(), config).contains('\n')
+    })
+}
+
+/// Renders a named nested map `name { ... }` at `indent` (relative to the enclosing line).
+/// The opening `name {` has no leading indent; interior lines are indented by `indent + 1`,
+/// and the closing `}` is indented by `indent`.
+pub(crate) fn render_scope_block(
+    name: &str,
+    tuple: &Tuple,
+    indent: usize,
+    config: &PrinterConfig,
+) -> String {
+    let lines = render_scope_body_lines(tuple, indent + 1, config);
+    let child_pad = "  ".repeat(indent + 1);
+    let close_pad = "  ".repeat(indent);
+    let mut out = format!("{} {{\n", scope_head_text(name));
+    for line in lines {
+        out.push_str(&child_pad);
+        out.push_str(&line);
+        out.push('\n');
+    }
+    out.push_str(&close_pad);
+    out.push('}');
+    out
+}
+
+fn render_scope_body_lines(tuple: &Tuple, indent: usize, config: &PrinterConfig) -> Vec<String> {
+    let mut lines = Vec::with_capacity(tuple.len());
+    for entry in tuple.entries() {
+        if let Some(EntryKey::Name(name)) = entry.key()
+            && let Some(sub) = as_non_empty_map(entry.value())
+        {
+            lines.push(render_scope_block(name, sub, indent, config));
+        } else {
+            lines.push(render_entry(entry, config));
+        }
+    }
+    lines
 }
 
 /// A hole sitting in a value slot: `<?matcher(args){value}>[content]`. The head is
@@ -157,6 +232,23 @@ pub(crate) fn render_args(
         let space = target_colon(element_name, config);
         return format!("target:{space}{}", render_nested(val, config));
     }
+    if tuple_has_multiline_nested_map(tuple, config) {
+        if tuple.len() == 1
+            && let Some(entry) = tuple.nth(0)
+            && let Some(EntryKey::Name(name)) = entry.key()
+            && let Some(sub) = as_non_empty_map(entry.value())
+        {
+            return render_scope_block(name, sub, 0, config);
+        }
+        let lines = render_scope_body_lines(tuple, 1, config);
+        let mut out = String::from("\n");
+        for line in lines {
+            out.push_str("  ");
+            out.push_str(&line);
+            out.push('\n');
+        }
+        return out;
+    }
     let mut parts = Vec::new();
     for entry in tuple.entries() {
         parts.push(render_entry(entry, config));
@@ -165,18 +257,19 @@ pub(crate) fn render_args(
 }
 
 /// One entry of a tuple as it is written: `value`, `name: value`, or `<$type>: value`.
-fn render_entry(entry: &tomet_ast::TupleEntry, config: &PrinterConfig) -> String {
+fn render_entry(entry: &TupleEntry, config: &PrinterConfig) -> String {
     let value = render_nested(entry.value(), config);
     match entry.key() {
         None => value,
-        Some(tomet_ast::EntryKey::Name(name)) => format!("{}: {value}", key_text(name)),
-        Some(tomet_ast::EntryKey::TypeSeat(seat)) => format!("{seat}: {value}"),
+        Some(EntryKey::Name(name)) => format!("{}: {value}", key_text(name)),
+        Some(EntryKey::TypeSeat(seat)) => format!("{seat}: {value}"),
     }
 }
 
 fn render_meta_field_value(
     v: &Value,
     field_cfg: Option<&FieldConfig>,
+    indent: usize,
     config: &PrinterConfig,
 ) -> String {
     if let Some(cfg) = field_cfg {
@@ -198,9 +291,12 @@ fn render_meta_field_value(
             if tuple.is_empty() {
                 return "[]".to_string();
             }
+            let item_pad = "  ".repeat(indent + 1);
             let mut s = String::new();
             for item in tuple.unnamed() {
-                s.push_str("\n    - ");
+                s.push('\n');
+                s.push_str(&item_pad);
+                s.push_str("- ");
                 s.push_str(&render_value_inner_with_config(item, config));
             }
             return s;
@@ -214,12 +310,135 @@ fn render_meta_field_value(
     render_value_inner_with_config(v, config)
 }
 
+enum MetaRow {
+    Entry { key: String, value: String },
+    BlockList { key: String, body: String },
+    Scope { block: String },
+    Positional { value: String },
+}
+
+impl MetaRow {
+    fn key_if_aligned(&self) -> Option<&str> {
+        match self {
+            MetaRow::Entry { key, value } if !value.contains('\n') && !value.is_empty() => {
+                Some(key.as_str())
+            }
+            _ => None,
+        }
+    }
+
+    fn allows_comma(&self) -> bool {
+        !matches!(self, MetaRow::BlockList { .. })
+    }
+}
+
+fn render_meta_tuple_lines(
+    tuple: &Tuple,
+    field_prefix: Option<&str>,
+    indent: usize,
+    config: &PrinterConfig,
+) -> Vec<String> {
+    let alignment = config.format.map_align_values.then(|| ValueAlignment {
+        widest_key: config.format.max_key_width(),
+    });
+    let comma = config
+        .format
+        .map_multiline_comma
+        .unwrap_or(MultilineComma::Never);
+
+    let rows: Vec<MetaRow> = tuple
+        .entries()
+        .map(|entry| match entry.key() {
+            Some(EntryKey::Name(k)) => {
+                let child_path = match field_prefix {
+                    Some(prefix) => format!("{prefix}.{k}"),
+                    None => k.to_string(),
+                };
+                if let Some(sub) = as_non_empty_map(entry.value()) {
+                    let inner_lines =
+                        render_meta_tuple_lines(sub, Some(&child_path), indent + 1, config);
+                    let child_pad = "  ".repeat(indent + 1);
+                    let close_pad = "  ".repeat(indent);
+                    let mut block = format!("{} {{\n", scope_head_text(k));
+                    for line in inner_lines {
+                        block.push_str(&child_pad);
+                        block.push_str(&line);
+                        block.push('\n');
+                    }
+                    block.push_str(&close_pad);
+                    block.push('}');
+                    MetaRow::Scope { block }
+                } else {
+                    let val_str = render_meta_field_value(
+                        entry.value(),
+                        config.meta.fields.get(&child_path),
+                        indent,
+                        config,
+                    );
+                    if val_str.starts_with('\n') {
+                        MetaRow::BlockList {
+                            key: key_text(k),
+                            body: val_str,
+                        }
+                    } else {
+                        MetaRow::Entry {
+                            key: key_text(k),
+                            value: val_str,
+                        }
+                    }
+                }
+            }
+            Some(EntryKey::TypeSeat(seat)) => MetaRow::Entry {
+                key: seat.to_string(),
+                value: render_value_inner_with_config(entry.value(), config),
+            },
+            None => MetaRow::Positional {
+                value: render_value_inner_with_config(entry.value(), config),
+            },
+        })
+        .collect();
+
+    rows.iter()
+        .enumerate()
+        .map(|(i, row)| {
+            let suffix = if row.allows_comma() && comma.trailing_for(i, rows.len()) {
+                ","
+            } else {
+                ""
+            };
+            match row {
+                MetaRow::Entry { key, value } => {
+                    let pad = match alignment {
+                        Some(alignment) if row.key_if_aligned().is_some() => {
+                            let forward = rows[i..].iter().map_while(MetaRow::key_if_aligned);
+                            let backward =
+                                rows[..i].iter().rev().map_while(MetaRow::key_if_aligned);
+                            let column = alignment.column(forward.chain(backward));
+                            alignment.padding(key, column)
+                        }
+                        _ if value.is_empty() => 0,
+                        _ => 1,
+                    };
+                    format!("{key}:{}{value}{suffix}", " ".repeat(pad))
+                }
+                MetaRow::BlockList { key, body } => format!("{key}:{body}"),
+                MetaRow::Scope { block } => format!("{block}{suffix}"),
+                MetaRow::Positional { value } => format!("{value}{suffix}"),
+            }
+        })
+        .collect()
+}
+
 /// Renders a `::meta(...)` declaration per `config`'s meta format settings: with
-/// `config.meta.field_layout` (`meta.always_newline`), one field per line with the per-field formatting rules
+/// `config.meta.field_layout` (`meta.always_newline`), one field per line with nested named
+/// maps rendered as 2-space indented `name { ... }` scopes and per-field formatting rules:
 ///
 /// ```text
 /// ::meta(
 ///   title: T
+///   ui {
+///     theme: dark
+///   }
 ///   tags:
 ///     - a
 /// )
@@ -236,59 +455,15 @@ pub(crate) fn render_meta_declaration(declaration: &Declaration, config: &Printe
         && let Some(Value::Tuple(tuple)) = tomet_semantics::data::declaration_entries(declaration)
         && !tuple.is_empty()
     {
-        let rows: Vec<(String, String)> = tuple
-            .named()
-            .map(|(k, v)| {
-                let val_str = render_meta_field_value(v, config.meta.fields.get(k), config);
-                (key_text(k), val_str)
-            })
-            .collect();
-        // A value that runs over several lines, or is empty, has nothing on the line to align.
-        let on_the_line = |value: &str| !(value.starts_with('\n') || value.is_empty());
-        let alignment = config.format.map_align_values.then(|| ValueAlignment {
-            widest_key: config.format.max_key_width(),
-        });
-        let comma = config
-            .format
-            .map_multiline_comma
-            .unwrap_or(MultilineComma::Never);
-        let has_block_list_row = rows.iter().any(|(_, value)| value.starts_with('\n'));
-        let entries: Vec<String> = rows
-            .iter()
-            .enumerate()
-            .map(|(i, (key, value))| {
-                let pad = match alignment {
-                    // The run of rows this one is in: those around it whose value is on the line.
-                    Some(alignment) if on_the_line(value) => {
-                        let forward = rows[i..].iter().take_while(|(_, value)| on_the_line(value));
-                        let backward = rows[..i]
-                            .iter()
-                            .rev()
-                            .take_while(|(_, value)| on_the_line(value));
-                        let column =
-                            alignment.column(forward.chain(backward).map(|(key, _)| key.as_str()));
-                        alignment.padding(key, column)
-                    }
-                    None if on_the_line(value) => 1,
-                    _ => 0,
-                };
-                let suffix = if has_block_list_row
-                    && !value.starts_with('\n')
-                    && comma.trailing_for(i, rows.len())
-                {
-                    ","
-                } else {
-                    ""
-                };
-                format!("{key}:{}{value}{suffix}", " ".repeat(pad))
-            })
-            .collect();
-        let rendered = if has_block_list_row {
-            GroupLayout::OnePerLine.render(&entries, "")
-        } else {
-            GroupLayout::OnePerLine.render_with_comma(&entries, "", comma)
-        };
-        return format!("{head}{rendered}");
+        let lines = render_meta_tuple_lines(&tuple, None, 1, config);
+        let mut out = format!("{head}(\n");
+        for line in lines {
+            out.push_str("  ");
+            out.push_str(&line);
+            out.push('\n');
+        }
+        out.push(')');
+        return out;
     }
 
     let mut out = String::from(head);
@@ -647,5 +822,126 @@ mod tests {
             render_meta_declaration(&el, &cfg),
             "::meta(\n  id: x,\n  tags:\n    - a\n    - b\n  kind: k,\n)"
         );
+    }
+
+    #[test]
+    fn render_meta_declaration_emits_scopes_for_nested_maps_when_multiline() {
+        let text = |s: &str| Value::Scalar(Scalar::Text(s.to_string()));
+        let mut el = tomet_tree::declaration_new("meta");
+        el.data.args = Some(Tuple::from_named([
+            ("id".to_string(), text("doc-1")),
+            ("title".to_string(), text("Guide")),
+            (
+                "ui".to_string(),
+                map(&[
+                    ("theme", text("dark")),
+                    ("compact", Value::Scalar(Scalar::Bool(true))),
+                    (
+                        "colors",
+                        map(&[("bg", text("black")), ("fg", text("white"))]),
+                    ),
+                ]),
+            ),
+            ("empty".to_string(), Value::Tuple(Tuple::new())),
+            (
+                "a.tmt".to_string(),
+                map(&[("ok", Value::Scalar(Scalar::Bool(true)))]),
+            ),
+            (
+                "1.0".to_string(),
+                map(&[("v", Value::Scalar(Scalar::Int(1)))]),
+            ),
+        ]));
+
+        // Single-line by default keeps inline `(k: v)`.
+        let single = render_meta_declaration(&el, &PrinterConfig::default());
+        assert_eq!(
+            single,
+            "::meta(id: doc-1, title: Guide, ui: (theme: dark, compact: true, colors: (bg: black, fg: white)), empty: (), a.tmt: (ok: true), 1.0: (v: 1))"
+        );
+
+        // Multiline `OnePerLine` emits 2-space indented `name { ... }` scopes and aligns/commas runs.
+        let mut cfg = PrinterConfig::default();
+        cfg.meta.field_layout = Some(tomet_style::GroupLayout::OnePerLine);
+        cfg.format.map_align_values = true;
+        cfg.format.map_multiline_comma = Some(tomet_style::MultilineComma::Between);
+
+        let multi = render_meta_declaration(&el, &cfg);
+        assert_eq!(
+            multi,
+            "\
+::meta(
+  id:    doc-1,
+  title: Guide,
+  ui {
+    theme:   dark,
+    compact: true,
+    colors {
+      bg: black,
+      fg: white
+    }
+  },
+  empty: (),
+  \"a.tmt\" {
+    ok: true
+  },
+  \"1.0\" {
+    v: 1
+  }
+)"
+        );
+
+        let reparsed = tomet_ast_parser::parse_file(&format!("{multi}\n")).unwrap();
+        assert_eq!(reparsed.header[0].data, el.data);
+    }
+
+    #[test]
+    fn multiline_nested_named_map_in_tuple_and_args_emits_scope_and_roundtrips() {
+        let blocks = Value::Blocks(vec![
+            tomet_ast::Block::Paragraph(tomet_ast::Paragraph::new(
+                vec![tomet_ast::Inline::Text("line one".into())],
+                tomet_span::Span::dummy(),
+            )),
+            tomet_ast::Block::Paragraph(tomet_ast::Paragraph::new(
+                vec![tomet_ast::Inline::Text("line two".into())],
+                tomet_span::Span::dummy(),
+            )),
+        ]);
+
+        let outer = map(&[
+            ("id", Value::Scalar(Scalar::Text("c1".into()))),
+            (
+                "opts",
+                map(&[
+                    ("title", Value::Scalar(Scalar::Text("Hi".into()))),
+                    ("body", blocks),
+                ]),
+            ),
+        ]);
+
+        let rendered_tuple = render_value(&outer);
+        assert_eq!(
+            rendered_tuple,
+            "(\n  id: c1\n  opts {\n    title: Hi\n    body: [line one\n\nline two\n]\n  }\n)"
+        );
+
+        let mut el = tomet_tree::element_new(tomet_ast::Name::bare("card"));
+        el.placement = tomet_ast::Placement::Block;
+        let Value::Tuple(args_tuple) = outer else {
+            unreachable!()
+        };
+        el.data.args = Some(args_tuple);
+        let doc = tomet_ast::File::new(
+            Vec::new(),
+            vec![tomet_ast::Block::Element(el)],
+            tomet_span::Span::dummy(),
+        );
+        let printed = crate::document_to_tm(&doc);
+        assert_eq!(
+            printed,
+            "@card(\n  id: c1\n  opts {\n    title: Hi\n    body: [line one\n\nline two\n]\n  }\n)\n"
+        );
+        let reparsed = tomet_ast_parser::parse_file(&printed).unwrap();
+        assert_eq!(reparsed.body, doc.body);
     }
 }

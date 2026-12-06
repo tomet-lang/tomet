@@ -49,6 +49,9 @@ holding `key: value` pairs and inner scopes (empty `{}` is allowed).
 Anonymous `{ ... }` is not a value container, so `name: { ... }`,
 `({ ... })`, `call({ ... })`, and `::meta({ ... })` are syntax errors.
 
+A type seat is `<$name>` or `<$name(args)>`, accepted in both pair-key and
+value positions (for `.blueprint.ctmt` schema files).
+
 ==[ Constants ]
 
 ===[ const LANGUAGE ]

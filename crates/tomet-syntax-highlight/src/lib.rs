@@ -1,12 +1,14 @@
 //! =[ tomet-highlight ]
 //!
-//! What each part of a Tomet text is, for coloring it: [`highlight`] gives a
-//! list of ranges, each with a [`Tag`] and group `depth`. Nothing here knows a color; an editor
-//! maps tags to its own.
+//! What each part of a Tomet text is, for coloring it: [`highlight`] (for `.tmt`
+//! documents) and [`highlight_ctmt`] (for standalone `.ctmt` cotomet files) give a
+//! list of ranges, each with a [`Tag`] and group `depth`. Nothing here knows a color;
+//! an editor maps tags to its own.
 //!
 //! =[ Where the answer comes from ]
 //!
-//! From the CST, [`tomet_cst_parser::parse_cst`], and from nothing else. A token
+//! From the CST -- [`tomet_cst_parser::parse_cst`] for `.tmt` and
+//! [`tomet_cst_parser::parse_cst_data_file`] for `.ctmt` -- and from nothing else. A token
 //! is a heading mark, a key or a string because of the node it stands in, not
 //! because of how it looks: `"x"` is a string inside `@note("x")` and text in
 //! a sentence; `true` is an atom in an argument and a word in a paragraph.
@@ -127,9 +129,23 @@ pub struct HighlightSpan {
     pub depth: u8,
 }
 
-/// The ranges of `src` that have a [`Tag`], in order and without overlap.
+/// The ranges of `.tmt` `src` that have a [`Tag`], in order and without overlap.
 pub fn highlight(src: &str) -> Vec<HighlightSpan> {
     let root = tomet_cst_parser::parse_cst(src);
+    highlight_cst(&root)
+}
+
+/// The ranges of standalone `.ctmt` `src` that have a [`Tag`], in order and without overlap.
+///
+/// Parses via [`tomet_cst_parser::parse_cst_data_file`] so declarations, `name { ... }` scopes,
+/// `key: value` entries, calls, strings, numbers, comments, and `<$...>` type seats are colored
+/// as structured cotomet data rather than `.tmt` paragraphs.
+pub fn highlight_ctmt(src: &str) -> Vec<HighlightSpan> {
+    let root = tomet_cst_parser::parse_cst_data_file(src);
+    highlight_cst(&root)
+}
+
+fn highlight_cst(root: &SyntaxNode) -> Vec<HighlightSpan> {
     let mut spans: Vec<HighlightSpan> = Vec::new();
     let mut fences: HashSet<usize> = HashSet::new();
 
@@ -856,5 +872,89 @@ mod tests {
     fn nothing_for_nothing() {
         assert!(highlight("").is_empty());
         assert!(highlight("just some words\n").is_empty());
+        assert!(highlight_ctmt("").is_empty());
+    }
+
+    #[test]
+    fn ctmt_highlights_declarations_scopes_keys_calls_literals_comments_and_type_seats() {
+        let src = r#"::kind(blueprint)
+::blueprint(shelf)
+::upstream(<$string(optional: true)>: <$catasto.git>)
+
+// Shelf manifest
+book {
+  title: "tomet-shelf"
+  count: 42
+  ratio: 1.5
+  published: true
+  source: catasto.git("https://example.com/repo.git", rev: main)
+  "a/b" {
+    flag: auto
+  }
+}
+
+"top.key": "value"
+<$string>: <$enum(string, list(string), optional: true)>
+"#;
+
+        let spans = highlight_ctmt(src);
+        let tagged_ctmt: Vec<(&str, &'static str)> = spans
+            .iter()
+            .map(|s| (&src[s.from..s.to], s.tag.as_str()))
+            .collect();
+
+        // Ordered, non-empty, char-boundary invariant.
+        let mut end = 0;
+        for s in &spans {
+            assert!(s.from < s.to, "empty span: {s:?}");
+            assert!(s.from >= end, "overlapping/out-of-order span: {s:?}");
+            assert!(src.is_char_boundary(s.from) && src.is_char_boundary(s.to));
+            end = s.to;
+        }
+
+        for expected in [
+            ("::kind", "tagName"),
+            ("::blueprint", "tagName"),
+            ("::upstream", "tagName"),
+            ("// Shelf manifest", "lineComment"),
+            ("book", "propertyName"),
+            ("title", "propertyName"),
+            ("\"tomet-shelf\"", "string"),
+            ("count", "propertyName"),
+            ("42", "number"),
+            ("ratio", "propertyName"),
+            ("1.5", "number"),
+            ("published", "propertyName"),
+            ("true", "atom"),
+            ("source", "propertyName"),
+            ("\"https://example.com/repo.git\"", "string"),
+            ("rev", "propertyName"),
+            ("\"a/b\"", "propertyName"),
+            ("flag", "propertyName"),
+            ("auto", "atom"),
+            ("\"top.key\"", "propertyName"),
+            ("\"value\"", "string"),
+            ("<$string", "typeSeat"),
+            ("optional", "propertyName"),
+            ("<$catasto.git>", "typeSeat"),
+            ("<$string>", "typeSeat"),
+            ("<$enum", "typeSeat"),
+        ] {
+            assert!(
+                tagged_ctmt.contains(&expected),
+                "missing {expected:?} in {tagged_ctmt:?}"
+            );
+        }
+
+        // Quoted scope head and quoted key must NOT be tagged as strings.
+        assert!(!tagged_ctmt.contains(&("\"a/b\"", "string")));
+        assert!(!tagged_ctmt.contains(&("\"top.key\"", "string")));
+
+        // Verify `.tmt` `highlight()` misses top-level `book { title: ... }` because `.tmt` parses
+        // it as a paragraph, whereas `highlight_ctmt()` parses it as structured data.
+        let tmt_spans = highlight("book {\n  title: \"x\"\n  n: 42\n}\n");
+        assert!(tmt_spans.is_empty());
+        let ctmt_spans = highlight_ctmt("book {\n  title: \"x\"\n  n: 42\n}\n");
+        assert!(!ctmt_spans.is_empty());
     }
 }

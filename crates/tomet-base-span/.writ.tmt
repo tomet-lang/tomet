@@ -5,8 +5,8 @@
   why: | `tomet-span` is a base-layer crate representing byte ranges and offsets.
        | It performs no I/O, and depends externally only on `serde` (and its derive closure),
        | plus `schemars` (and its closure) behind the `schema` feature.| It holds zero dependencies on other workspace members.
-  guard: ( twrit: dependencies )
-  crate: @crate(tomet-span)
+  guard:        ( twrit: dependencies )
+  crate:        @crate(tomet-span)
   dependencies: ()
 }
 

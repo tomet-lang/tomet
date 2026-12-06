@@ -22,9 +22,9 @@
 //! [`format_source_with_config`] formats tables according to `PrinterConfig`
 //! (e.g. `element.table.adjust_width`, `element.table.max_col_width`, `element.table.align`), sets paragraphs
 //! off by a blank line or a `;` (`paragraph.separator`, [`format_paragraph_separators`]),
-//! aligns the values of a multi-line `(...)` group (`map.align_values`,
-//! [`format_map_alignment`]), formats optional commas in multi-line `(...)` groups
-//! (`map.multiline_comma`, [`format_multiline_commas`]), collapses consecutive standalone closing
+//! aligns the values of multi-line `(...)`, `{...}`, and `name { ... }` groups (`map.align_values`,
+//! [`format_map_alignment`]), formats optional commas in multi-line `(...)`, `{...}`, and
+//! `name { ... }` groups (`map.multiline_comma`, [`format_multiline_commas`]), collapses consecutive standalone closing
 //! `)` lines of nested `(...)` groups (`map.collapse_closing_parens`, [`format_closing_parens`]),
 //! lays out the content of a
 //! callout or a list item that runs over several
@@ -37,6 +37,10 @@
 //! lays the fields of a `::meta` out (`meta.always_newline`, [`format_meta_layout`]) and applies
 //! [`format_source`]. It never changes what document metadata (`::meta`) says -- a field's type, format
 //! or prefix is the printer's business, not its -- and injects no structural elements.
+//!
+//! For standalone cotomet files (`.ctmt`), [`format_data_source`] performs whitespace hygiene
+//! while [`format_data_source_with_config`] also applies `::meta` layout, multi-line comma
+//! formatting, and value alignment across root entries, tuples, and scopes.
 
 pub mod align;
 pub mod clean;
@@ -58,15 +62,15 @@ pub mod table;
 #[cfg(test)]
 mod tests;
 
-pub use align::format_map_alignment;
+pub use align::{format_data_map_alignment, format_map_alignment};
 pub use clean::clean_whitespace;
-pub use comma::format_multiline_commas;
-pub use data::format_data_source;
+pub use comma::{format_data_multiline_commas, format_multiline_commas};
+pub use data::{format_data_source, format_data_source_with_config};
 pub use declaration::format_declaration_blank_lines;
 pub use fence::format_fence_lines;
 pub use heading::format_heading_blank_lines;
 pub use layout::format_content_layouts;
-pub use meta::format_meta_layout;
+pub use meta::{format_data_meta_layout, format_meta_layout};
 pub use paragraph::format_paragraph_separators;
 pub use parens::format_closing_parens;
 pub use reorder::format_element_group_order;

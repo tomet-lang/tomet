@@ -314,10 +314,37 @@ fn import_content_children(doc: &mut EditDoc, content_node: &SyntaxNode) -> Vec<
     children
 }
 
-/// Imports an `ARGS` or `VALUE_DATA` CST node into an [`AttrSlot`].
+/// Imports an `ARGS`, `VALUE_DATA`, or `SCOPE` CST node into an [`AttrSlot`].
+///
+/// For `K::SCOPE` (`name { ... }`), the slot represents the `{ ... }` body itself
+/// starting at the opening `{`.
 pub fn import_attr_slot(group_node: &SyntaxNode) -> AttrSlot {
-    let raw = group_node.text().to_string();
-    let elems: Vec<SyntaxElement> = group_node.children_with_tokens().collect();
+    let all_elems: Vec<SyntaxElement> = group_node.children_with_tokens().collect();
+    let elems = if group_node.kind() == K::SCOPE {
+        let brace_idx = all_elems
+            .iter()
+            .position(|e| matches!(e, NodeOrToken::Token(t) if t.kind() == K::L_BRACE))
+            .unwrap_or(all_elems.len());
+        &all_elems[brace_idx..]
+    } else {
+        &all_elems
+    };
+    import_slot_elems(elems)
+}
+
+fn elems_raw(elems: &[SyntaxElement]) -> String {
+    let mut raw = String::new();
+    for e in elems {
+        match e {
+            NodeOrToken::Token(t) => raw.push_str(t.text()),
+            NodeOrToken::Node(n) => raw.push_str(&n.text().to_string()),
+        }
+    }
+    raw
+}
+
+fn import_slot_elems(elems: &[SyntaxElement]) -> AttrSlot {
+    let raw = elems_raw(elems);
 
     let (open_delim, start) = match elems.first() {
         Some(NodeOrToken::Token(t))
@@ -348,9 +375,13 @@ pub fn import_attr_slot(group_node: &SyntaxNode) -> AttrSlot {
                 pending_trivia.push_str(t.text());
             }
             NodeOrToken::Node(entry_node)
-                if matches!(entry_node.kind(), K::MAP_ENTRY | K::SEQ_ITEM) =>
+                if matches!(entry_node.kind(), K::MAP_ENTRY | K::SEQ_ITEM | K::SCOPE) =>
             {
-                let (lead_ws, mut entry, trail_ws) = import_attr_entry(entry_node);
+                let (lead_ws, mut entry, trail_ws) = if entry_node.kind() == K::SCOPE {
+                    import_scope_entry(entry_node)
+                } else {
+                    import_attr_entry(entry_node)
+                };
                 pending_trivia.push_str(&lead_ws);
                 if entries.is_empty() {
                     leading_trivia = std::mem::take(&mut pending_trivia);
@@ -385,10 +416,8 @@ pub fn import_attr_slot(group_node: &SyntaxNode) -> AttrSlot {
     }
 }
 
-fn import_attr_entry(entry_node: &SyntaxNode) -> (String, AttrEntry, String) {
-    let mut inner: Vec<SyntaxElement> = entry_node.children_with_tokens().collect();
-
-    // 1. Pop trailing whitespace tokens so brace padding (e.g. ` ` before `}`) stays in group trivia.
+fn pop_outer_trivia(inner: &mut Vec<SyntaxElement>) -> (String, String, String) {
+    // 1. Pop trailing whitespace tokens so delimiter padding (e.g. ` ` before `}`) stays in group trivia.
     let mut trail_ws_parts = Vec::new();
     while inner
         .last()
@@ -434,18 +463,77 @@ fn import_attr_entry(entry_node: &SyntaxNode) -> (String, AttrEntry, String) {
         }
     }
 
+    (lead_ws, trailing_comment, trail_ws)
+}
+
+fn head_token_key(t: &tomet_cst::SyntaxToken) -> (String, String) {
+    let kr = t.text().to_string();
+    let k = if t.kind() == K::STRING_LITERAL {
+        unquote_key(&kr)
+    } else {
+        kr.clone()
+    };
+    (k, kr)
+}
+
+fn import_scope_entry(scope_node: &SyntaxNode) -> (String, AttrEntry, String) {
+    let mut inner: Vec<SyntaxElement> = scope_node.children_with_tokens().collect();
+    let (lead_ws, trailing_comment, trail_ws) = pop_outer_trivia(&mut inner);
+
+    let mut idx = 0;
+    let (key, key_raw) = match inner.get(idx) {
+        Some(NodeOrToken::Token(t)) => {
+            idx += 1;
+            head_token_key(t)
+        }
+        _ => (String::new(), String::new()),
+    };
+
+    let mut sep_raw = String::new();
+    while let Some(NodeOrToken::Token(t)) = inner.get(idx) {
+        if t.kind() == K::WHITESPACE {
+            sep_raw.push_str(t.text());
+            idx += 1;
+        } else {
+            break;
+        }
+    }
+
+    let slot = import_slot_elems(&inner[idx..]);
+    let value_raw = slot.raw.clone();
+    let value = EditValue {
+        raw: value_raw.clone(),
+        edited: false,
+        kind: EditValueKind::Map(slot),
+    };
+    let raw = format!("{key_raw}{sep_raw}{value_raw}{trailing_comment}");
+
+    (
+        lead_ws,
+        AttrEntry {
+            leading_sep: String::new(),
+            key,
+            key_raw,
+            sep_raw,
+            value,
+            trailing_comment,
+            raw,
+            edited: false,
+        },
+        trail_ws,
+    )
+}
+
+fn import_attr_entry(entry_node: &SyntaxNode) -> (String, AttrEntry, String) {
+    let mut inner: Vec<SyntaxElement> = entry_node.children_with_tokens().collect();
+    let (lead_ws, trailing_comment, trail_ws) = pop_outer_trivia(&mut inner);
+
     let (key, key_raw, sep_raw, val_elems) = if entry_node.kind() == K::MAP_ENTRY {
         let mut idx = 0;
         let (key, key_raw) = match inner.get(idx) {
             Some(NodeOrToken::Token(t)) => {
                 idx += 1;
-                let kr = t.text().to_string();
-                let k = if t.kind() == K::STRING_LITERAL {
-                    unquote_key(&kr)
-                } else {
-                    kr.clone()
-                };
-                (k, kr)
+                head_token_key(t)
             }
             _ => (String::new(), String::new()),
         };
@@ -509,19 +597,17 @@ fn unquote_key(s: &str) -> String {
 }
 
 fn import_edit_value(elems: &[SyntaxElement]) -> EditValue {
-    let mut raw = String::new();
-    for e in elems {
-        match e {
-            NodeOrToken::Token(t) => raw.push_str(t.text()),
-            NodeOrToken::Node(n) => raw.push_str(&n.text().to_string()),
-        }
-    }
+    let raw = elems_raw(elems);
 
     if elems.len() == 1
         && let NodeOrToken::Node(node) = &elems[0]
     {
         match node.kind() {
-            K::ARGS if node.children().any(|c| c.kind() == K::MAP_ENTRY) => {
+            K::ARGS
+                if node
+                    .children()
+                    .any(|c| matches!(c.kind(), K::MAP_ENTRY | K::SCOPE)) =>
+            {
                 return EditValue {
                     raw,
                     edited: false,

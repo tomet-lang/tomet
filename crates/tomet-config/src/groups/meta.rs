@@ -2,7 +2,7 @@
 
 use super::parse_flag;
 use std::collections::BTreeMap;
-use tomet_ast::Value;
+use tomet_ast::{Tuple, Value};
 use tomet_spec_derive::Config;
 use tomet_style::GroupLayout;
 use tomet_tree::ValueExt;
@@ -40,12 +40,41 @@ fn parse_meta_fields(value: &Value) -> Option<BTreeMap<String, FieldConfig>> {
     let mut fields = BTreeMap::new();
     if let Value::Tuple(tuple) = value {
         for (k, v) in tuple.named() {
-            if k != "always_newline" && matches!(v, Value::Tuple(_)) {
-                parse_meta_field_props(k, v, &mut fields);
+            if k != "always_newline"
+                && let Value::Tuple(props) = v
+            {
+                collect_meta_fields(k, props, &mut fields);
             }
         }
     }
     Some(fields)
+}
+
+fn is_nested_scope(value: &Value) -> bool {
+    matches!(value, Value::Tuple(tuple) if tuple.is_empty() || !tuple.has_no_named())
+}
+
+fn collect_meta_fields(prefix: &str, props: &Tuple, fields: &mut BTreeMap<String, FieldConfig>) {
+    if props.is_empty() {
+        fields.entry(prefix.to_string()).or_default();
+        return;
+    }
+
+    let mut has_leaf_props = false;
+    for (pk, pv) in props.named() {
+        if let Value::Tuple(sub) = pv
+            && is_nested_scope(pv)
+        {
+            let child_name = format!("{prefix}.{pk}");
+            collect_meta_fields(&child_name, sub, fields);
+        } else {
+            has_leaf_props = true;
+        }
+    }
+
+    if has_leaf_props {
+        parse_meta_field_props(prefix, props, fields);
+    }
 }
 
 fn parse_field_layout(value: &Value) -> Option<GroupLayout> {
@@ -83,39 +112,37 @@ pub struct MetaConfig {
 
 fn parse_meta_field_props(
     field_name: &str,
-    field_val: &Value,
+    props: &Tuple,
     fields: &mut BTreeMap<String, FieldConfig>,
 ) {
-    if let Value::Tuple(props) = field_val {
-        let mut field_cfg = fields.get(field_name).cloned().unwrap_or_default();
-        for (pk, pv) in props.named() {
-            match pk {
-                "type" => {
-                    field_cfg.field_type = match tomet_semantics_core::parse_type_spec(pv) {
-                        Ok(ty) => Some(ty.to_string()),
-                        Err(_) => pv.as_str().map(String::from),
-                    };
-                }
-                "format" => field_cfg.format = pv.as_str().map(String::from),
-                "offset" => field_cfg.offset = pv.as_str().map(String::from),
-                "always_newline" => {
-                    if let Some(b) = pv.as_bool() {
-                        field_cfg.always_newline = b;
-                    }
-                }
-                "length" => {
-                    if let Some(n) = pv.as_i64() {
-                        if n > 0 {
-                            field_cfg.length = Some(n as usize);
-                        }
-                    } else if let Some(s) = pv.as_str() {
-                        field_cfg.length = s.parse::<usize>().ok();
-                    }
-                }
-                "prefix" => field_cfg.prefix = pv.as_str().map(String::from),
-                _ => {}
+    let mut field_cfg = fields.get(field_name).cloned().unwrap_or_default();
+    for (pk, pv) in props.named() {
+        match pk {
+            "type" => {
+                field_cfg.field_type = match tomet_semantics_core::parse_type_spec(pv) {
+                    Ok(ty) => Some(ty.to_string()),
+                    Err(_) => pv.as_str().map(String::from),
+                };
             }
+            "format" => field_cfg.format = pv.as_str().map(String::from),
+            "offset" => field_cfg.offset = pv.as_str().map(String::from),
+            "always_newline" => {
+                if let Some(b) = pv.as_bool() {
+                    field_cfg.always_newline = b;
+                }
+            }
+            "length" => {
+                if let Some(n) = pv.as_i64() {
+                    if n > 0 {
+                        field_cfg.length = Some(n as usize);
+                    }
+                } else if let Some(s) = pv.as_str() {
+                    field_cfg.length = s.parse::<usize>().ok();
+                }
+            }
+            "prefix" => field_cfg.prefix = pv.as_str().map(String::from),
+            _ => {}
         }
-        fields.insert(field_name.to_string(), field_cfg);
     }
+    fields.insert(field_name.to_string(), field_cfg);
 }

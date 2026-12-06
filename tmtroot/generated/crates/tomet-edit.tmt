@@ -162,7 +162,10 @@ Imports an existing Rowan CST \[`SyntaxNode`\] into an \[`EditDoc`\].
 
 ====[ fn import_attr_slot ]
 
-Imports an `ARGS` or `VALUE_DATA` CST node into an \[`AttrSlot`\].
+Imports an `ARGS`, `VALUE_DATA`, or `SCOPE` CST node into an \[`AttrSlot`\].
+
+For `K::SCOPE` (`name { ... }`), the slot represents the `{ ... }` body itself
+starting at the opening `{`.
 
 ====[ fn parse_edit_value_str ]
 

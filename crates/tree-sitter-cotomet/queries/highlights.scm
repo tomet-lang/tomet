@@ -32,6 +32,10 @@
 (scope
   name: (quoted_name) @type)
 
+; `<$type>` / `<$type(args)>` type seats in `.blueprint.ctmt` schemas
+(type_seat_open) @type
+(type_seat_close) @type
+
 ; `::name(args){data}`, a declaration about the file: coloured like an element
 ; in a document, since the tomet grammar does the same for `::name`.
 (declaration "::" @tag)

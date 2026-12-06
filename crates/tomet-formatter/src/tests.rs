@@ -734,6 +734,69 @@ fn document_metadata_is_aligned_like_any_other_group() {
 }
 
 #[test]
+fn scopes_value_data_and_nested_tuples_are_aligned() {
+    let src = "\
+::blueprint(memo){
+  version: \"1.0\"
+  description: \"desc\"
+  ui {
+    theme: dark
+    compact: true
+  }
+}
+
+::constructor(
+  git {
+    args.url {
+      type: string
+      required: true
+    }
+  }
+)
+
+@card(
+  opts: (
+    a: 1
+    longer: 2
+  )
+){
+  x: 1
+  longer: 2
+}
+";
+    let want = "\
+::blueprint(memo){
+  version:     \"1.0\"
+  description: \"desc\"
+  ui {
+    theme:   dark
+    compact: true
+  }
+}
+
+::constructor(
+  git {
+    args.url {
+      type:     string
+      required: true
+    }
+  }
+)
+
+@card(
+  opts: (
+    a:      1
+    longer: 2
+  )
+){
+  x:      1
+  longer: 2
+}
+";
+    assert_eq!(aligned(src), want);
+}
+
+#[test]
 fn section_blank_lines_format_source_with_config() {
     let mut config = PrinterConfig::default();
     config.format.section_blank_before = Some(true);

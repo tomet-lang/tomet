@@ -1,4 +1,6 @@
-//! Whitespace-hygiene formatting for a standalone cotomet file (`.ctmt`).
+//! Whitespace-hygiene and layout formatting for a standalone cotomet file (`.ctmt`).
+
+use tomet_config::PrinterConfig;
 
 /// Normalizes the whitespace of a `.ctmt` file: LF line endings, no trailing
 /// whitespace, runs of blank lines collapsed to one, no leading blank lines,
@@ -12,10 +14,25 @@
 /// starts in text the parser does not accept; so is any result that would
 /// read back as a different value.
 pub fn format_data_source(src: &str) -> String {
+    format_data_source_with_config(src, &PrinterConfig::default())
+}
+
+/// Formats a standalone cotomet file (`.ctmt`) by applying configured `::meta` layout
+/// (`meta.always_newline`), multi-line comma style (`map.multiline_comma`), key-value alignment
+/// (`map.align_values` / `map.max_key_width`, across root entries, scopes, and tuples), and
+/// whitespace hygiene ([`format_data_source`]).
+///
+/// Comments and string literals are preserved verbatim. A file that fails to parse or whose
+/// formatted output changes the parsed `File<Value>` is returned unchanged.
+pub fn format_data_source_with_config(src: &str, config: &PrinterConfig) -> String {
     let Ok(before) = tomet_ast_parser::parse_data_file(src) else {
         return src.to_string();
     };
-    let formatted = scan(src);
+    let clean = scan(src);
+    let metad = crate::meta::format_data_meta_layout(&clean, config);
+    let commad = crate::comma::format_data_multiline_commas(&metad, config);
+    let aligned = crate::align::format_data_map_alignment(&commad, config);
+    let formatted = scan(&aligned);
     match tomet_ast_parser::parse_data_file(&formatted) {
         Ok(after) if after == before => formatted,
         _ => src.to_string(),
@@ -203,5 +220,181 @@ mod tests {
         let before = tomet_ast_parser::parse_data_file(src).unwrap();
         let after = tomet_ast_parser::parse_data_file(&format_data_source(src)).unwrap();
         assert_eq!(before, after);
+    }
+
+    #[test]
+    fn formats_ctmt_scopes_alignment_commas_and_meta_scopes() {
+        use tomet_config::FormatConfig;
+        use tomet_style::{GroupLayout, MultilineComma};
+
+        let src_owned = concat!(
+            "::meta(id: shelf, ui { theme: dark })   \n\n\n",
+            "book {\n",
+            "  title: \"Guide\"  \n",
+            "  lang: en\n",
+            "  output {\n",
+            "    format: enum(html, 1)\n",
+            "    minify: true,\n",
+            "    nested {\n",
+            "      x: 1\n",
+            "      longer: 2\n",
+            "    }\n",
+            "  }\n",
+            "  dest: dist\n",
+            "}\n",
+            "\n",
+            "a: 1\n",
+            "longer_top: 2\n",
+        )
+        .replace('\n', "\r\n");
+        let src = src_owned.as_str();
+        let mut config = PrinterConfig {
+            format: FormatConfig {
+                map_align_values: true,
+                map_multiline_comma: Some(MultilineComma::Always),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        config.meta.field_layout = Some(GroupLayout::OnePerLine);
+
+        let once = format_data_source_with_config(src, &config);
+        let expected = "\
+::meta(
+  id: shelf,
+  ui { theme: dark },
+)
+
+book {
+  title: \"Guide\",
+  lang:  en,
+  output {
+    format: enum(html, 1),
+    minify: true,
+    nested {
+      x:      1,
+      longer: 2,
+    },
+  },
+  dest: dist,
+}
+
+a:          1
+longer_top: 2
+";
+        assert_eq!(once, expected);
+        assert_eq!(
+            tomet_ast_parser::parse_data_file(&once).unwrap(),
+            tomet_ast_parser::parse_data_file(src).unwrap()
+        );
+        assert_eq!(
+            format_data_source_with_config(&once, &config),
+            once,
+            "not idempotent"
+        );
+
+        // Switching to Never removes optional commas while keeping alignment.
+        config.format.map_multiline_comma = Some(MultilineComma::Never);
+        let no_commas = format_data_source_with_config(&once, &config);
+        assert_eq!(
+            no_commas,
+            "\
+::meta(
+  id: shelf
+  ui { theme: dark }
+)
+
+book {
+  title: \"Guide\"
+  lang:  en
+  output {
+    format: enum(html, 1)
+    minify: true
+    nested {
+      x:      1
+      longer: 2
+    }
+  }
+  dest: dist
+}
+
+a:          1
+longer_top: 2
+"
+        );
+        assert_eq!(
+            tomet_ast_parser::parse_data_file(&no_commas).unwrap(),
+            tomet_ast_parser::parse_data_file(src).unwrap()
+        );
+        assert_eq!(
+            format_data_source_with_config(&no_commas, &config),
+            no_commas
+        );
+    }
+
+    #[test]
+    fn formats_ctmt_with_blueprint_type_seat_keys_and_multiline_meta_scopes() {
+        use tomet_config::FormatConfig;
+        use tomet_style::{GroupLayout, MultilineComma};
+
+        let src = "\
+::kind(blueprint)
+::blueprint(demo)
+::meta(
+  id: bp
+  ui {
+    theme: dark
+    compact: true
+  }
+)
+::upstream(<$string(optional: true)>: <$catasto.git>)
+
+book {
+  title: <$string(optional: true)>
+  id: <$int>
+  custom {
+    k: <$string>
+    longer: <$bool>
+  }
+}
+";
+        let mut config = PrinterConfig {
+            format: FormatConfig {
+                map_align_values: true,
+                map_multiline_comma: Some(MultilineComma::Between),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        config.meta.field_layout = Some(GroupLayout::OnePerLine);
+
+        let once = format_data_source_with_config(src, &config);
+        let expected = "\
+::kind(blueprint)
+::blueprint(demo)
+::meta(
+  id: bp,
+  ui {
+    theme:   dark,
+    compact: true
+  }
+)
+::upstream(<$string(optional: true)>: <$catasto.git>)
+
+book {
+  title: <$string(optional: true)>,
+  id:    <$int>,
+  custom {
+    k:      <$string>,
+    longer: <$bool>
+  }
+}
+";
+        assert_eq!(once, expected);
+        assert_eq!(
+            tomet_ast_parser::parse_data_file(&once).unwrap(),
+            tomet_ast_parser::parse_data_file(src).unwrap()
+        );
+        assert_eq!(format_data_source_with_config(&once, &config), once);
     }
 }

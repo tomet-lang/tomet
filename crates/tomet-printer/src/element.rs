@@ -11,7 +11,9 @@ use tomet_tree::ValueExt;
 
 use crate::id::render_id;
 use crate::inline::{raw_content_text, render_content_blocks};
-use crate::value::{render_args, render_meta_declaration, render_nested};
+use crate::value::{
+    as_non_empty_map, render_args, render_meta_declaration, render_nested, render_scope_block,
+};
 
 /// Render an [`Element`] AST node into Tomet syntax:
 /// `<sigil><name>(args)[content]{value}`.
@@ -303,9 +305,20 @@ pub(crate) fn render_group_entries(entries: &[Entry], config: &PrinterConfig) ->
     let has_element = entries
         .iter()
         .any(|e| matches!(e, Entry::Element(_) | Entry::Hole(_)));
+    let has_multiline_scope = entries.iter().any(|entry| {
+        matches!(entry, Entry::Pair(_, v) if as_non_empty_map(v).is_some() && render_nested(v, config).contains('\n'))
+    });
+    let multiline = has_multiline_scope || (has_element && entries.len() > 1);
     let rendered: Vec<String> = entries
         .iter()
         .map(|entry| match entry {
+            Entry::Pair(k, v) if multiline => {
+                if let Some(sub) = as_non_empty_map(v) {
+                    render_scope_block(k, sub, 1, config)
+                } else {
+                    format!("{}: {}", key_text(k), render_nested(v, config))
+                }
+            }
             // `render_nested`, not `render_value_inner_with_config`: a nested tuple needs its own
             // parentheses here or `m: ( k: v )` prints as `m: k: v` and reparses as a string.
             Entry::Pair(k, v) => format!("{}: {}", key_text(k), render_nested(v, config)),
@@ -314,11 +327,11 @@ pub(crate) fn render_group_entries(entries: &[Entry], config: &PrinterConfig) ->
         })
         .collect();
 
-    // A group of pairs stays on one line; one holding elements gets a
-    // line each.
-    if !has_element {
+    // A group of inline pairs stays on one line; one holding multiple lines or elements
+    // gets a line each.
+    if !multiline {
         format!(" {} ", rendered.join(", "))
-    } else if rendered.len() == 1 {
+    } else if has_element && !has_multiline_scope && rendered.len() == 1 {
         format!(" {} ", rendered[0])
     } else {
         let mut out = String::from("\n");

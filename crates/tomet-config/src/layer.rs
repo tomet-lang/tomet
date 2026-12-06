@@ -17,9 +17,20 @@
 use std::collections::HashMap;
 
 use tomet_ast::{Element, File, Value};
-use tomet_declaration::{DeclKind, VarDecl, document_entries, document_vocabulary_entries};
+use tomet_declaration::{
+    DeclKind, VarDecl, declarations, document_entries, document_vocabulary_entries,
+};
 use tomet_scalar::Scalar;
 use tomet_tree::ValueExt;
+
+fn all_entries<B>(doc: &File<B>, kind: DeclKind) -> Vec<(String, Value)> {
+    declarations(doc)
+        .into_iter()
+        .filter(|found| found.kind == kind)
+        .filter_map(|found| found.declaration.entries().ok())
+        .flatten()
+        .collect()
+}
 
 /// The settings, name tables, macros and variables one file declares, ready to be stacked.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -39,10 +50,10 @@ impl ConfigLayer {
     /// What `doc` declares.
     pub fn from_doc<B>(doc: &File<B>) -> Self {
         Self {
-            format: document_entries(doc, DeclKind::Format),
-            fields: document_entries(doc, DeclKind::Field),
-            workspace: document_entries(doc, DeclKind::Workspace),
-            cache: document_entries(doc, DeclKind::Cache),
+            format: all_entries(doc, DeclKind::Format),
+            fields: all_entries(doc, DeclKind::Field),
+            workspace: all_entries(doc, DeclKind::Workspace),
+            cache: all_entries(doc, DeclKind::Cache),
             blueprints: document_entries(doc, DeclKind::Blueprint),
             vocabularies: document_vocabulary_entries(doc),
             dictionaries: document_entries(doc, DeclKind::Dictionary),

@@ -1,17 +1,20 @@
-//! Aligning the values of the entries of a multi-line `(...)` group according to
-//! `map.align_values`.
+//! Aligning the values of the entries of multi-line `(...)`, `{...}`, `name { ... }` groups,
+//! and `.ctmt` root scopes according to `map.align_values`.
 
 use std::collections::BTreeMap;
 
-use tomet_ast_parser::parse_file;
+use tomet_ast_parser::{parse_data_file, parse_file};
 use tomet_config::PrinterConfig;
+use tomet_cst::{SyntaxElement, SyntaxKind as K, SyntaxNode};
+use tomet_cst_parser::{parse_cst, parse_cst_data_file};
 use tomet_style::ValueAlignment;
-use tomet_tree::{Node, Visit, walk};
 
-use crate::reorder::find_matching;
+use crate::clean::collect_raw_spans;
+use crate::edit::{Edit, apply_keeping, is_formattable_map_group};
 
-/// Aligns, in `src`, the values of consecutive `key: value` lines of each `(...)` group written
-/// over several lines, when `map.align_values` is on; off, `src` is returned as written.
+/// Aligns, in a `.tmt` source `src`, the values of consecutive `key: value` lines of each
+/// `(...)`, `{...}`, or `name { ... }` group written over several lines, when `map.align_values`
+/// is on; off, `src` is returned as written.
 ///
 /// ```text
 /// ::format(
@@ -22,287 +25,288 @@ use crate::reorder::find_matching;
 ///
 /// The colon stays on the key and the padding follows it. A run is the lines that hold one whole
 /// `key: value` entry at the group's own depth, with the same indentation, and it ends at a blank
-/// line, a comment, an entry whose value runs over several lines, or any other line. Width is
-/// display width, so a wide key counts for two columns a character, and a key wider than
-/// `map.max_key_width` is left out of the alignment: written `key: value`, it neither widens the
-/// others nor ends the run. Only the groups of declarations and elements are aligned.
+/// line, a comment line, an entry whose value runs over several lines, a nested scope, or any
+/// other line. Width is display width, so a wide key counts for two columns a character, and a key
+/// wider than `map.max_key_width` is left out of the alignment: written `key: value`, it neither
+/// widens the others nor ends the run.
 ///
 /// Only spacing changes, and that is checked, not assumed: if the rewritten text does not parse to
 /// the `File` it started from, `src` is returned unchanged.
 pub fn format_map_alignment(src: &str, config: &PrinterConfig) -> String {
+    format_map_alignment_with(src, config, parse_cst, parse_file, false, |doc, spans| {
+        collect_raw_spans(doc, spans)
+    })
+}
+
+/// [`format_map_alignment`] for a standalone cotomet data file (`.ctmt`), aligning top-level
+/// root entries as well as entries inside `(...)`, `{...}`, and nested `name { ... }` scopes.
+pub fn format_data_map_alignment(src: &str, config: &PrinterConfig) -> String {
+    format_map_alignment_with(
+        src,
+        config,
+        parse_cst_data_file,
+        parse_data_file,
+        true,
+        |_, _| {},
+    )
+}
+
+fn format_map_alignment_with<T, E>(
+    src: &str,
+    config: &PrinterConfig,
+    parse_cst_fn: fn(&str) -> SyntaxNode,
+    parse_ast_fn: fn(&str) -> Result<T, E>,
+    include_root: bool,
+    collect_raw: fn(&T, &mut Vec<(usize, usize)>),
+) -> String
+where
+    T: PartialEq,
+{
     if !config.format.map_align_values {
         return src.to_string();
     }
-    let Ok(doc) = parse_file(src) else {
+    let Ok(doc) = parse_ast_fn(src) else {
         return src.to_string();
     };
 
+    let mut raw_spans = Vec::new();
+    collect_raw(&doc, &mut raw_spans);
+
+    let root = parse_cst_fn(src);
     let alignment = ValueAlignment {
         widest_key: config.format.max_key_width(),
     };
     let mut edits = BTreeMap::new();
-    let _ = walk(&doc, &mut |node, _| {
-        if let Some((open, close)) = args_group(src, node) {
-            align_group(src, open, close, alignment, &mut edits);
+
+    for node in root.descendants() {
+        let should_align = match node.kind() {
+            K::ROOT => include_root,
+            K::ARGS | K::VALUE_DATA | K::SCOPE => is_formattable_map_group(&node),
+            _ => false,
+        };
+        if !should_align {
+            continue;
         }
-        Visit::<()>::Descend
-    });
+        let start = usize::from(node.text_range().start());
+        if raw_spans.iter().any(|&(s, e)| start >= s && start < e) {
+            continue;
+        }
+        align_container(src, &node, alignment, &mut edits);
+    }
+
     if edits.is_empty() {
         return src.to_string();
     }
 
-    let mut out = String::with_capacity(src.len());
-    let mut at = 0;
-    for (start, (end, text)) in &edits {
-        out.push_str(&src[at..*start]);
-        out.push_str(text);
-        at = *end;
-    }
-    out.push_str(&src[at..]);
-
-    match parse_file(&out) {
-        Ok(after) if after == doc => out,
-        _ => src.to_string(),
-    }
+    let ordered_edits: Vec<Edit> = edits
+        .into_iter()
+        .map(|(start, (end, text))| (start, end, text))
+        .collect();
+    apply_keeping(src, ordered_edits, parse_ast_fn).unwrap_or_else(|| src.to_string())
 }
 
-/// The byte offsets of the `(` and `)` of the args of `node`, when it is a declaration or an element
-/// written with them.
-fn args_group(src: &str, node: Node<'_>) -> Option<(usize, usize)> {
-    let span = match node {
-        Node::Declaration(d) => {
-            d.data.args.as_ref()?;
-            d.span
-        }
-        _ => {
-            let element = node.element_view()?;
-            element.data.args.as_ref()?;
-            element.span
-        }
-    };
-    if span.is_dummy() {
-        return None;
-    }
-
-    // The head -- `::name`, `@name` -- then `(args)`, or `[content]` first and `(args)` after it.
-    let rest = src.get(span.start..span.end)?;
-    let sigil = if rest.starts_with("::") {
-        2
-    } else if rest.starts_with('@') {
-        1
-    } else {
-        return None;
-    };
-    let name_len: usize = rest[sigil..]
-        .chars()
-        .take_while(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.'))
-        .map(char::len_utf8)
-        .sum();
-    let mut open = span.start + sigil + name_len;
-    if src.as_bytes().get(open) == Some(&b'[') {
-        open = find_matching(src, open, '[', ']')? + 1;
-    }
-    if src.as_bytes().get(open) != Some(&b'(') {
-        return None;
-    }
-    let close = find_matching(src, open, '(', ')')?;
-    (close < span.end).then_some((open, close))
-}
-
-/// How far into a value a scan of its lines has got.
-#[derive(Default)]
-struct Scan {
-    depth: usize,
-    quote: Option<char>,
-    /// A closing bracket with nothing open: the group is not read the way it was assumed to be.
-    broken: bool,
-}
-
-impl Scan {
-    fn at_top(&self) -> bool {
-        self.depth == 0 && self.quote.is_none()
-    }
-
-    /// Takes in `line`; whether a `,` stood at the top level followed by more code on the same
-    /// line (e.g. `a: 1, b: 2`). A trailing comma at the end of a single-entry line (`a: 1,` or
-    /// `a: 1, // note`) does not end the run.
-    fn take(&mut self, line: &str) -> bool {
-        let mut saw_comma = false;
-        let mut extra_on_line = false;
-        let mut prev: Option<char> = None;
-        let mut chars = line.chars().peekable();
-        while let Some(c) = chars.next() {
-            if let Some(quote) = self.quote {
-                if c == '\\' && quote == '"' {
-                    chars.next();
-                } else if c == quote {
-                    self.quote = None;
-                }
-            } else {
-                match c {
-                    '"' => {
-                        if saw_comma && self.depth == 0 {
-                            extra_on_line = true;
-                        }
-                        self.quote = Some('"');
-                    }
-                    // An apostrophe inside a word (`don't`) is text, not a quote.
-                    '\'' if !prev.is_some_and(char::is_alphanumeric) => {
-                        if saw_comma && self.depth == 0 {
-                            extra_on_line = true;
-                        }
-                        self.quote = Some('\'');
-                    }
-                    '(' | '[' | '{' => {
-                        if saw_comma && self.depth == 0 {
-                            extra_on_line = true;
-                        }
-                        self.depth += 1;
-                    }
-                    ')' | ']' | '}' => {
-                        if saw_comma && self.depth == 0 {
-                            extra_on_line = true;
-                        }
-                        match self.depth.checked_sub(1) {
-                            Some(depth) => self.depth = depth,
-                            None => self.broken = true,
-                        }
-                    }
-                    ',' if self.depth == 0 => {
-                        if saw_comma {
-                            extra_on_line = true;
-                        }
-                        saw_comma = true;
-                    }
-                    '/' if chars.peek() == Some(&'/') && prev.is_none_or(char::is_whitespace) => {
-                        break;
-                    }
-                    c if saw_comma && self.depth == 0 && !c.is_whitespace() => {
-                        extra_on_line = true;
-                    }
-                    _ => {}
-                }
-            }
-            prev = Some(c);
-        }
-        extra_on_line
-    }
-}
-
-/// One line of a run: where it is, and its parts.
+/// One line of a run: where its colon-gap sits, its indentation, and its key text.
 struct Row<'a> {
-    start: usize,
-    text: &'a str,
+    edit_start: usize,
+    edit_end: usize,
+    current_gap: &'a str,
     indent: &'a str,
     key: &'a str,
-    value: &'a str,
 }
 
-/// Records, keyed by where the line starts, the new text of each line of the group between `open`
-/// and `close` that alignment changes.
-fn align_group(
+/// Collects alignment edits for consecutive single-line `MAP_ENTRY` runs directly inside
+/// `container` (`K::ROOT`, `K::ARGS`, `K::VALUE_DATA`, or `K::SCOPE`).
+fn align_container(
     src: &str,
-    open: usize,
-    close: usize,
+    container: &SyntaxNode,
     alignment: ValueAlignment,
     edits: &mut BTreeMap<usize, (usize, String)>,
 ) {
-    let inner = &src[open + 1..close];
-    let Some(first_newline) = inner.find('\n') else {
-        return;
-    };
-    if inner.contains("/*") {
+    if container
+        .children()
+        .any(|c| matches!(c.kind(), K::ERROR | K::TOO_DEEP))
+    {
         return;
     }
 
-    let mut found = Vec::new();
-    let mut scan = Scan::default();
+    let elements: Vec<SyntaxElement> = container.children_with_tokens().collect();
+    let slice = match container.kind() {
+        K::ROOT => elements.as_slice(),
+        K::ARGS => delimited_body(&elements, K::L_PAREN, K::R_PAREN).unwrap_or(&[]),
+        K::VALUE_DATA | K::SCOPE => {
+            delimited_body(&elements, K::L_BRACE, K::R_BRACE).unwrap_or(&[])
+        }
+        _ => return,
+    };
+
+    if slice.is_empty() {
+        return;
+    }
+
     let mut run: Vec<Row<'_>> = Vec::new();
-    let mut offset = open + 1 + first_newline + 1;
-    for text in inner[first_newline + 1..].split('\n') {
-        let start = offset;
-        offset += text.len() + 1;
-        match classify(text, start, &mut scan) {
-            Some(row) => {
-                if run.last().is_some_and(|last| last.indent != row.indent) {
-                    align_run(&mut run, alignment, &mut found);
+    let mut at_line_start = true;
+    let mut line_indent: &str = "";
+    let mut current_line_row = false;
+
+    for el in slice {
+        match el {
+            SyntaxElement::Token(tok) => match tok.kind() {
+                K::NEWLINE => {
+                    if at_line_start {
+                        align_run(&mut run, alignment, edits);
+                    }
+                    at_line_start = true;
+                    line_indent = "";
+                    current_line_row = false;
                 }
-                run.push(row);
+                K::WHITESPACE => {
+                    if at_line_start && line_indent.is_empty() {
+                        line_indent = &src[usize::from(tok.text_range().start())
+                            ..usize::from(tok.text_range().end())];
+                    } else if at_line_start {
+                        // Multiple consecutive non-indent whitespace tokens (e.g. pipe margins).
+                        at_line_start = false;
+                        align_run(&mut run, alignment, edits);
+                    }
+                }
+                K::COMMA if current_line_row => {
+                    at_line_start = false;
+                }
+                K::COMMENT if current_line_row && !tok.text().contains('\n') => {
+                    at_line_start = false;
+                }
+                _ => {
+                    if current_line_row {
+                        run.pop();
+                        current_line_row = false;
+                    }
+                    align_run(&mut run, alignment, edits);
+                    at_line_start = false;
+                }
+            },
+            SyntaxElement::Node(node) if node.kind() == K::MAP_ENTRY => {
+                if !at_line_start {
+                    if current_line_row {
+                        run.pop();
+                        current_line_row = false;
+                    }
+                    align_run(&mut run, alignment, edits);
+                    continue;
+                }
+                at_line_start = false;
+                if let Some(row) = extract_row(src, node, line_indent) {
+                    if run.last().is_some_and(|last| last.indent != row.indent) {
+                        align_run(&mut run, alignment, edits);
+                    }
+                    run.push(row);
+                    current_line_row = true;
+                } else {
+                    align_run(&mut run, alignment, edits);
+                    current_line_row = false;
+                }
             }
-            None => align_run(&mut run, alignment, &mut found),
+            SyntaxElement::Node(_) => {
+                if current_line_row {
+                    run.pop();
+                    current_line_row = false;
+                }
+                align_run(&mut run, alignment, edits);
+                at_line_start = false;
+            }
         }
     }
-    align_run(&mut run, alignment, &mut found);
-
-    // A group whose brackets or quotes do not close is not read as assumed: change nothing in it.
-    if scan.at_top() && !scan.broken {
-        edits.extend(found);
-    }
+    align_run(&mut run, alignment, edits);
 }
 
-/// Takes `text` into `scan`, and returns it as a [`Row`] when it is one whole `key: value` entry
-/// at the group's own depth.
-fn classify<'a>(text: &'a str, start: usize, scan: &mut Scan) -> Option<Row<'a>> {
-    let trimmed = text.trim_start_matches([' ', '\t']);
-    if scan.quote.is_none() && trimmed.starts_with("//") {
+/// Returns the subslice strictly after the opening line of a multi-line delimited group and
+/// before its closing delimiter, or `None` if the group is unclosed or single-line.
+fn delimited_body(
+    elements: &[SyntaxElement],
+    open_kind: K,
+    close_kind: K,
+) -> Option<&[SyntaxElement]> {
+    let open_idx = elements.iter().position(|el| el.kind() == open_kind)?;
+    let close_idx = elements
+        .iter()
+        .rposition(|el| el.kind() == close_kind)
+        .filter(|&idx| idx > open_idx)?;
+    let inner = &elements[open_idx + 1..close_idx];
+    let first_nl = inner.iter().position(|el| el.kind() == K::NEWLINE)?;
+    Some(&inner[first_nl + 1..])
+}
+
+/// Extracts an alignable single-line `key: value` [`Row`] from `entry`.
+fn extract_row<'a>(src: &'a str, entry: &SyntaxNode, indent: &'a str) -> Option<Row<'a>> {
+    let range = entry.text_range();
+    let slice = &src[usize::from(range.start())..usize::from(range.end())];
+    if slice.contains('\n') {
         return None;
     }
-    let indent = &text[..text.len() - trimmed.len()];
-    let entry = scan.at_top().then(|| entry_parts(trimmed)).flatten();
-    let comma = scan.take(trimmed);
-    let (key, value) = entry?;
-    (scan.at_top() && !comma).then_some(Row {
-        start,
-        text,
+
+    let mut elements = entry.children_with_tokens().peekable();
+    let key_el = elements.find(|el| !el.kind().is_trivia())?;
+    if key_el.kind() == K::COLON {
+        return None;
+    }
+    let key_start = usize::from(key_el.text_range().start());
+    let key_end = usize::from(key_el.text_range().end());
+    let key = &src[key_start..key_end];
+
+    let mut saw_colon = false;
+    let mut saw_space_after_colon = false;
+    let mut val_start = None;
+
+    for el in elements {
+        if !saw_colon {
+            match el.kind() {
+                K::WHITESPACE => {}
+                K::COLON => saw_colon = true,
+                _ => return None,
+            }
+        } else {
+            match el.kind() {
+                K::WHITESPACE => saw_space_after_colon = true,
+                K::COMMENT => return None,
+                K::NEWLINE => return None,
+                _ => {
+                    if let Some(node) = el.as_node()
+                        && node.kind() == K::CONTENT
+                        && node.first_token().is_some_and(|t| t.kind() == K::PIPE)
+                    {
+                        return None;
+                    }
+                    val_start = Some(usize::from(el.text_range().start()));
+                    break;
+                }
+            }
+        }
+    }
+
+    if !saw_colon || !saw_space_after_colon {
+        return None;
+    }
+    let edit_end = val_start?;
+    Some(Row {
+        edit_start: key_end,
+        edit_end,
+        current_gap: &src[key_end..edit_end],
         indent,
         key,
-        value,
     })
-}
-
-/// `key` and `value` of a line that is `key: value`, the key bare (ASCII) or quoted.
-fn entry_parts(line: &str) -> Option<(&str, &str)> {
-    let key_len = if let Some(quoted) = line.strip_prefix('"') {
-        let mut chars = quoted.char_indices();
-        loop {
-            match chars.next()? {
-                (_, '\\') => {
-                    chars.next();
-                }
-                (i, '"') => break i + 2,
-                _ => {}
-            }
-        }
-    } else {
-        // The parser reads a bare key as ASCII only: `見出し: 1` is a string, not an entry.
-        line.find(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.')))
-            .unwrap_or(line.len())
-    };
-    if key_len == 0 {
-        return None;
-    }
-    let (key, after) = line.split_at(key_len);
-    let after = after.trim_start_matches([' ', '\t']).strip_prefix(':')?;
-    // `::` is a connect, and the colon of an entry is followed by a space.
-    if !after.starts_with([' ', '\t']) {
-        return None;
-    }
-    let value = after.trim();
-    (!value.is_empty() && !value.starts_with("//")).then_some((key, value))
 }
 
 /// Aligns the rows of a finished run, and empties it.
 fn align_run(
     run: &mut Vec<Row<'_>>,
     alignment: ValueAlignment,
-    found: &mut Vec<(usize, (usize, String))>,
+    edits: &mut BTreeMap<usize, (usize, String)>,
 ) {
     let column = alignment.column(run.iter().map(|row| row.key));
     for row in run.drain(..) {
         let pad = alignment.padding(row.key, column);
-        let text = format!("{}{}:{}{}", row.indent, row.key, " ".repeat(pad), row.value);
-        if text != row.text {
-            found.push((row.start, (row.start + row.text.len(), text)));
+        let replacement = format!(":{}", " ".repeat(pad));
+        if replacement != row.current_gap {
+            edits.insert(row.edit_start, (row.edit_end, replacement));
         }
     }
 }

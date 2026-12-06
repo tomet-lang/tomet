@@ -30,6 +30,10 @@
         {
           "type": "tuple",
           "named": true
+        },
+        {
+          "type": "type_seat",
+          "named": true
         }
       ]
     }
@@ -75,6 +79,10 @@
         },
         {
           "type": "tuple",
+          "named": true
+        },
+        {
+          "type": "type_seat",
           "named": true
         }
       ]
@@ -147,6 +155,10 @@
         {
           "type": "tuple",
           "named": true
+        },
+        {
+          "type": "type_seat",
+          "named": true
         }
       ]
     }
@@ -165,6 +177,10 @@
           },
           {
             "type": "quoted_key",
+            "named": true
+          },
+          {
+            "type": "type_seat",
             "named": true
           }
         ]
@@ -187,6 +203,10 @@
           },
           {
             "type": "tuple",
+            "named": true
+          },
+          {
+            "type": "type_seat",
             "named": true
           }
         ]
@@ -229,7 +249,7 @@
     "fields": {},
     "children": {
       "multiple": true,
-      "required": true,
+      "required": false,
       "types": [
         {
           "type": "word",
@@ -308,6 +328,10 @@
         {
           "type": "tuple",
           "named": true
+        },
+        {
+          "type": "type_seat",
+          "named": true
         }
       ]
     }
@@ -358,6 +382,57 @@
         {
           "type": "tuple",
           "named": true
+        },
+        {
+          "type": "type_seat",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "type_seat",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": true,
+      "required": true,
+      "types": [
+        {
+          "type": "call",
+          "named": true
+        },
+        {
+          "type": "pair",
+          "named": true
+        },
+        {
+          "type": "scalar",
+          "named": true
+        },
+        {
+          "type": "scope",
+          "named": true
+        },
+        {
+          "type": "string",
+          "named": true
+        },
+        {
+          "type": "tuple",
+          "named": true
+        },
+        {
+          "type": "type_seat",
+          "named": true
+        },
+        {
+          "type": "type_seat_close",
+          "named": true
+        },
+        {
+          "type": "type_seat_open",
+          "named": true
         }
       ]
     }
@@ -387,6 +462,10 @@
     "named": false
   },
   {
+    "type": ">",
+    "named": false
+  },
+  {
     "type": "comment",
     "named": true,
     "extra": true
@@ -401,6 +480,14 @@
   },
   {
     "type": "name",
+    "named": true
+  },
+  {
+    "type": "type_seat_close",
+    "named": true
+  },
+  {
+    "type": "type_seat_open",
     "named": true
   },
   {

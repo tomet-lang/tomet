@@ -918,4 +918,128 @@ Second paragraph.
             InlineItem::Form { name, .. } if name == "badge"
         )));
     }
+
+    #[test]
+    fn named_scopes_inside_args_and_data_import_roundtrip_read_and_edit() {
+        let src = concat!(
+            "::meta(id: doc, ui { theme: dark, nested { x: 1 } })\n",
+            "::constructor(\n",
+            "  git {\n",
+            "    args.url { type: string }\n",
+            "  },\n",
+            "  \"a/b\"{ flag: true },\n",
+            ")\n",
+            "@el(cfg: (inner { k: 1 })){ empty{}, scope { a: 1, b: 2 } }[Body]\n",
+        );
+
+        let mut doc = import_source(src);
+        assert_eq!(
+            export_doc(&doc),
+            src,
+            "unmodified round-trip must be byte-identical"
+        );
+
+        // `::meta(...)` exposes `ui` scope as a structured `EditValueKind::Map` with `{ ... }`.
+        let meta_id = doc.meta_node().unwrap();
+        let meta_args = doc.get(meta_id).unwrap().slots.args_slot.as_ref().unwrap();
+        assert!(meta_args.contains_key("ui"));
+        assert_eq!(
+            meta_args.get("ui").as_deref(),
+            Some("{ theme: dark, nested { x: 1 } }")
+        );
+        assert_eq!(
+            doc.text_at("item(0).ui").as_deref(),
+            Some("{ theme: dark, nested { x: 1 } }")
+        );
+        match &meta_args
+            .entries
+            .iter()
+            .find(|e| e.key == "ui")
+            .unwrap()
+            .value
+            .kind
+        {
+            EditValueKind::Map(ui_slot) => {
+                assert_eq!(ui_slot.open_delim, "{");
+                assert_eq!(ui_slot.close_delim, "}");
+                assert_eq!(ui_slot.get("theme").as_deref(), Some("dark"));
+                assert_eq!(ui_slot.get("nested").as_deref(), Some("{ x: 1 }"));
+            }
+            other => panic!("expected Map slot for `ui`, got {other:?}"),
+        }
+
+        // Direct `import_attr_slot` on a `K::SCOPE` node works too.
+        let cst = tomet_cst_parser::parse_cst(src);
+        let ui_scope = cst
+            .descendants()
+            .find(|n| n.kind() == tomet_cst::SyntaxKind::SCOPE)
+            .unwrap();
+        let imported_ui = import_attr_slot(&ui_scope);
+        assert_eq!(imported_ui.open_delim, "{");
+        assert_eq!(imported_ui.close_delim, "}");
+        assert_eq!(imported_ui.get("theme").as_deref(), Some("dark"));
+
+        // Mutating an entry inside a zero-space scope (`empty{}` and `"a/b"{ ... }`)
+        // preserves colon-less scope syntax instead of inserting `:`!
+        let el_id = doc.root_nodes().nth(2).unwrap();
+        let el_node = doc.get_mut(el_id).unwrap();
+        let cfg_entry = el_node
+            .slots
+            .args_slot
+            .as_ref()
+            .unwrap()
+            .entries
+            .iter()
+            .find(|e| e.key == "cfg")
+            .unwrap();
+        match &cfg_entry.value.kind {
+            EditValueKind::Map(cfg_slot) => {
+                assert!(cfg_slot.contains_key("inner"));
+            }
+            other => panic!("expected tuple Map containing scope for `cfg`, got {other:?}"),
+        }
+
+        let data_slot = el_node.slots.data_slot.as_mut().unwrap();
+        let empty_entry = data_slot
+            .entries
+            .iter_mut()
+            .find(|e| e.key == "empty")
+            .unwrap();
+        if let EditValueKind::Map(empty_slot) = &mut empty_entry.value.kind {
+            empty_slot.set_key("z", Some("9".to_string()));
+        } else {
+            panic!("expected empty scope map");
+        }
+        el_node.edited = true;
+
+        // Replacing a scope entry with a non-scope value inserts `: `.
+        doc.apply_op(EditOp::SetAttribute {
+            id: el_id,
+            group: AttrGroup::Data,
+            key: "scope".to_string(),
+            value: Some("42".to_string()),
+        })
+        .unwrap();
+
+        // Deleting a scope entry from `::constructor(...)` cleanly removes it.
+        let ctor_id = doc.root_nodes().nth(1).unwrap();
+        doc.apply_op(EditOp::SetAttribute {
+            id: ctor_id,
+            group: AttrGroup::Args,
+            key: "a/b".to_string(),
+            value: None,
+        })
+        .unwrap();
+
+        let expected = concat!(
+            "::meta(id: doc, ui { theme: dark, nested { x: 1 } })\n",
+            "::constructor(\n",
+            "  git {\n",
+            "    args.url { type: string }\n",
+            "  },\n",
+            ")\n",
+            "@el(cfg: (inner { k: 1 })){ empty{z: 9}, scope: 42 }[Body]\n",
+        );
+        assert_eq!(export_doc(&doc), expected);
+    }
 }

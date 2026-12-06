@@ -31,9 +31,9 @@ The bug class is excluded by construction rather than by exception.
 \[`format_source_with_config`\] formats tables according to `PrinterConfig`
 (e.g. `element.table.adjust_width`, `element.table.max_col_width`, `element.table.align`), sets paragraphs
 off by a blank line or a `;` (`paragraph.separator`, \[`format_paragraph_separators`\]),
-aligns the values of a multi-line `(...)` group (`map.align_values`,
-\[`format_map_alignment`\]), formats optional commas in multi-line `(...)` groups
-(`map.multiline_comma`, \[`format_multiline_commas`\]), collapses consecutive standalone closing
+aligns the values of multi-line `(...)`, `{...}`, and `name { ... }` groups (`map.align_values`,
+\[`format_map_alignment`\]), formats optional commas in multi-line `(...)`, `{...}`, and
+`name { ... }` groups (`map.multiline_comma`, \[`format_multiline_commas`\]), collapses consecutive standalone closing
 `)` lines of nested `(...)` groups (`map.collapse_closing_parens`, \[`format_closing_parens`\]),
 lays out the content of a
 callout or a list item that runs over several
@@ -47,17 +47,22 @@ lays the fields of a `::meta` out (`meta.always_newline`, \[`format_meta_layout`
 \[`format_source`\]. It never changes what document metadata (`::meta`) says -- a field's type, format
 or prefix is the printer's business, not its -- and injects no structural elements.
 
+For standalone cotomet files (`.ctmt`), \[`format_data_source`\] performs whitespace hygiene
+while \[`format_data_source_with_config`\] also applies `::meta` layout, multi-line comma
+formatting, and value alignment across root entries, tuples, and scopes.
+
 ==[ Module align ]
 
-Aligning the values of the entries of a multi-line `(...)` group according to
-`map.align_values`.
+Aligning the values of the entries of multi-line `(...)`, `{...}`, `name { ... }` groups,
+and `.ctmt` root scopes according to `map.align_values`.
 
 ===[ Functions ]
 
 ====[ fn format_map_alignment ]
 
-Aligns, in `src`, the values of consecutive `key: value` lines of each `(...)` group written
-over several lines, when `map.align_values` is on; off, `src` is returned as written.
+Aligns, in a `.tmt` source `src`, the values of consecutive `key: value` lines of each
+`(...)`, `{...}`, or `name { ... }` group written over several lines, when `map.align_values`
+is on; off, `src` is returned as written.
 
 ```text
 `` ::format(
@@ -68,13 +73,18 @@ over several lines, when `map.align_values` is on; off, `src` is returned as wri
 
 The colon stays on the key and the padding follows it. A run is the lines that hold one whole
 `key: value` entry at the group's own depth, with the same indentation, and it ends at a blank
-line, a comment, an entry whose value runs over several lines, or any other line. Width is
-display width, so a wide key counts for two columns a character, and a key wider than
-`map.max_key_width` is left out of the alignment: written `key: value`, it neither widens the
-others nor ends the run. Only the groups of declarations and elements are aligned.
+line, a comment line, an entry whose value runs over several lines, a nested scope, or any
+other line. Width is display width, so a wide key counts for two columns a character, and a key
+wider than `map.max_key_width` is left out of the alignment: written `key: value`, it neither
+widens the others nor ends the run.
 
 Only spacing changes, and that is checked, not assumed: if the rewritten text does not parse to
 the `File` it started from, `src` is returned unchanged.
+
+====[ fn format_data_map_alignment ]
+
+\[`format_map_alignment`\] for a standalone cotomet data file (`.ctmt`), aligning top-level
+root entries as well as entries inside `(...)`, `{...}`, and nested `name { ... }` scopes.
 
 ==[ Module clean ]
 
@@ -91,28 +101,33 @@ and blank lines inside raw/verbatim content.
 
 ==[ Module comma ]
 
-Formatting optional line-ending and trailing commas in multi-line `(...)` groups
-according to `map.multiline_comma`.
+Formatting optional line-ending and trailing commas in multi-line `(...)`, `{...}`, and
+`name { ... }` groups according to `map.multiline_comma`.
 
 ===[ Functions ]
 
 ====[ fn format_multiline_commas ]
 
-Formats optional line-ending and trailing commas in multi-line `(...)` groups according to
-`map.multiline_comma` (`never`, `between`, or `always`). Unset, `src` is returned unchanged.
+Formats optional line-ending and trailing commas in multi-line `(...)` (`K::ARGS`),
+`{...}` (`K::VALUE_DATA`), and `name { ... }` (`K::SCOPE`) groups in a `.tmt` document
+according to `map.multiline_comma` (`never`, `between`, or `always`). Unset, `src` is returned
+unchanged.
 
-Only `(...)` groups (`K::ARGS`) that span multiple lines (at least one direct newline inside
-the group) and hold at least one entry are formatted. Single-line groups, same-line separators
-between entries on the same line (`a: 1, b: 2`), `|` pipe content values, raw/fenced code
-blocks, interpolation expressions, `$name(...)`, `<$type(...)>`, and error recovery nodes are
-preserved untouched.
+Only groups that span multiple lines (at least one direct newline inside the delimiters) and
+hold at least one entry are formatted. Single-line groups, same-line separators between entries
+on the same line (`a: 1, b: 2`), `|` pipe content values, raw/fenced code blocks, interpolation
+expressions, `$name(...)`, `<$type(...)>`, and error recovery nodes are preserved untouched.
 
 AST equivalence is verified after editing: if re-parsing fails or changes the `File`, `src` is
 returned unchanged.
 
+====[ fn format_data_multiline_commas ]
+
+\[`format_multiline_commas`\] for a standalone cotomet data file (`.ctmt`).
+
 ==[ Module data ]
 
-Whitespace-hygiene formatting for a standalone cotomet file (`.ctmt`).
+Whitespace-hygiene and layout formatting for a standalone cotomet file (`.ctmt`).
 
 ===[ Functions ]
 
@@ -129,6 +144,16 @@ It never changes what the file means. A file that does not parse is
 returned as it came, since the scan below cannot know where a string
 starts in text the parser does not accept; so is any result that would
 read back as a different value.
+
+====[ fn format_data_source_with_config ]
+
+Formats a standalone cotomet file (`.ctmt`) by applying configured `::meta` layout
+(`meta.always_newline`), multi-line comma style (`map.multiline_comma`), key-value alignment
+(`map.align_values` / `map.max_key_width`, across root entries, scopes, and tuples), and
+whitespace hygiene (\[`format_data_source`\]).
+
+Comments and string literals are preserved verbatim. A file that fails to parse or whose
+formatted output changes the parsed `File<Value>` is returned unchanged.
 
 ==[ Module declaration ]
 
@@ -189,11 +214,15 @@ The layout of the fields of `::meta`, according to `meta.always_newline`.
 
 Lays the fields of each `::meta(...)` out the way `meta.always_newline` asks: one to a line, or
 all on one line. Unset, `src` is returned as written; so is a `::meta` that has no field,
-carries a comment, has a `{value}` group, or has a field that runs over several lines.
+carries a comment, has a `{value}` group, or has a field or scope that runs over several lines.
 
 The text of each field is kept as it is written: the formatter changes where the fields break,
 never what they say, so the per-field rules for a type, a format or a prefix are not its
 business. Only white space changes, and that is checked, not assumed.
+
+====[ fn format_data_meta_layout ]
+
+\[`format_meta_layout`\] for a standalone cotomet data file (`.ctmt`).
 
 ==[ Module paragraph ]
 

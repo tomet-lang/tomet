@@ -5,11 +5,13 @@
 //
 // A standalone cotomet file (`.ctmt`) is colon-less `name { ... }` scopes and
 // `key: value` lines. Entries end at a newline or a `,`; a value is a quoted
-// string, a `(...)` tuple, a `name(...)` call (`list(string)` among them), or a
-// bare scalar, which may hold spaces (`hello world`) and stops at a `,` `)` `}`
-// or a `//` comment. Anonymous `{ ... }` is never a value, while named
-// `name { ... }` scopes may appear wherever named entries can appear
-// (top level, inside another scope, and inside `(...)` / `{ ... }` containers).
+// string, a `(...)` tuple, a `name(...)` call (`list(string)` among them), a
+// `<$type(...)>` type seat (used in `.blueprint.ctmt` schemas, in both key and
+// value positions), or a bare scalar, which may hold spaces (`hello world`) and
+// stops at a `,` `)` `}` or a `//` comment. Anonymous `{ ... }` is never a
+// value, while named `name { ... }` scopes may appear wherever named entries
+// can appear (top level, inside another scope, and inside `(...)` / `{ ... }`
+// containers).
 //
 // A file may open with declarations about itself: `::name`, then `(args)`
 // and optionally a `{map}`, on one line (`::kind(catalog, 2)`,
@@ -28,9 +30,10 @@
 
 // A character a word may hold. `:` is left out so a key ends before its
 // colon, except in `://` (`https://example.com`), as the parser does.
-const WORD_CHAR = String.raw`(?:[^\s,(){}\[\]":]|:\/\/)`;
+// `>` is left out so `<$name>` type seats end before their closing `>`.
+const WORD_CHAR = String.raw`(?:[^\s,(){}\[\]":>]|:\/\/)`;
 // A word does not start with `//` (a comment); a single `/` is fine (`/usr`).
-const WORD_START = String.raw`(?:[^\s,(){}\[\]":\/]|\/[^\s,(){}\[\]":\/])`;
+const WORD_START = String.raw`(?:[^\s,(){}\[\]":>\/]|\/[^\s,(){}\[\]":>\/])`;
 
 module.exports = grammar({
   name: "cotomet",
@@ -86,12 +89,16 @@ module.exports = grammar({
 
     comment: (_) => token(seq("//", /[^\n]*/)),
 
-    // `key: value`. The value may start on the next line.
+    // `key: value` (or `<$type(...)>: value`). The value may start on the next line.
     pair: ($) =>
       seq(
         field(
           "key",
-          choice(alias($.word, $.key), alias($.string, $.quoted_key)),
+          choice(
+            alias($.word, $.key),
+            alias($.string, $.quoted_key),
+            $.type_seat,
+          ),
         ),
         ":",
         repeat($._newline),
@@ -100,13 +107,38 @@ module.exports = grammar({
 
     // A value after a `:`: its scalar may
     // hold a `:` of its own (`note: see: this`, as the parser reads it).
-    _value: ($) => choice($.string, $.tuple, $.call, $.scalar),
+    _value: ($) => choice($.string, $.tuple, $.call, $.type_seat, $.scalar),
 
     // A value where an entry could start instead, in a file or inside a tuple.
     // There the first word and the `:` after it make a key, so a bare
     // scalar holds no `:` of its own.
     _bare_value: ($) =>
-      choice($.string, $.tuple, $.call, alias($._bare_scalar, $.scalar)),
+      choice(
+        $.string,
+        $.tuple,
+        $.call,
+        $.type_seat,
+        alias($._bare_scalar, $.scalar),
+      ),
+
+    // A type seat (`<$string>`, `<$enum(...)>`, `<$string(optional: true)>`):
+    // tight `<$name` head, optional immediate `(args)`, and immediate `>`.
+    type_seat: ($) =>
+      seq(
+        $.type_seat_open,
+        optional(seq(token.immediate("("), repeat($._value_item), ")")),
+        $.type_seat_close,
+      ),
+
+    type_seat_open: (_) =>
+      token(
+        prec(
+          2,
+          /<\$[A-Za-z_][A-Za-z0-9_-]*(?:\.[A-Za-z_][A-Za-z0-9_-]*)*/,
+        ),
+      ),
+
+    type_seat_close: (_) => token.immediate(">"),
 
     // `(a, b)` / `(k: v)` / `(name { ... })`: a tuple, the one value container of
     // the language. Holds named entries, named scopes, and unnamed entries.
@@ -127,10 +159,17 @@ module.exports = grammar({
     // A bare scalar: words on a line, up to a `,` `)` `}` or a comment.
     // A `:` is part of it (`localhost:8080`, `12:30`, `see: this`).
     scalar: ($) =>
-      prec.right(seq($.word, repeat(choice($.word, $._colon_tail, ":")))),
+      prec.right(
+        seq(
+          choice($.word, ">"),
+          repeat(choice($.word, $._colon_tail, ":", ">")),
+        ),
+      ),
 
     _bare_scalar: ($) =>
-      prec.right(seq($.word, repeat(choice($.word, $._colon_tail)))),
+      prec.right(
+        seq(choice($.word, ">"), repeat(choice($.word, $._colon_tail, ">"))),
+      ),
 
     _colon_tail: (_) => token(new RegExp(`:${WORD_CHAR}+`)),
 

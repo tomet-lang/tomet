@@ -49,50 +49,18 @@ fn get_or_insert_map<'a>(target: &'a mut Tuple, key: &str) -> &'a mut Tuple {
     }
 }
 
-/// Inserts or merges properties into `tuple` at `key`.
-fn insert_or_merge_prop(tuple: &mut Tuple, key: &str, value: &Value) {
-    if let Some(existing) = tuple.get_mut(key) {
-        match (existing, value) {
-            (Value::Tuple(ex_props), Value::Tuple(new_props)) if !new_props.has_no_named() => {
-                for (pk, pv) in new_props.named() {
-                    ex_props.set(pk, pv.clone());
-                }
-            }
-            (ex, val) => {
-                *ex = val.clone();
-            }
-        }
-    } else {
-        tuple.set(key, value.clone());
-    }
-}
-
 /// Recursively merges `key` and `value` into `target`, normalizing dotted keys
-/// into hierarchical `Value::Tuple` entries while preserving flat keys for `meta`.
+/// into hierarchical `Value::Tuple` entries.
 pub fn merge_entry(target: &mut Tuple, key: &str, value: &Value) {
     if let Some((head, tail)) = key.split_once('.') {
-        if head == "meta" {
-            // For meta, `tail` is a flat key (a field name)
-            // that should not be split further.
-            let sub_map = get_or_insert_map(target, head);
-            insert_or_merge_prop(sub_map, tail, value);
-            return;
-        }
-
         // General dotted key: descend or create sub-map at `head`.
         let sub_map = get_or_insert_map(target, head);
         merge_entry(sub_map, tail, value);
     } else if let Value::Tuple(incoming_tuple) = value {
         if !incoming_tuple.has_no_named() {
             let existing_map = get_or_insert_map(target, key);
-            if key == "meta" {
-                for (sub_k, sub_v) in incoming_tuple.named() {
-                    insert_or_merge_prop(existing_map, sub_k, sub_v);
-                }
-            } else {
-                for (sub_k, sub_v) in incoming_tuple.named() {
-                    merge_entry(existing_map, sub_k, sub_v);
-                }
+            for (sub_k, sub_v) in incoming_tuple.named() {
+                merge_entry(existing_map, sub_k, sub_v);
             }
         } else {
             target.set(key, value.clone());

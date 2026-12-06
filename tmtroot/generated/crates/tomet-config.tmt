@@ -201,7 +201,7 @@ one-element list shorthand.
 ====[ fn merge_entry ]
 
 Recursively merges `key` and `value` into `target`, normalizing dotted keys
-into hierarchical `Value::Tuple` entries while preserving flat keys for `meta`.
+into hierarchical `Value::Tuple` entries.
 
 ==[ Structs ]
 

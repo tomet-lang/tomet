@@ -20,7 +20,8 @@ pub enum Command {
     /// in a namespace the document has in scope.
     ///
     /// A `.ctmt` file is a standalone cotomet file and is swept with them: it
-    /// is valid when it parses and is a map of `key: value` entries.
+    /// is valid when it parses as a cotomet map (`key: value` entries and
+    /// `name { ... }` scopes) and passes header, blueprint, and expression checks.
     ///
     /// A directory is swept the way `format --check` and `check-links`
     /// sweep one -- through the workspace index, so `workspace.ignore`
@@ -31,7 +32,7 @@ pub enum Command {
         /// File or directory to check (defaults to ".").
         #[arg(default_value = ".")]
         path: PathBuf,
-        /// Parse as a data-only document (key: value / seq / scalar)
+        /// Parse as a data-only document (key: value / name { ... } scope / seq / scalar)
         /// instead of the full document grammar. One file only -- a
         /// directory of data-only documents is not a thing this has met.
         #[arg(long)]
@@ -114,12 +115,15 @@ pub enum Command {
         #[arg(long)]
         freeze_fields: bool,
     },
-    /// Normalize a `.tmt` or `.ctmt` file's whitespace (line endings, trailing
-    /// whitespace, blank lines, final newline). A directory formats every
-    /// `.tmt` and `.ctmt` file found under it (same file discovery as
-    /// `check`: honors `.gitignore` and the project config's `ignore_files`).
-    /// Inside a `.ctmt`, a quoted string is left exactly as written, and a
-    /// `.ctmt` that does not parse is left alone. A file named explicitly is held to the same rule: one
+    /// Format a `.tmt` or `.ctmt` file's whitespace (line endings, trailing
+    /// whitespace, blank lines, final newline) and configured layout rules.
+    /// A directory formats every `.tmt` and `.ctmt` file found under it (same
+    /// file discovery as `check`: honors `.gitignore` and the project config's
+    /// `workspace.ignore` / `workspace.unswept`). Inside a `.ctmt`, configured
+    /// `::meta` layout, `map.multiline_comma`, and `map.align_values` apply
+    /// across root entries, tuples, and scopes while comments and quoted
+    /// strings are left as written; a `.ctmt` that does not parse is left
+    /// alone. A file named explicitly is held to the same rule: one
     /// the config excludes (`workspace.ignore`/`workspace.unswept`, e.g. the
     /// frozen test corpus) is skipped with a warning unless `--force` is
     /// given. Prints to stdout by default; see `--in-place`/`--check`.

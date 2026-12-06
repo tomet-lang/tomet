@@ -6,16 +6,29 @@ use tomet_cst::{SyntaxKind as K, SyntaxNode};
 /// A change to the text: the range it replaces, and what it puts there.
 pub(crate) type Edit = (usize, usize, String);
 
-/// `text` with the non-overlapping `edits`, which are in the order of the text, made. `None` when
-/// the result does not parse to `File` the text did: only white space is meant to change, and that
-/// is checked, not assumed.
-pub(crate) fn apply_keeping_the_document(text: &str, edits: Vec<Edit>) -> Option<String> {
-    let doc = parse_file(text).ok()?;
+/// `text` with the non-overlapping `edits` (in ascending text order) applied, returning `None`
+/// if parsing fails or changes the AST produced by `parse`.
+pub(crate) fn apply_keeping<T, E>(
+    text: &str,
+    edits: Vec<Edit>,
+    parse: impl Fn(&str) -> Result<T, E>,
+) -> Option<String>
+where
+    T: PartialEq,
+{
+    let before = parse(text).ok()?;
     let mut next = text.to_string();
     for (start, end, replacement) in edits.into_iter().rev() {
         next.replace_range(start..end, &replacement);
     }
-    (parse_file(&next).ok()? == doc).then_some(next)
+    (parse(&next).ok()? == before).then_some(next)
+}
+
+/// `text` with the non-overlapping `edits`, which are in the order of the text, made. `None` when
+/// the result does not parse to `File` the text did: only white space is meant to change, and that
+/// is checked, not assumed.
+pub(crate) fn apply_keeping_the_document(text: &str, edits: Vec<Edit>) -> Option<String> {
+    apply_keeping(text, edits, parse_file)
 }
 
 /// The leading white space of the line that `at` is on.
@@ -70,28 +83,47 @@ pub(crate) fn is_declaration_named(form: &SyntaxNode, name: &str) -> bool {
 }
 
 /// Whether `args` (`K::ARGS`) is a `(...)` group that layout formatters (`map.*`) may rewrite.
-///
-/// Allows groups belonging to forms, connects, list items, holes, map entries, and sequence items,
-/// while excluding anything inside error recovery, depth-exceeded nodes, fenced code blocks,
-/// interpolation expressions, `$name(...)` interpolations, or `<$type(...)>` type seats.
 pub(crate) fn is_formattable_args_group(args: &SyntaxNode) -> bool {
-    let Some(parent) = args.parent() else {
+    args.kind() == K::ARGS && is_formattable_map_group(args)
+}
+
+/// Whether `node` (`K::ARGS`, `K::VALUE_DATA`, or `K::SCOPE`) is a map/tuple/scope group that
+/// layout formatters (`map.*`) may rewrite.
+///
+/// Excludes anything inside error recovery, depth-exceeded nodes, fenced code blocks,
+/// interpolation expressions, `$name(...)` interpolations, or `<$type(...)>` type seats.
+pub(crate) fn is_formattable_map_group(node: &SyntaxNode) -> bool {
+    let Some(parent) = node.parent() else {
         return false;
     };
-    if !matches!(
-        parent.kind(),
-        K::BLOCK_FORM
-            | K::INLINE_FORM
-            | K::CONNECT
-            | K::LIST_ITEM
-            | K::SLOT
-            | K::MAP_ENTRY
-            | K::SEQ_ITEM
-    ) {
+    let valid_parent = match node.kind() {
+        K::ARGS => matches!(
+            parent.kind(),
+            K::BLOCK_FORM
+                | K::INLINE_FORM
+                | K::CONNECT
+                | K::LIST_ITEM
+                | K::SLOT
+                | K::MAP_ENTRY
+                | K::SEQ_ITEM
+        ),
+        K::VALUE_DATA => matches!(
+            parent.kind(),
+            K::BLOCK_FORM
+                | K::INLINE_FORM
+                | K::CONNECT
+                | K::LIST_ITEM
+                | K::SECTION_HEADING
+                | K::SLOT
+        ),
+        K::SCOPE => matches!(parent.kind(), K::ROOT | K::ARGS | K::VALUE_DATA | K::SCOPE),
+        _ => false,
+    };
+    if !valid_parent {
         return false;
     }
 
-    for ancestor in args.ancestors().skip(1) {
+    for ancestor in node.ancestors().skip(1) {
         match ancestor.kind() {
             K::ERROR | K::CODE_BLOCK | K::INTERP_EXPR | K::TOO_DEEP => return false,
             K::BLOCK_FORM | K::INLINE_FORM if has_dollar_sigil(&ancestor) => return false,

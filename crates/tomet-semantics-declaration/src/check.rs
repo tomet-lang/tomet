@@ -502,22 +502,39 @@ fn check_fields(
     problems: &mut Vec<(usize, Problem)>,
 ) {
     for (field_name, field_def) in &crate::read::entries(decl) {
-        let Value::Tuple(props) = field_def else {
-            continue;
-        };
-        for (k, v) in props.named() {
-            if k == "type" {
-                if let Err(e) = tomet_semantics_core::parse_type_spec(v) {
-                    problems.push((
-                        idx,
-                        Problem::InvalidDefinition {
-                            declaration: name,
-                            name: field_name.clone(),
-                            reason: e.to_string(),
-                        },
-                    ));
-                }
-            }
+        check_field_entry(idx, name, field_name, field_def, problems);
+    }
+}
+
+fn is_nested_field_scope(value: &Value) -> bool {
+    matches!(value, Value::Tuple(tuple) if tuple.is_empty() || !tuple.has_no_named())
+}
+
+fn check_field_entry(
+    idx: usize,
+    declaration: &'static str,
+    field_path: &str,
+    value: &Value,
+    problems: &mut Vec<(usize, Problem)>,
+) {
+    let Value::Tuple(props) = value else {
+        return;
+    };
+    for (k, v) in props.named() {
+        if is_nested_field_scope(v) {
+            let child_path = format!("{field_path}.{k}");
+            check_field_entry(idx, declaration, &child_path, v, problems);
+        } else if k == "type"
+            && let Err(e) = tomet_semantics_core::parse_type_spec(v)
+        {
+            problems.push((
+                idx,
+                Problem::InvalidDefinition {
+                    declaration,
+                    name: field_path.to_string(),
+                    reason: e.to_string(),
+                },
+            ));
         }
     }
 }
@@ -1047,6 +1064,40 @@ mod tests {
                 reason,
             } if name == "owner" && reason.contains("`person` is not a type")
         ));
+    }
+
+    #[test]
+    fn dotted_and_nested_field_scopes_validate_types() {
+        for valid_src in [
+            "::field(url.wiki { type: list(string) })\n",
+            "::field(url { wiki { type: list(string) } })\n",
+            "::field(url.wiki: (type: list(string)))\n",
+            "::field(doc.type { type: string })\n",
+        ] {
+            let valid = problems_of(valid_src);
+            assert!(valid.is_empty(), "{valid_src}: {valid:?}");
+        }
+
+        for (invalid_src, expected_name) in [
+            ("::field(url.wiki { type: unknown })\n", "url.wiki"),
+            ("::field(url { wiki { type: unknown } })\n", "url.wiki"),
+            ("::field(url.wiki: (type: unknown))\n", "url.wiki"),
+            ("::field(doc.type { type: unknown })\n", "doc.type"),
+        ] {
+            let invalid = problems_of(invalid_src);
+            assert_eq!(invalid.len(), 1, "{invalid_src}: {invalid:?}");
+            assert!(
+                matches!(
+                    &invalid[0],
+                    Problem::InvalidDefinition {
+                        declaration: "field",
+                        name,
+                        reason,
+                    } if name == expected_name && reason.contains("`unknown` is not a type")
+                ),
+                "{invalid_src}: {invalid:?}"
+            );
+        }
     }
 
     #[test]

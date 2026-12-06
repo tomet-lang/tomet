@@ -588,4 +588,105 @@ mod tests {
             None
         );
     }
+
+    #[test]
+    fn dotted_fields_load_consistently_across_scope_and_map_forms() {
+        let expected = FieldConfig {
+            field_type: Some("list".to_string()),
+            always_newline: true,
+            ..Default::default()
+        };
+
+        for src in [
+            "::field(url.wiki { type: list, always_newline: true })\n",
+            "::field(url { wiki { type: list, always_newline: true } })\n",
+            "::field(url.wiki: (type: list, always_newline: true))\n",
+        ] {
+            let cfg = load_config_from_str(src).expect("config parses");
+            assert_eq!(cfg.meta.fields.get("url.wiki"), Some(&expected), "{src}");
+            assert!(!cfg.meta.fields.contains_key("url"), "{src}");
+        }
+
+        // Multiple fields under the same prefix and multiple `::field` declarations merge cleanly.
+        let multi = load_config_from_str(
+            r#"::field(
+  url.wiki { type: list, always_newline: true }
+  url.source { type: list, always_newline: false }
+  empty.leaf {}
+)
+::field(
+  url {
+    main { type: string }
+    wiki { prefix: "https://" }
+  }
+)
+"#,
+        )
+        .expect("multi field config parses");
+        assert_eq!(
+            multi.meta.fields.get("url.wiki"),
+            Some(&FieldConfig {
+                field_type: Some("list".to_string()),
+                always_newline: true,
+                prefix: Some("https://".to_string()),
+                ..Default::default()
+            })
+        );
+        assert_eq!(
+            multi
+                .meta
+                .fields
+                .get("url.source")
+                .unwrap()
+                .field_type
+                .as_deref(),
+            Some("list")
+        );
+        assert_eq!(
+            multi
+                .meta
+                .fields
+                .get("url.main")
+                .unwrap()
+                .field_type
+                .as_deref(),
+            Some("string")
+        );
+        assert_eq!(
+            multi.meta.fields.get("empty.leaf"),
+            Some(&FieldConfig::default())
+        );
+        assert!(!multi.meta.fields.contains_key("url"));
+        assert!(!multi.meta.fields.contains_key("empty"));
+    }
+
+    #[test]
+    fn dotted_fields_merge_across_layers_regardless_of_form() {
+        let doc =
+            |src: &str| ConfigLayer::from_doc(&tomet_ast_parser::parse_file(src).expect("parses"));
+        let outer = doc("::field(url.wiki { type: list, always_newline: true })\n");
+        let inner_flat = doc("::field(url.wiki: (always_newline: false, prefix: \"wiki:\"))\n");
+        let cfg = Config::from_layers([&outer, &inner_flat]);
+        assert_eq!(
+            cfg.meta.fields.get("url.wiki"),
+            Some(&FieldConfig {
+                field_type: Some("list".to_string()),
+                always_newline: false,
+                prefix: Some("wiki:".to_string()),
+                ..Default::default()
+            })
+        );
+
+        let outer_flat = doc("::field(url.wiki: (type: list, always_newline: true))\n");
+        let inner_scope = doc("::field(url { wiki { always_newline: false } })\n");
+        let cfg2 = Config::from_layers([&outer_flat, &inner_scope]);
+        assert_eq!(
+            cfg2.meta.fields.get("url.wiki"),
+            Some(&FieldConfig {
+                field_type: Some("list".to_string()),
+                always_newline: false,
+                ..Default::default()
+            })
+        );
+    }
 }

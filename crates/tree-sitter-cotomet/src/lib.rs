@@ -39,6 +39,9 @@
 //! holding `key: value` pairs and inner scopes (empty `{}` is allowed).
 //! Anonymous `{ ... }` is not a value container, so `name: { ... }`,
 //! `({ ... })`, `call({ ... })`, and `::meta({ ... })` are syntax errors.
+//!
+//! A type seat is `<$name>` or `<$name(args)>`, accepted in both pair-key and
+//! value positions (for `.blueprint.ctmt` schema files).
 
 use tree_sitter_language::LanguageFn;
 
@@ -401,5 +404,81 @@ ui.hero_chips: (
         assert!(!captured.contains(&("string".into(), "\"a/b\"".into())));
         assert!(!captured.contains(&("property".into(), "book".into())));
         assert!(!captured.contains(&("property".into(), "\"a/b\"".into())));
+    }
+
+    #[test]
+    fn type_seats_parse_and_highlight_in_keys_values_and_blueprint_scopes() {
+        for good in [
+            "name: <$string>\n",
+            "mode: <$enum(a, b, optional: true)>\n",
+            "<$string(optional: true)>: <$int>\n",
+            "items: (<$string>, <$bool(default: false)>)\n",
+            "::upstream(<$string(optional: true)>: <$catasto.git>)\n",
+            "book {\n  title: <$string>\n  <$string>: <$enum(\"a\", \"b\", optional: true)>\n}\n",
+        ] {
+            let tree = parse(good);
+            assert!(
+                !tree.root_node().has_error(),
+                "expected valid type_seat parse for {good:?} -> {}",
+                tree.root_node().to_sexp()
+            );
+            assert!(
+                tree.root_node().to_sexp().contains("(type_seat"),
+                "expected type_seat node in {good:?} -> {}",
+                tree.root_node().to_sexp()
+            );
+        }
+
+        for bad in ["a: <$unclosed\n", "a: <$string\n  b: 1\n"] {
+            let tree = parse(bad);
+            assert!(
+                tree.root_node().has_error(),
+                "expected syntax error for unclosed type seat {bad:?} -> {}",
+                tree.root_node().to_sexp()
+            );
+        }
+
+        let captured = highlights("<$string(optional: true)>: <$int>\n");
+        assert!(captured.contains(&("type".into(), "<$string".into())));
+        assert!(captured.contains(&("type".into(), "<$int".into())));
+        assert!(captured.contains(&("type".into(), ">".into())));
+        assert!(captured.contains(&("property".into(), "optional".into())));
+        assert!(captured.contains(&("constant.builtin".into(), "true".into())));
+    }
+
+    #[test]
+    fn blueprint_ctmt_with_scopes_and_type_seats_parses_cleanly() {
+        let catasto_blueprint =
+            include_str!("../../../tmtroot/schema/catasto@0.1.0.blueprint.ctmt");
+        let catasto_tree = parse(catasto_blueprint);
+        assert!(
+            !catasto_tree.root_node().has_error(),
+            "catasto@0.1.0.blueprint.ctmt -> {}",
+            catasto_tree.root_node().to_sexp()
+        );
+
+        let scoped_blueprint = r#"
+::kind(blueprint)
+::blueprint(shelf)
+::meta(<$string(optional: true)>: <$string>)
+
+book {
+  title: <$string>
+  lang:  <$string(default: "en")>
+  dest:  <$string(optional: true)>
+}
+
+ui.markers {
+  enable: <$bool(default: true)>
+  custom: (<$string>: <$enum(string, icon, optional: true)>)
+}
+
+<$string>: <$enum(string, (title: string, weight: int(optional: true)))>
+"#;
+        let tree = parse(scoped_blueprint);
+        let sexp = tree.root_node().to_sexp();
+        assert!(!tree.root_node().has_error(), "scoped blueprint -> {sexp}");
+        assert!(sexp.contains("(scope"));
+        assert!(sexp.contains("(type_seat"));
     }
 }

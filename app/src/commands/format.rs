@@ -19,14 +19,15 @@ enum FormatWriteResult {
 /// -- a guard rejecting what the tool everyone uses produces. Both go
 /// through `tomet_load_config::config_for`.
 ///
-/// A `.ctmt` is formatted by whitespace alone, whatever the config says: it is
-/// data with no tables or element groups, and reprinting it from its value
-/// would drop the comments.
+/// A `.ctmt` is formatted via [`tomet_formatter::format_data_source_with_config`],
+/// applying whitespace hygiene along with `::meta` layout, `map.multiline_comma`,
+/// and `map.align_values` while preserving comments, string literals, and parsed
+/// AST equivalence.
 fn format_file(path: &Path, src: &str) -> String {
-    if tomet_indexer::is_ctmt_file(path) {
-        return tomet_formatter::format_data_source(src);
-    }
     let config = tomet_load_config::config_for(Some(path), src);
+    if tomet_indexer::is_ctmt_file(path) {
+        return tomet_formatter::format_data_source_with_config(src, &config);
+    }
     tomet_formatter::format_source_with_config(src, &config)
 }
 
@@ -313,6 +314,32 @@ mod tests {
         assert_eq!(fs::read_to_string(&data).unwrap(), "a: \"open   \n\n\n");
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_cotomet_file_follows_vault_map_config() {
+        let vault =
+            std::env::temp_dir().join(format!("tomet_test_fmt_ctmt_cfg_{}", nanoid::nanoid!()));
+        let _ = fs::create_dir_all(&vault);
+        fs::write(
+            vault.join(tomet_load_config::VAULT_CONFIG_FILE),
+            "::kind(config)\n::format(map: (align_values: true, multiline_comma: always))\n",
+        )
+        .unwrap();
+
+        let data = vault.join("shelf.ctmt");
+        let ragged = "book {\n  title: \"Guide\"\n  dest: dist\n}\n";
+        fs::write(&data, ragged).unwrap();
+
+        assert!(format_cmd(std::slice::from_ref(&data), false, true, false).is_err());
+        format_cmd(std::slice::from_ref(&data), true, false, false).unwrap();
+        assert_eq!(
+            fs::read_to_string(&data).unwrap(),
+            "book {\n  title: \"Guide\",\n  dest:  dist,\n}\n"
+        );
+        assert!(format_cmd(std::slice::from_ref(&data), false, true, false).is_ok());
+
+        let _ = fs::remove_dir_all(&vault);
     }
 
     #[test]

@@ -234,6 +234,10 @@
                 },
                 "named": true,
                 "value": "quoted_key"
+              },
+              {
+                "type": "SYMBOL",
+                "name": "type_seat"
               }
             ]
           }
@@ -276,6 +280,10 @@
         },
         {
           "type": "SYMBOL",
+          "name": "type_seat"
+        },
+        {
+          "type": "SYMBOL",
           "name": "scalar"
         }
       ]
@@ -296,6 +304,10 @@
           "name": "call"
         },
         {
+          "type": "SYMBOL",
+          "name": "type_seat"
+        },
+        {
           "type": "ALIAS",
           "content": {
             "type": "SYMBOL",
@@ -305,6 +317,68 @@
           "value": "scalar"
         }
       ]
+    },
+    "type_seat": {
+      "type": "SEQ",
+      "members": [
+        {
+          "type": "SYMBOL",
+          "name": "type_seat_open"
+        },
+        {
+          "type": "CHOICE",
+          "members": [
+            {
+              "type": "SEQ",
+              "members": [
+                {
+                  "type": "IMMEDIATE_TOKEN",
+                  "content": {
+                    "type": "STRING",
+                    "value": "("
+                  }
+                },
+                {
+                  "type": "REPEAT",
+                  "content": {
+                    "type": "SYMBOL",
+                    "name": "_value_item"
+                  }
+                },
+                {
+                  "type": "STRING",
+                  "value": ")"
+                }
+              ]
+            },
+            {
+              "type": "BLANK"
+            }
+          ]
+        },
+        {
+          "type": "SYMBOL",
+          "name": "type_seat_close"
+        }
+      ]
+    },
+    "type_seat_open": {
+      "type": "TOKEN",
+      "content": {
+        "type": "PREC",
+        "value": 2,
+        "content": {
+          "type": "PATTERN",
+          "value": "<\\$[A-Za-z_][A-Za-z0-9_-]*(?:\\.[A-Za-z_][A-Za-z0-9_-]*)*"
+        }
+      }
+    },
+    "type_seat_close": {
+      "type": "IMMEDIATE_TOKEN",
+      "content": {
+        "type": "STRING",
+        "value": ">"
+      }
     },
     "tuple": {
       "type": "SEQ",
@@ -389,8 +463,17 @@
         "type": "SEQ",
         "members": [
           {
-            "type": "SYMBOL",
-            "name": "word"
+            "type": "CHOICE",
+            "members": [
+              {
+                "type": "SYMBOL",
+                "name": "word"
+              },
+              {
+                "type": "STRING",
+                "value": ">"
+              }
+            ]
           },
           {
             "type": "REPEAT",
@@ -408,6 +491,10 @@
                 {
                   "type": "STRING",
                   "value": ":"
+                },
+                {
+                  "type": "STRING",
+                  "value": ">"
                 }
               ]
             }
@@ -422,8 +509,17 @@
         "type": "SEQ",
         "members": [
           {
-            "type": "SYMBOL",
-            "name": "word"
+            "type": "CHOICE",
+            "members": [
+              {
+                "type": "SYMBOL",
+                "name": "word"
+              },
+              {
+                "type": "STRING",
+                "value": ">"
+              }
+            ]
           },
           {
             "type": "REPEAT",
@@ -437,6 +533,10 @@
                 {
                   "type": "SYMBOL",
                   "name": "_colon_tail"
+                },
+                {
+                  "type": "STRING",
+                  "value": ">"
                 }
               ]
             }
@@ -448,14 +548,14 @@
       "type": "TOKEN",
       "content": {
         "type": "PATTERN",
-        "value": ":(?:[^\\s,(){}\\[\\]\":]|:\\/\\/)+"
+        "value": ":(?:[^\\s,(){}\\[\\]\":>]|:\\/\\/)+"
       }
     },
     "word": {
       "type": "TOKEN",
       "content": {
         "type": "PATTERN",
-        "value": "(?:[^\\s,(){}\\[\\]\":\\/]|\\/[^\\s,(){}\\[\\]\":\\/])(?:[^\\s,(){}\\[\\]\":]|:\\/\\/)*"
+        "value": "(?:[^\\s,(){}\\[\\]\":>\\/]|\\/[^\\s,(){}\\[\\]\":>\\/])(?:[^\\s,(){}\\[\\]\":>]|:\\/\\/)*"
       }
     },
     "string": {

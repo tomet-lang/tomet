@@ -10,7 +10,7 @@ use tomet_ast::{
 };
 use tomet_config::PrinterConfig;
 use tomet_scalar::Scalar;
-use tomet_spelling::{cotomet_key_text, is_bare_key, scalar_spelling};
+use tomet_spelling::{cotomet_key_text, is_bare_key, scalar_spelling, scope_head_text};
 use tomet_tree::declaration_new;
 
 use crate::util::dummy;
@@ -806,7 +806,7 @@ pub fn render(spec: &CtmtBlueprintSpec, config: &PrinterConfig) -> String {
         render_top_level_body(&spec.body, &mut out);
     }
 
-    tomet_formatter::format_data_source(&out)
+    tomet_formatter::format_data_source_with_config(&out, config)
 }
 
 fn render_decl_arg(text: &str) -> String {
@@ -842,6 +842,21 @@ fn render_header_attr(attr: &HeaderAttrSpec) -> String {
     out
 }
 
+fn tuple_len(tuple: &TupleSpec) -> usize {
+    tuple.positional.len() + tuple.fixed.len() + usize::from(tuple.dynamic.is_some())
+}
+
+fn as_scope_tuple(spec: &ValueSpec) -> Option<&TupleSpec> {
+    match spec {
+        ValueSpec::Tuple(tuple) | ValueSpec::Seat(SeatExpr::Tuple(tuple))
+            if tuple.positional.is_empty() =>
+        {
+            Some(tuple)
+        }
+        _ => None,
+    }
+}
+
 fn render_top_level_body(body: &TupleSpec, out: &mut String) {
     let entries = render_tuple_entries(body, 0);
     for entry in entries {
@@ -855,27 +870,22 @@ fn render_tuple_contents(tuple: &TupleSpec, indent: usize) -> String {
         return String::new();
     }
 
-    let entries = render_tuple_entries(tuple, indent);
+    if tuple_len(tuple) == 1 {
+        let single = render_tuple_entries(tuple, indent)
+            .into_iter()
+            .next()
+            .unwrap();
+        if single.contains('\n') || should_render_inline(tuple, std::slice::from_ref(&single)) {
+            return single;
+        }
+    }
+
+    let entries = render_tuple_entries(tuple, indent + 1);
     if should_render_inline(tuple, &entries) {
         return entries.join(", ");
     }
 
-    // If a single keyed entry (e.g. `::zone(<$string>: (\n...\n))`) already formats its own
-    // nested multiline block, keep `key: (` on the declaration line rather than double-wrapping.
-    if entries.len() == 1 && entries[0].contains('\n') {
-        return entries.into_iter().next().unwrap();
-    }
-
-    let child_indent = "  ".repeat(indent + 1);
-    let close_indent = "  ".repeat(indent);
-    let mut out = String::from("\n");
-    for entry in entries {
-        out.push_str(&child_indent);
-        out.push_str(&entry);
-        out.push('\n');
-    }
-    out.push_str(&close_indent);
-    out
+    wrap_multiline_block("", "", &entries, indent)
 }
 
 fn render_value_spec(spec: &ValueSpec, indent: usize) -> String {
@@ -887,59 +897,68 @@ fn render_value_spec(spec: &ValueSpec, indent: usize) -> String {
     }
 }
 
+fn render_scope_block(tuple: &TupleSpec, indent: usize) -> String {
+    if tuple.is_empty() {
+        return "{}".to_string();
+    }
+    let entries = render_tuple_entries(tuple, indent + 1);
+    wrap_multiline_block("{", "}", &entries, indent)
+}
+
 fn render_tuple_value(tuple: &TupleSpec, indent: usize) -> String {
     if tuple.is_empty() {
         return "()".to_string();
     }
-    let entries = render_tuple_entries(tuple, indent);
+    let entries = render_tuple_entries(tuple, indent + 1);
     if should_render_inline(tuple, &entries) {
         return format!("({})", entries.join(", "));
     }
+    wrap_multiline_block("(", ")", &entries, indent)
+}
+
+fn wrap_multiline_block(open: &str, close: &str, entries: &[String], indent: usize) -> String {
     let child_indent = "  ".repeat(indent + 1);
     let close_indent = "  ".repeat(indent);
-    let mut out = String::from("(\n");
+    let mut out = String::from(open);
+    out.push('\n');
     for entry in entries {
         out.push_str(&child_indent);
-        out.push_str(&entry);
+        out.push_str(entry);
         out.push('\n');
     }
     out.push_str(&close_indent);
-    out.push(')');
+    out.push_str(close);
     out
 }
 
-fn render_tuple_entries(tuple: &TupleSpec, indent: usize) -> Vec<String> {
-    let next_indent = if should_indent_children(tuple) {
-        indent + 1
-    } else {
-        indent
-    };
-    let mut entries = Vec::with_capacity(
-        tuple.positional.len() + tuple.fixed.len() + usize::from(tuple.dynamic.is_some()),
-    );
+fn render_tuple_entries(tuple: &TupleSpec, entry_indent: usize) -> Vec<String> {
+    let mut entries = Vec::with_capacity(tuple_len(tuple));
     for item in &tuple.positional {
-        entries.push(render_value_spec(item, next_indent));
+        entries.push(render_value_spec(item, entry_indent));
     }
     for (key, val) in &tuple.fixed {
-        entries.push(format!(
-            "{}: {}",
-            cotomet_key_text(key),
-            render_value_spec(val, next_indent)
-        ));
+        if let Some(scope_tuple) = as_scope_tuple(val) {
+            entries.push(format!(
+                "{} {}",
+                scope_head_text(key),
+                render_scope_block(scope_tuple, entry_indent)
+            ));
+        } else {
+            entries.push(format!(
+                "{}: {}",
+                cotomet_key_text(key),
+                render_value_spec(val, entry_indent)
+            ));
+        }
     }
     if let Some((key_seat, val)) = &tuple.dynamic {
         let rendered_key = seat_to_type_seat(key_seat).to_string();
         entries.push(format!(
             "{rendered_key}: {}",
-            render_value_spec(val, next_indent)
+            render_value_spec(val, entry_indent)
         ));
     }
     entries
-}
-
-fn should_indent_children(tuple: &TupleSpec) -> bool {
-    let total = tuple.positional.len() + tuple.fixed.len() + usize::from(tuple.dynamic.is_some());
-    total > 1
 }
 
 fn should_render_inline(tuple: &TupleSpec, entries: &[String]) -> bool {
@@ -1284,6 +1303,131 @@ kind_tag: "v1"
         );
         let rendered = render(&spec, &PrinterConfig::default());
         assert!(rendered.contains("opt: (<$int>, label: <$string(optional: true)>)"));
+        let parsed = tomet_ast_parser::parse_data_file(&rendered).expect("parses");
+        let errs = validate_ctmt_blueprint(&parsed, &Bindings::default());
+        assert!(errs.is_empty(), "errors: {errs:?}");
+    }
+
+    #[test]
+    fn renders_nested_maps_as_two_space_scope_blocks_and_keeps_positional_tuples() {
+        let spec = CtmtBlueprintSpec::new("shelf").use_vocab("shelf").body(
+            TupleSpec::map()
+                .fixed(
+                    "book",
+                    TupleSpec::map()
+                        .fixed("title", SeatExpr::string().optional())
+                        .fixed("lang", SeatExpr::string().optional()),
+                )
+                .fixed(
+                    "ui",
+                    TupleSpec::map().fixed(
+                        "markers",
+                        TupleSpec::map()
+                            .fixed("enable", SeatExpr::bool().optional())
+                            .fixed(
+                                "custom",
+                                TupleSpec::map().dynamic(
+                                    SeatExpr::string().optional(),
+                                    SeatExpr::enum_of([
+                                        EnumVariantExpr::ty("string"),
+                                        EnumVariantExpr::constructor("shelf", "icon"),
+                                        EnumVariantExpr::constructor("shelf", "text"),
+                                    ]),
+                                ),
+                            ),
+                    ),
+                )
+                .fixed("empty_section", TupleSpec::empty())
+                .fixed(
+                    "a.tmt",
+                    TupleSpec::map().fixed("ok", SeatExpr::bool().optional()),
+                )
+                .fixed(
+                    "pair",
+                    TupleSpec::tuple([SeatExpr::int().into(), SeatExpr::string().into()]),
+                )
+                .fixed(
+                    "mixed",
+                    TupleSpec::new()
+                        .positional(SeatExpr::string())
+                        .fixed("flag", SeatExpr::bool().optional()),
+                ),
+        );
+
+        let rendered = render(&spec, &PrinterConfig::default());
+        let expected = "\
+::kind(blueprint)
+::blueprint(shelf)
+::use(shelf)
+
+book {
+  title: <$string(optional: true)>
+  lang: <$string(optional: true)>
+}
+ui {
+  markers {
+    enable: <$bool(optional: true)>
+    custom {
+      <$string(optional: true)>: <$enum(string, shelf.icon, shelf.text)>
+    }
+  }
+}
+empty_section {}
+\"a.tmt\" {
+  ok: <$bool(optional: true)>
+}
+pair: (<$int>, <$string>)
+mixed: (<$string>, flag: <$bool(optional: true)>)
+";
+        assert_eq!(rendered, expected);
+
+        let parsed = tomet_ast_parser::parse_data_file(&rendered).expect("parses");
+        let schema = extract_ctmt_blueprint_schema(&parsed).expect("extracts");
+        assert_eq!(schema.body.fixed.len(), 6);
+        assert_eq!(schema.body.fixed[2].0, "empty_section");
+        assert_eq!(schema.body.fixed[3].0, "a.tmt");
+    }
+
+    #[test]
+    fn renders_header_attrs_with_two_space_indentation() {
+        let spec = CtmtBlueprintSpec::new("demo")
+            .header_attr(HeaderAttrSpec::new(
+                "single",
+                TupleSpec::map().fixed(
+                    "nested",
+                    TupleSpec::map()
+                        .fixed("a", SeatExpr::int())
+                        .fixed("b", SeatExpr::string()),
+                ),
+            ))
+            .header_attr(HeaderAttrSpec::new(
+                "multi",
+                TupleSpec::map()
+                    .fixed(
+                        "first",
+                        TupleSpec::map().fixed("x", SeatExpr::bool().optional()),
+                    )
+                    .fixed("second", SeatExpr::string()),
+            ));
+
+        let rendered = render(&spec, &PrinterConfig::default());
+        assert_eq!(
+            rendered,
+            "\
+::kind(blueprint)
+::blueprint(demo)
+::single(nested {
+  a: <$int>
+  b: <$string>
+})
+::multi(
+  first {
+    x: <$bool(optional: true)>
+  }
+  second: <$string>
+)
+"
+        );
         let parsed = tomet_ast_parser::parse_data_file(&rendered).expect("parses");
         let errs = validate_ctmt_blueprint(&parsed, &Bindings::default());
         assert!(errs.is_empty(), "errors: {errs:?}");

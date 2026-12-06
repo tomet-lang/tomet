@@ -156,7 +156,11 @@ impl AttrSlot {
         if let Some(pos) = self.entries.iter().position(|e| e.key == key) {
             match value {
                 Some(v) => {
-                    self.entries[pos].value = EditValue::from_raw(v);
+                    let parsed = EditValue::from_raw(v);
+                    if !parsed.is_scope() && !self.entries[pos].sep_raw.contains(':') {
+                        self.entries[pos].sep_raw = ": ".to_string();
+                    }
+                    self.entries[pos].value = parsed;
                     self.entries[pos].edited = true;
                 }
                 None => {
@@ -236,10 +240,17 @@ impl AttrEntry {
             } else {
                 out.push_str(&self.key_raw);
             }
-            if self.sep_raw.is_empty() {
-                out.push_str(": ");
-            } else {
+            if self.value.is_scope() {
                 out.push_str(&self.sep_raw);
+            } else if self.sep_raw.contains(':') {
+                out.push_str(&self.sep_raw);
+            } else {
+                out.push(':');
+                if self.sep_raw.is_empty() {
+                    out.push(' ');
+                } else {
+                    out.push_str(&self.sep_raw);
+                }
             }
         }
         self.value.export_into(out);
@@ -262,6 +273,11 @@ impl EditValue {
     pub fn from_raw(raw: impl Into<String>) -> Self {
         let s = raw.into();
         crate::import::parse_edit_value_str(&s)
+    }
+
+    /// Whether this value represents the `{ ... }` body of a `name { ... }` scope.
+    pub fn is_scope(&self) -> bool {
+        matches!(&self.kind, EditValueKind::Map(slot) if slot.open_delim == "{")
     }
 
     pub fn is_edited(&self) -> bool {
@@ -328,7 +344,7 @@ impl EditValue {
 pub enum EditValueKind {
     /// Scalar literal, identifier, or call expression.
     Scalar(String),
-    /// Nested tuple/map literal `( ... )`.
+    /// Nested tuple/map literal `( ... )` or scope body `{ ... }`.
     Map(AttrSlot),
     /// Inline form in value position (e.g. `@doc.icon(star)` or `@conflict(a: 1, b: 2)`).
     Form {
