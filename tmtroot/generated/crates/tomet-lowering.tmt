@@ -1,8 +1,8 @@
 ::kind(api)
 ::meta(
   crate:        tomet-lowering
-  dependencies: list(tomet-ast, tomet-cst, tomet-lexer, tomet-position, tomet-span, tomet-tree)
-  dependents:   list(tomet-ast-parser)
+  dependencies: (tomet-ast, tomet-cst, tomet-cst-parser, tomet-lexer, tomet-position, tomet-scalar, tomet-span, tomet-tree)
+  dependents:   (tomet-ast-parser)
 )
 
 =[ tomet-lowering ]
@@ -10,7 +10,7 @@
 ==[ tomet-lowering ]
 
 Lowering the Tomet Concrete Syntax Tree (CST) into typed AST representations
-([`tomet_ast::File`], [`tomet_ast::Value`]).
+(\[`tomet_ast::File`\], \[`tomet_ast::Value`\]).
 
 ==[ Architecture & Responsibilities ]
 
@@ -19,28 +19,40 @@ Lowering the Tomet Concrete Syntax Tree (CST) into typed AST representations
 It performs zero I/O, external file resolution, or dynamic code execution.
 Given an identical CST, it produces identical AST output.
 - ("Nesting Limit")
-  - Past [`tomet_cst::MAX_DEPTH`] levels the CST keeps the text flat in a `TOO_DEEP` node,
+  - Past \[`tomet_cst::MAX_DEPTH`\] levels the CST keeps the text flat in a `TOO_DEEP` node,
 and lowering refuses it with an error.
+- ("Cotomet Scopes & Dotted Keys")
+  - In cotomet value/data-file mode (\[`lower_value`\], \[`lower_data_file`\]), `SCOPE` nodes
+(`name { ... }`) and bare dotted keys (`a.b: v`) expand into hierarchical `Tuple`s,
+merging reopened scopes/parent paths and refusing duplicate leaf bindings or
+value-vs-scope conflicts.
+- ("Nexus Primary Group")
+  - Lowering refuses a nexus (`@name`, a `::name` declaration, a `::name` connect) without a
+primary group, `(args)` or `[content]`, at the nexus, before it reads any group: a
+nameless `::(...)` connect would otherwise merge into the args and pass for them. A `::`
+declaration takes no connect. The grammar is in the `tomet-cst-parser` crate docs.
+- ("Type Seats")
+  - A `<$type(args)>` is read from the text between its `<$` and `>` by the expression parser
+the interpolations use, for a type is an expression, and is kept as written: a name or a
+call of one, nothing else. It sits where a hole does (a block, running text, a value), and
+not as an entry of a `{...}` group, which holds `key: value` entries and elements. Which
+names are types, and what their arguments mean, is not asked here.
+- (Connects)
+  - A connect is `::name(...)` or the nameless `::{...}` / `::(...)`. The retired single-colon
+form is kept in the CST as a connect and refused here, with the spelling to write.
+`::id(x)` and `::meta(a: 1)` are the `#(x)` and `{a: 1}` of their owner, written out.
 
 ==[ Module element ]
 
 The values a group holds.
 
-Lowering of group values: `(args)` ([`lower_paren_value`]), `{value}`
-([`lower_value_group`]) and `#(id)` ([`lower_hash_id`]).
+Lowering of group values: `(args)` (\[`lower_paren_value`\]), `{value}`
+(\[`lower_value_group`\]) and `#(id)` (\[`lower_hash_id`\]).
 They fold CST nodes into AST values and groups without re-reading source text.
 
 ===[ Functions ]
 
-====[ fn scalar_from_text ]
-
 ====[ fn resolve_call ]
-
-===[ Constants ]
-
-====[ const POSITIONAL_ENTRY_KEY ]
-
-Sentinel key for a positional (unkeyed) entry inside a map body or args.
 
 ==[ Module error ]
 
@@ -70,7 +82,7 @@ The inline delimiters and the element each one makes, longest first so
 
 ====[ fn is_interp_ident_start ]
 
-First character of an interpolation expression identifier.
+First character of an interpolation expression identifier. A name is ASCII.
 
 ====[ fn is_interp_ident_char ]
 
@@ -78,11 +90,15 @@ Subsequent characters of an interpolation expression identifier.
 
 ====[ fn parse_quoted ]
 
-Reads a `"..."` string, with `\"`, `\\`, `\n`, `\t` escapes.
+Reads a `"..."` string, with `\"`, `\\`, `\n`, `\r`, `\t` escapes.
 
 ====[ fn parse_interpolation ]
 
-`${ Expr }` or `$func(args)` or `$macro.func(args)`.
+One of the three spellings of an interpolation: `{$ expr }`, `$(ref)` or `$name(args)`.
+
+The first takes the whole expression grammar. `$(...)` takes one reference
+(\[`InterpSpelling::Reference`\]) and `$name(...)` one call, so that an operator in either is
+refused with the gate that would take it, and not read as something else.
 
 ==[ Module lower ]
 
@@ -92,7 +108,7 @@ The CST parser is the one reader of the grammar's shape (where a block, an
 element, a group starts and ends); the AST is the owned, typed tree the rest
 of the system works on. Lowering is the fold from the first to the second, so
 that a construct is written once, in the CST parser: `parse_document` is
-`parse_cst` and then [`lower_file`].
+`parse_cst` and then \[`lower_file`\].
 
 Lowering is also where a document is refused. The CST never fails, so what
 the grammar does not allow -- a second `(args)` group, a `[` that never
@@ -101,14 +117,17 @@ message and the offset it is at.
 
 What it reads from text rather than from nodes is not shape: how a run of
 source text becomes `Text` and `SoftBreak` items, and the grammars of the leaves --
-`${...}` expressions and a group's values, which hand back to the CST
+`{$ ... }` expressions and a group's values, which hand back to the CST
 whatever they embed.
+
+The fold is split by construct, one file each; the entry points and the block
+dispatch are here.
 
 ===[ Functions ]
 
 ====[ fn lower_file ]
 
-Reads the CST root as an AST [`File`].
+Reads the CST root as an AST \[`File`\].
 
 ====[ fn is_declaration ]
 
@@ -116,29 +135,34 @@ Whether `node` is a `::name(...)` block declaration.
 
 ====[ fn lower_declaration ]
 
-`::name(args){value}[content]#(id)`.
+`::name(args){value}[content]#(id)`. A dotted name is namespaced, as an element's is:
+`::catasto.upstream(...)` is the attribute `upstream` of the namespace `catasto`.
 
 ==[ Module value ]
 
-Lowering for `Value` and `File`: folds CST nodes into AST [`Value`] or [`File`].
+Lowering for `Value` and `File`: folds CST nodes into AST \[`Value`\] or \[`File`\].
 
 ===[ Functions ]
 
 ====[ fn lower_value ]
 
-Lowers a CST root from `parse_cst_value` into an AST [`Value`].
+Lowers a CST root from `parse_cst_value` into an AST \[`Value`\].
 
 ====[ fn lower_data_file ]
 
-Lowers a CST root from `parse_cst_value` into a data [`File<Value>`].
+Lowers a CST root from `parse_cst_value` into a data \[`File<Value>`\].
 
 ====[ fn shift_spans ]
 
-Shifts spans of all interpolations in `value` by `delta`.
+Shifts spans of all tuples, interpolations, and type seats in `value` by `delta`.
 
 ====[ fn find_interp_in_value ]
 
 Finds the byte offset of the first interpolation in `v`, if any.
+
+====[ fn find_interp_in_tuple ]
+
+Finds the byte offset of the first interpolation in `t`, if any.
 
 ====[ fn find_interp_in_group ]
 

@@ -8,6 +8,9 @@
 //! - (Standard Parsing Facade)
 //!   -| Provides text-to-AST entry points: [`parse_file`], [`parse_value`], [`parse_data_file`].
 //!   -| Bridges lossless CST parsing and typed AST representations.
+//!   -| [`parse_value`] and [`parse_data_file`] both lower cotomet `name { ... }` scopes
+//!    | and bare dotted keys (`a.b: v`) into nested `Tuple`s while leaving `.tmt` markup
+//!    | ([`parse_file`]) keys unsplit.
 //! - (Nexus Errors)
 //!   -| Every entry point refuses a nexus (`@name`, a `::name` declaration, a `::name` connect)
 //!    | that has no primary group, `(args)` or `[content]`, with an error at the nexus: `@name`,
@@ -31,15 +34,19 @@ pub fn parse_file(src: &str) -> Result<tomet_ast::File> {
     tomet_lowering::lower_file(&cst).map_err(|e| e.located_in(src))
 }
 
-/// Parse an entire source string as one `Value` (a data-only `.tmt`
+/// Parse an entire source string as one `Value` (a cotomet value/scope
 /// document -- no headings, prose, or top-level elements).
+///
+/// Supports `name { ... }` scopes and bare dotted-key expansion identically
+/// to [`parse_data_file`].
 pub fn parse_value(src: &str) -> Result<tomet_ast::Value> {
     let root = tomet_cst_parser::parse_cst_value(src);
     tomet_lowering::lower_value(&root).map_err(|e| e.located_in(src))
 }
 
 /// Parse an entire source string as a standalone cotomet data file (`.ctmt`):
-/// optional `::declaration` header at the top, followed by `key: value` map entries.
+/// optional `::declaration` header at the top, followed by `key: value` entries
+/// and `name { ... }` scopes (with bare dotted-key expansion).
 pub fn parse_data_file(src: &str) -> Result<tomet_ast::File<tomet_ast::Value>> {
     let trimmed = src.trim_start();
     if trimmed.is_empty()
@@ -96,6 +103,8 @@ pub fn parse_data_file(src: &str) -> Result<tomet_ast::File<tomet_ast::Value>> {
             }
             header.push(d);
             last_decl_end = usize::from(child.text_range().end());
+        } else if !seen_body && child.kind() == tomet_cst::SyntaxKind::ERROR {
+            return Err(tomet_lowering::lower_error(&child).located_in(src));
         } else if !matches!(
             child.kind(),
             tomet_cst::SyntaxKind::WHITESPACE

@@ -1,24 +1,90 @@
-@table
-|[ literal         ][ sugar  ]
-|[ `string()`      ][ ""     ]
-|[ `int()`         ][ 1, ... ]
-|[ `(a, b)`        ][        ]
-|[ `enum()`        ][        ]
-|[ `true`, `false` ][        ]
-|[ `@name`         ][        ]
-|[ `var.xxx`       ][        ]
-|[ `self::meta`    ][        ]
-|[ `self.xxx`      ][        ]
-
 =[ .ctmtファイル ]
 
-ルートがData空間であるファイル。
-他のシリアライズ言語と遜色なく書け、tometの表現をある程度使用可能である(standalone profileがデフォルト)。
-そのため、tometとの親和性が高く、@linkなどリンクを共通の枠組みで処理可能である。
+`cotomet`（`.ctmt`）は、名前空間・セクション骨格としての **Scope 層（`{ ... }` とファイル全体のルート Scope）** と、値表現としての **Value 層（`(...)` タプル・`Call`・スカラー）** から成る 2 層構造のデータ言語である。
+先頭には `::kind(...)` や `::meta(...)` などの宣言（`::name(args){data}`）を置ける。
 
-==[ 明確な欠点 ]
+==[ 2層構造（Scope と Value） ]
 
--. | 表現力があるが、複雑
-   | Tometの構文(`@`や`$`、`[]|`含め)を理解する必要がある。
--. | Call(コントラスタ)が書けてしまうため、そのファイルを所有するアプリ側がそのCallの定義(Schema)をどこかに書かない限り、
-   | 他のアプリが値を取得したい際には、番号で指定する必要がある。
+@table
+|[ 層       ][ 構文                    ][ 置けるもの                                      ]
+|[ Scope 層 ][ ルート / `name { ... }` ][ `key: value`、子 `name { ... }`（無名値は不可） ]
+|[ Value 層 ][ `(...)` / `Call` / 値   ][ 従来の位置要素、`key: value`、`Call`、スカラー  ]
+
+- **Scope（`{ ... }`）は名前空間専用のコンテナであり、値ではない。**
+  - 値の開始位置（`book: { ... }`）や `(...)` タプル・`Call` 引数の内側（`a: (b { c: 1 })`）に `{ ... }` を書くことはできない（構文エラー）。
+  - 値空間に `{ ... }` が現れないため、`(...)`（値としてのタプル）と `{ ... }`（名前空間としての Scope）の曖昧さが構造的に起きない。
+- ファイル先頭の宣言 `::name(args){data}` に付く `{data}` は宣言の二次グループであり、Scope ではない。
+
+==[ Scope 構文ルール ]
+
+- **コロンなし**: `name { ... }` が正規形。`name: { ... }` はエラーとなる。
+- **Scope 名**:
+  - 通常の識別子（`book`）
+  - ドット区切り名（`ui.markers`）
+  - クォートされた名前（`"a/b"`。空文字列 `""` は不可）
+- **空の Scope**: `book {}` やコメントのみの `book { // ... }` は有効であり、Lowering 後は空の `Tuple`（`()`）になる。
+- **区切り**: エントリ間は改行または `,` で区切る（1 行に区切りなしで並べることはできない）。
+
+==[ ドットキー展開とクォートキー ]
+
+- Lowering 層で、裸のドットキー（`ui.markers.enable: true` および `(...)` 内の裸のドットキー）と Scope（`ui.markers { enable: true }`）は階層的な `Tuple` へ展開される。
+- したがって次の 3 つは意味論的に等価となる：
+
+```ctmt
+`` ui.markers.enable: true
+``
+`` ui.markers {
+``   enable: true
+`` }
+``
+`` ui {
+``   markers {
+``     enable: true
+``   }
+`` }
+```
+
+- `.` を文字通りキー名に含めたい場合は `"a.tmt": ...` や `"a.b" { ... }` のようにクォートする。クォートされたキー／Scope 名、および数値キー（`1.0: ...`）はドット分割されない。
+- `.tmt` 本文の `@name(...)` / `{...}` や `::name(...)` 宣言ヘッダはドットキー展開の対象外（`.ctmt` の本体およびその内部の `(...)` / `Call` 値のみが展開される）。
+
+==[ Scope のマージと衝突エラー ]
+
+Scope はドットパスの構文糖衣であるため、同じ親パス・同じ Scope の再オープン（分割記述）はマージを許可する。
+
+- **許可される併用**:
+  - `ui.markers { enable: true }` と `ui.hero_chips: (...)`
+  - `book { title: "a" }` と `book { lang: en }`
+  - `book {}`（空 Scope）と `book { title: "a" }`
+- **エラーとなる衝突**:
+  -. **同じリーフキーへの重複束縛**: `book { title: "a" }` と `book.title: "b"`、または `book { title: "a" }` と `book { title: "b" }`
+  -. **値と Scope の衝突**: `book: "foo"` と `book { title: "a" }`、`a.b: 1` と `a.b.c: 2`（およびその逆順）
+
+==[ 記述例（`shelf.ctmt`） ]
+
+```ctmt
+`` book {
+``   title: "tomet-shelf docs"
+``   lang:  en
+``   dest:  dist
+`` }
+``
+`` build {
+``   base:    "/tomet-shelf"
+``   kinds:   ("*", "!config", "!blueprint", "!vocabulary")
+``   routing: id
+`` }
+``
+`` ui.markers {
+``   enable:        true
+``   strikethrough: true
+``   custom: (
+``     fire: @icon(flame, color: "#f97316")
+``   )
+`` }
+``
+`` ui.hero_chips: (
+``   (status, label: "Status")
+``   (updated, format: "YYYY-MM-DD")
+``   (author, label: "Author")
+`` )
+```

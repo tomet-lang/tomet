@@ -19,9 +19,9 @@
 //! -| **A bare scalar is not typed here.** `none`, `auto`, `true`, `false` and a
 //!  | number are the highlight query's business, decided from the node's
 //!  | text, so the tree has one `scalar` node for all of them.
-//! -| **A top-level bare value is accepted.** A `.ctmt` file is `key: value`
-//!  | entries only (`cotomet_syntax::parse_file`); the grammar reads a stray
-//!  | value as the value it is.
+//! -| **A top-level bare value is accepted.** A `.ctmt` file is `name { ... }`
+//!  | scopes and `key: value` entries (`cotomet::parse_file`); the grammar reads a stray
+//!  | value at top level as the value it is, while refusing bare values inside a `scope`.
 //! -| **A declaration may stand anywhere an entry may.** The parser reads
 //!  | `::name(args){data}` only before the first entry; the grammar has no
 //!  | notion of "before", so one after an entry is read as a declaration too.
@@ -32,6 +32,12 @@
 //! `(args)`. The `(args)` are the primary group and are required, even empty
 //! (`::meta()`); `::meta{ a: 1 }` and a bare `::meta` are errors in the parser
 //! and in the grammar alike.
+//!
+//! A scope is `name { ... }` (colon-less, where `name` is bare/dotted or
+//! quoted), allowed at top level and nested inside another scope, holding
+//! `key: value` pairs and inner scopes (empty `{}` is allowed). `{ ... }` is
+//! a scope container, not a value, so `name: { ... }` and scopes inside
+//! `(...)` tuples, calls, or declaration arguments are syntax errors.
 
 use tree_sitter_language::LanguageFn;
 
@@ -283,5 +289,96 @@ mod tests {
         ] {
             Query::new(&LANGUAGE.into(), src).expect("query compiles");
         }
+    }
+
+    #[test]
+    fn a_scope_accepts_pairs_nested_scopes_and_empty_blocks() {
+        assert_eq!(
+            sexp("book {\n  title: \"x\"\n}\n"),
+            "(source_file (scope name: (name) (pair key: (key) value: (string))))"
+        );
+        assert_eq!(
+            sexp("ui.markers {\n  enable: true\n}\n"),
+            "(source_file (scope name: (name) (pair key: (key) value: (scalar (word)))))"
+        );
+        assert_eq!(
+            sexp("\"a/b\" { c: 1 }\n"),
+            "(source_file (scope name: (quoted_name) (pair key: (key) value: (scalar (word)))))"
+        );
+        assert_eq!(sexp("empty {}\n"), "(source_file (scope name: (name)))");
+        assert_eq!(
+            sexp("notes {\n  // only a comment\n}\n"),
+            "(source_file (scope name: (name) (comment)))"
+        );
+        assert_eq!(
+            sexp("ui {\n  markers {\n    enable: true\n  }\n}\n"),
+            "(source_file (scope name: (name) (scope name: (name) (pair key: (key) value: (scalar (word))))))"
+        );
+
+        let shelf = r##"book {
+  title: "tomet-shelf docs"
+  lang:  en
+  dest:  dist
+}
+
+build {
+  base:    "/tomet-shelf"
+  kinds:   ("*", "!config", "!blueprint", "!vocabulary")
+  routing: id
+}
+
+ui.markers {
+  enable:        true
+  strikethrough: true
+  custom: (
+    fire: @icon(flame, color: "#f97316")
+  )
+}
+
+ui.hero_chips: (
+  (status, label: "Status")
+  (updated, format: "YYYY-MM-DD")
+  (author, label: "Author")
+)
+"##;
+        let tree = parse(shelf);
+        assert!(
+            !tree.root_node().has_error(),
+            "shelf.ctmt-style scopes -> {}",
+            tree.root_node().to_sexp()
+        );
+    }
+
+    #[test]
+    fn a_scope_is_rejected_after_colon_and_inside_value_containers() {
+        for bad in [
+            "book: { title: \"x\" }\n",
+            "a: (b { c: 1 })\n",
+            "a: call(b { c: 1 })\n",
+            "::meta(b { c: 1 })\n",
+            "::meta(a: 1){ b { c: 1 } }\n",
+            "book { stray }\n",
+            "book {\n  title: \"x\"\n",
+        ] {
+            let tree = parse(bad);
+            assert!(
+                tree.root_node().has_error(),
+                "expected syntax error for {bad:?} -> {}",
+                tree.root_node().to_sexp()
+            );
+        }
+    }
+
+    #[test]
+    fn highlights_name_scopes_distinctly_without_capturing_quoted_name_as_string() {
+        let captured = highlights("book {\n  title: \"x\"\n}\n\"a/b\" {\n  c: 1\n}\n");
+        assert!(captured.contains(&("type".into(), "book".into())));
+        assert!(captured.contains(&("type".into(), "\"a/b\"".into())));
+        assert!(captured.contains(&("property".into(), "title".into())));
+        assert!(captured.contains(&("property".into(), "c".into())));
+        assert!(captured.contains(&("string".into(), "\"x\"".into())));
+        assert!(!captured.contains(&("string".into(), "\"a/b\"".into())));
+        assert!(!captured.contains(&("property".into(), "book".into())));
+        assert!(!captured.contains(&("property".into(), "\"a/b\"".into())));
     }
 }

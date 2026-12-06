@@ -1,8 +1,8 @@
 ::kind(api)
 ::meta(
   crate:        tomet-workspace
-  dependencies: list(tomet-ast, tomet-ast-parser, tomet-config, tomet-declaration, tomet-expr, tomet-formatter, tomet-indexer, tomet-load-config, tomet-printer, tomet-search, tomet-semantics, tomet-transform, tomet-tree)
-  dependents:   list(tomet-cli, tomet-load, tomet-tests)
+  dependencies: (tomet-ast, tomet-ast-parser, tomet-config, tomet-declaration, tomet-eval, tomet-expr, tomet-indexer, tomet-load-config, tomet-position, tomet-printer, tomet-query, tomet-scalar, tomet-semantics, tomet-span, tomet-transform, tomet-vault)
+  dependents:   (tomet-cli, tomet-load, tomet-tests)
 )
 
 =[ tomet-workspace ]
@@ -15,7 +15,9 @@ Provides:
 - (refactor) Refactoring pipeline across `.tmt` files.
 - (structural) Structural search & replace engine across a workspace.
 - (batch_meta) Batch metadata update engine.
-- (blueprint) Blueprint discovery and document instantiation.
+- (blueprint) Blueprint discovery and document instantiation, its type seats filled from the vault's
+
+clock and random source (\[`source_for`\]).
 
 ==[ Module batch_meta ]
 
@@ -37,13 +39,12 @@ A vault declares its blueprints in its config, as a list of paths, and
 each blueprint names itself with `::blueprint(X)`. Nothing is derived
 from a filename and nothing is searched for by convention.
 
-That is a change from what this did, and the reason is in this
-feature's own history. Lookup used to try `templates/`,
-`.tomet/templates/` and `docs/examples/blueprints/`, times three
-filename spellings -- which is how `docs/docs.settings.tmt` came to
-point at a file that does not exist and still resolve: the misses
-were invisible and one hit. Folding that to a single convention made
-the surface smaller but kept the silence. A declared list moves the
+The reason is the silence a search has. A lookup that tries
+`templates/`, `.tomet/templates/` and `docs/examples/blueprints/`,
+times three filename spellings, lets a settings file point at a file
+that does not exist and still resolve: the misses are invisible and
+one hits. Folding that to a single convention would make the surface
+smaller but keep the silence. A declared list moves the
 error to the declaration: a path that is not there is reported once,
 where it is written, instead of at every document that wanted it.
 
@@ -63,7 +64,25 @@ A new document made from a blueprint, not yet written anywhere.
 
 ====[ struct Created ]
 
-A new document written to disk by [`create_file_from_blueprint`].
+A new document written to disk by \[`create_file_from_blueprint`\].
+
+====[ struct SeatsNotFilled ]
+
+A blueprint that cannot be made into a document, because some of its type seats cannot be
+filled. Nothing is made from it and nothing is written.
+
+This is the error \[`instantiate_blueprint_file`\] and \[`create_file_from_blueprint`\] fail with
+for that cause, found with `downcast_ref` on the \[`anyhow::Error`\]; its `Display` is every
+problem on a line of its own, in the form `tomet check` reports them, and a last line that
+counts them.
+
+====[ struct LocatedSeatProblem ]
+
+A seat that cannot be filled, and where it is written in the blueprint file.
+
+====[ struct Applied ]
+
+The result of applying a blueprint to an existing file on disk.
 
 ===[ Functions ]
 
@@ -72,7 +91,7 @@ A new document written to disk by [`create_file_from_blueprint`].
 Every blueprint `config` declares, as `(name, path)`, sorted by name.
 
 A declared path that is missing or does not name itself is skipped
-here and reported by [`declaration_errors`]; listing and creating
+here and reported by \[`declaration_errors`\]; listing and creating
 should not fail wholesale because one entry rotted.
 
 ====[ fn declaration_errors ]
@@ -86,29 +105,66 @@ Reported at the declaration, which is the whole point of declaring.
 
 The blueprint named `name`, among the ones `config` declares.
 
+====[ fn source_for ]
+
+The clock and the random source a blueprint's `default: auto` is made from: the real ones, with
+the moment written in the offset the settings give `created` (or `modified`), UTC if neither
+has one.
+
 ====[ fn instantiate_blueprint_file ]
+
+Instantiates a blueprint file into formatted Tomet source text for the new
+document `target`, a path relative to the vault, with the real clock and random source
+(\[`source_for`\]).
+
+See \[`instantiate_blueprint_file_with`\], which is this with the source given.
+
+====[ fn instantiate_blueprint_file_with ]
 
 Instantiates a blueprint file into formatted Tomet source text for the new
 document `target`, a path relative to the vault.
 
 `vars` are the values passed to `tomet new --var key=value`, read in the
-blueprint as `${var.key}`. A name nothing declares is refused, and so is a
-variable that has neither a value nor a `default`: the blueprint's `::vars`
-(over the vault's) says which there are. The document being created is `self`, so `${self.filename}` is the new file's
-name. `${generate.now()}` is written in the offset the settings give
-`created` (or `modified`), UTC if neither has one.
+blueprint as `$(var.key)`. A name nothing declares is refused, and so is a
+variable that has neither a value nor a `default`: the blueprint's `::var`
+(over the vault's) says which there are. The document being created is
+`self`, so `$(self::filename)` is the new file's name.
+
+Every type seat (`<$uuid(default: auto)>`) is filled from its own source, and `source` is
+where the `default: auto` ones come from. A seat that cannot be filled fails the making with
+\[`SeatsNotFilled`\], which says every one of them.
 
 An expression that has no value stays in the new document as written, so
 the person who made it can see what was left to fill in; each one is also
-returned in [`Instantiation::unfilled`], so the caller can say so.
+returned in \[`Instantiation::unfilled`\], so the caller can say so.
 
 ====[ fn create_file_from_blueprint ]
 
+Creates a new document from a blueprint and writes it to disk, with the real clock and random
+source (\[`source_for`\]).
+
+See \[`create_file_from_blueprint_with`\], which is this with the source given.
+
+====[ fn create_file_from_blueprint_with ]
+
 Creates a new document from a blueprint and writes it to disk.
 
-What the document was left to fill in is in [`Created::unfilled`]; it is
+What the document was left to fill in is in \[`Created::unfilled`\]; it is
 written anyway, since the expressions are still there to be filled in by
-hand.
+hand. A type seat that cannot be filled is not like that: it fails the making with
+\[`SeatsNotFilled`\], and then nothing is written -- no file, and no directory made for one.
+
+====[ fn apply_blueprint_to_file ]
+
+Applies a blueprint to an existing document on disk, with the real clock and random source (\[`source_for`\]).
+
+If `blueprint_name` is `None`, extracts the blueprint name from the document's `::kind`.
+
+====[ fn apply_blueprint_to_file_with ]
+
+Applies a blueprint to an existing document on disk with the given `source`.
+
+If `blueprint_name` is `None`, extracts the blueprint name from the document's `::kind`.
 
 ==[ Module diff ]
 
@@ -154,7 +210,7 @@ being migrated away from.
 
 ====[ fn refactor_file ]
 
-Applies configured refactoring transformations to a parsed [`File`].
+Applies configured refactoring transformations to a parsed \[`File`\].
 
 ====[ fn refactor_source ]
 
@@ -164,7 +220,7 @@ Refactors source text, returning the transformed and formatted text alongside th
 the whole file back, and `tomet_ast` has no comment node at all --
 `//` and `/* */` exist in the source text and nowhere in the tree, so
 anything that round-trips through the AST loses them. Measured, not
-assumed: a file carrying `::meta{ type: note }` and a `//` line comes
+assumed: a file carrying `::meta(type: note)` and a `//` line comes
 back with the comment gone.
 
 The counting half is sound, because it counts rule hits rather than a

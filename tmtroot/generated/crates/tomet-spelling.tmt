@@ -1,0 +1,135 @@
+::kind(api)
+::meta(
+  crate:        tomet-spelling
+  dependencies: (tomet-scalar, tomet-type)
+  dependents:   (serde_cotomet, tomet-ast, tomet-edit, tomet-formatter, tomet-merge, tomet-printer, tomet-spec, tomet-tests, tomet-validator-blueprint, tomet-validator-core)
+)
+
+=[ tomet-spelling ]
+
+How a map key and a string are spelled so that the parser reads back what was written.
+
+A key or a string has more than one spelling: bare, or inside `"..."`. A writer picks the bare
+one only where the parser reads it as the same text and the quoted one everywhere else, so what
+the parser reads is the truth and this crate states it once for every writer.
+
+- `is_name`: a name the parser reads as one name where a name is expected: an element's
+
+`@name(`, an interpolation call's `$name(`.
+
+- `write_key` / \[`key_text`\]: a `.tmt` map key, bare when \[`is_bare_key`\] says the parser
+
+reads it as itself.
+
+- `write_cotomet_key` / \[`cotomet_key_text`\]: a cotomet (`.ctmt`) map key, bare when
+
+\[`is_bare_cotomet_key`\] says the parser reads it as a single unsplit key (quoting bare dotted
+names such as `"a.tmt"`, which otherwise expand into nested maps, while keeping numeric keys
+such as `1.0` bare).
+
+- `write_scalar` / \[`scalar_spelling`\]: any scalar. What is bare is \[`Scalar::bare`\]'s; this
+
+adds the quotes of a text and the call of a float with no finite value.
+
+- `write_scalar_string` / \[`string_spelling`\]: a string value, bare when no other value could be
+
+read from the same text.
+
+- `write_quoted` / \[`quoted_text`\]: a string inside `"..."`, whatever it holds.
+- `fence_line_requires_marker`: whether a line inside a fenced code block requires a line
+
+marker (` `` `) to avoid being read as a line marker or closing fence.
+
+==[ Functions ]
+
+===[ fn is_bare_key ]
+
+Whether `key` is read back as itself when written without quotes in `.tmt`.
+
+A bare key is one of:
+
+- `true`, `false`, `none` or `auto`;
+- a number made of digits, or digits, a `.` and digits (`2024`, `1.0`);
+- a [name](is_name) (which in `.tmt` may contain `.`, such as `url.wiki`).
+
+A key with any other character, a non-ASCII letter included, is quoted.
+
+===[ fn is_bare_cotomet_key ]
+
+Whether `key` is read back as a single unsplit key when written without quotes in cotomet
+(`.ctmt` / `serde_cotomet`).
+
+Like \[`is_bare_key`\], except that bare dotted names (`a.b`, `a.1`, `true.a`) expand into
+nested maps during cotomet lowering and therefore must be quoted when meant as a single
+literal key. Numeric keys (`2024`, `1.0`) and value keywords (`true`, `false`, `none`, `auto`)
+are not split and stay bare.
+
+===[ fn is_name ]
+
+Whether `name` is read as one name: an ASCII letter or `_`, then ASCII letters, digits, `_`, `-`
+and `.`, where each `.` has a name part right after it, and no run of digits that opens a token
+(after a `_`, `-` or `.`) is followed by `.` and a digit, which reads as a float. A lone `true`,
+`false`, `none` or `auto` is a value and not a name.
+
+===[ fn write_key ]
+
+Writes a `.tmt` map key: bare when \[`is_bare_key`\], inside `"..."` otherwise.
+
+===[ fn key_text ]
+
+\[`write_key`\] as an owned string.
+
+===[ fn write_cotomet_key ]
+
+Writes a cotomet (`.ctmt`) map key: bare when \[`is_bare_cotomet_key`\], inside `"..."` otherwise.
+
+===[ fn cotomet_key_text ]
+
+\[`write_cotomet_key`\] as an owned string.
+
+===[ fn write_quoted ]
+
+Writes `s` as a `"..."` string, with `\"`, `\\`, `\n`, `\r`, `\t` escapes.
+
+===[ fn quoted_text ]
+
+\[`write_quoted`\] as an owned string: `s` inside `"..."` whatever it holds.
+
+===[ fn write_scalar_string ]
+
+Writes a string value: bare where the same text could be read as nothing else, inside `"..."`
+where it could be a number, a keyword, an empty or padded text, or holds a delimiter, a quote or
+a control character, or opens with a character that starts something, or holds a `<$`, which
+begins a type seat wherever it stands.
+
+A datetime (`2026-06-17T05:52:44Z`) holds a `:`, which would have it quoted; it is written bare,
+because the parser reads it bare as the same text. This is the one place this crate asks the
+type crate a question.
+
+===[ fn write_scalar ]
+
+Writes a scalar as source the parser reads back as the same scalar: the bare word of
+\[`Scalar::bare`\] where it has one, a text by \[`write_scalar_string`\], and a float with no finite
+value as the call that makes one, `float(nan)`, `float(inf)`, `float(-inf)`.
+
+===[ fn scalar_spelling ]
+
+\[`write_scalar`\] as an owned string.
+
+===[ fn string_spelling ]
+
+\[`write_scalar_string`\] as an owned string.
+
+===[ fn fence_line_requires_marker ]
+
+Whether `line` requires a line marker (` `` `) when written inside a fenced code block
+with an opening fence of length `fence_len`.
+
+Written bare, a line whose leading run of backticks is:
+
+- exactly 2 (`run == 2`) would be read as a line marker, stripping the two backticks;
+- at least `fence_len` and followed only by whitespace (`run >= fence_len && line[run..].trim().is_empty()`)
+
+would close the fence early.
+
+Every other line can be written bare.

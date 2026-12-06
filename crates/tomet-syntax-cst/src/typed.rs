@@ -84,6 +84,7 @@ define_ast_node!(CstIdGroup, ID_GROUP);
 define_ast_node!(CstInterpExpr, INTERP_EXPR);
 define_ast_node!(CstEscape, ESCAPE);
 define_ast_node!(CstBody, BODY);
+define_ast_node!(CstScope, SCOPE);
 define_ast_node!(CstMapEntry, MAP_ENTRY);
 define_ast_node!(CstSeqItem, SEQ_ITEM);
 define_ast_node!(CstError, ERROR);
@@ -262,6 +263,27 @@ impl CstArgs {
 impl CstValueData {
     pub fn entries(&self) -> impl Iterator<Item = CstMapEntry> {
         self.syntax().children().filter_map(CstMapEntry::cast)
+    }
+}
+
+impl CstScope {
+    /// The scope name token's text, quotes included when it is a string.
+    pub fn name(&self) -> Option<String> {
+        self.syntax()
+            .children_with_tokens()
+            .find_map(|e| e.into_token())
+            .filter(|t| !t.kind().is_trivia())
+            .map(|t| t.text().to_string())
+    }
+
+    /// Direct `MAP_ENTRY` children of this scope.
+    pub fn entries(&self) -> impl Iterator<Item = CstMapEntry> {
+        self.syntax().children().filter_map(CstMapEntry::cast)
+    }
+
+    /// Direct nested `SCOPE` children of this scope.
+    pub fn scopes(&self) -> impl Iterator<Item = CstScope> {
+        self.syntax().children().filter_map(CstScope::cast)
     }
 }
 

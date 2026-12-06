@@ -113,7 +113,7 @@ fn offset_interpolation(interp: &mut Interpolation, base: usize) {
     offset_expr(&mut interp.expr, base);
 }
 
-fn offset_expr(expr: &mut InterpExpr, base: usize) {
+pub(crate) fn offset_expr(expr: &mut InterpExpr, base: usize) {
     expr.span = Span::new(base + expr.span.start, base + expr.span.end);
     match &mut expr.kind {
         InterpExprKind::Identifier(_)

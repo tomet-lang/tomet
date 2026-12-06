@@ -3,22 +3,24 @@
 // see `src/lib.rs` for what it simplifies and `tests/src/cotomet.rs` (in the
 // `tomet-tests` package) for how drift from the parser is caught.
 //
-// A standalone cotomet file (`.ctmt`) is `key: value` lines. Entries end at a
-// newline or a `,`; a value is a quoted string, a `(...)`
-// tuple, a `name(...)` call (`list(string)` among them), or a bare scalar, which may hold spaces
-// (`hello world`) and stops at a `,` `)` `}` or a `//` comment.
+// A standalone cotomet file (`.ctmt`) is colon-less `name { ... }` scopes and
+// `key: value` lines. Entries end at a newline or a `,`; a value is a quoted
+// string, a `(...)` tuple, a `name(...)` call (`list(string)` among them), or a
+// bare scalar, which may hold spaces (`hello world`) and stops at a `,` `)` `}`
+// or a `//` comment. A `{ ... }` block is always a Scope (or a declaration's
+// secondary `{data}` map), never a value.
 //
 // A file may open with declarations about itself: `::name`, then `(args)`
 // and optionally a `{map}`, on one line (`::kind(catalog, 2)`,
 // `::meta(title: "x")`). The `(args)` are required, even when empty
 // (`::meta()`). The parser wants them before the first entry; the grammar
-// accepts one wherever an entry may stand.
+// accepts one wherever a top-level entry may stand.
 //
 // A key and the first word of a bare scalar are the same token (`word`), and
-// the token after it says which it was: `:` makes it a key, `(` a callee.
-// That is a one-token decision for the parser, so the grammar needs no
-// external scanner. The same goes for a quoted string, which is a key when a
-// `:` follows it.
+// the token after it says which it was: `:` makes it a key, `(` a callee, `{`
+// a scope. That is a one-token decision for the parser, so the grammar needs
+// no external scanner. The same goes for a quoted string, which is a key when
+// a `:` follows it and a scope name when a `{` follows it.
 //
 // The words of a scalar are not typed here (`none`, `auto`, `true`, a number): the
 // highlight query does that from the node's text.
@@ -36,9 +38,27 @@ module.exports = grammar({
   extras: ($) => [/[ \t\r]+/, $.comment],
 
   rules: {
-    source_file: ($) => repeat($._item),
+    source_file: ($) => repeat($._root_item),
 
-    _item: ($) => choice($.declaration, $.pair, $._bare_value, ",", $._newline),
+    _root_item: ($) => choice($.declaration, $.scope, $._value_item),
+
+    _value_item: ($) => choice($.pair, $._bare_value, ",", $._newline),
+
+    // `name { ... }` / `"a/b" { ... }`: a colon-less namespace scope holding
+    // pairs and nested scopes (empty `{}` allowed). Never allowed as a value
+    // after `:` or inside `(...)`.
+    scope: ($) =>
+      seq(
+        field(
+          "name",
+          choice(alias($.word, $.name), alias($.string, $.quoted_name)),
+        ),
+        "{",
+        repeat($._scope_item),
+        "}",
+      ),
+
+    _scope_item: ($) => choice($.pair, $.scope, ",", $._newline),
 
     // `::name(args){data}`. The `::` is its own token: where an entry may
     // start it is read as the sigil, and after a key it is two `:` as before.
@@ -57,14 +77,9 @@ module.exports = grammar({
       ),
 
     // The `(...)` of a declaration, the `(` right after the name. Its entries
-    // are read as a map's are: `key: value` pairs and bare values, as in
+    // are read as a tuple's are: `key: value` pairs and bare values, as in
     // `::meta(title: "x")` and `::kind(catalog, 2)`.
-    arguments: ($) =>
-      seq(
-        token.immediate("("),
-        repeat(choice($.pair, $._bare_value, ",", $._newline)),
-        ")",
-      ),
+    arguments: ($) => seq(token.immediate("("), repeat($._value_item), ")"),
 
     _newline: (_) => /\n/,
 
@@ -92,12 +107,11 @@ module.exports = grammar({
     _bare_value: ($) =>
       choice($.string, $.tuple, $.call, alias($._bare_scalar, $.scalar)),
 
-    // `(a, b)` / `(k: v)`: a tuple, the one container of the language.
-    // Holds named and unnamed entries.
-    tuple: ($) =>
-      seq("(", repeat(choice($.pair, $._bare_value, ",", $._newline)), ")"),
+    // `(a, b)` / `(k: v)`: a tuple, the one value container of the language.
+    // Holds named and unnamed entries (never scopes).
+    tuple: ($) => seq("(", repeat($._value_item), ")"),
 
-    map: ($) => seq("{", repeat($._item), "}"),
+    map: ($) => seq("{", repeat($._value_item), "}"),
 
     // `name(arg, ...)`, the `(` right after the name. Arguments may
     // run over several lines and hold named and unnamed entries.
@@ -105,7 +119,7 @@ module.exports = grammar({
       seq(
         field("function", alias($.word, $.name)),
         token.immediate("("),
-        repeat(choice($.pair, $._bare_value, ",", $._newline)),
+        repeat($._value_item),
         ")",
       ),
 

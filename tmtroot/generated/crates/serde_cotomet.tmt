@@ -1,8 +1,8 @@
 ::kind(api)
 ::meta(
   crate:        serde_cotomet
-  dependencies: list(tomet-ast, tomet-ast-parser)
-  dependents:   list(cotomet)
+  dependencies: (tomet-ast, tomet-ast-parser, tomet-scalar, tomet-spelling)
+  dependents:   (cotomet, tomet-cache)
 )
 
 =[ serde_cotomet ]
@@ -13,24 +13,30 @@ Serde support for cotomet: read a cotomet document into a Rust type and write a
 Rust type out as one. The language itself is `cotomet`; depend on
 `cotomet` instead unless you are a crate below it.
 
+Input documents may use cotomet scopes (`book { ... }`, `ui.markers { ... }`) and bare
+dotted keys (`ui.markers.enable: true`), which expand into nested maps before
+deserialization. When writing values out, \[`to_string`\] / \[`print_value`\] quote literal
+keys containing `.` (such as `"a.tmt"`) so `to_string` -> `from_str` round-trips
+without unintended path expansion, while numeric keys (`1.0`) stay bare.
+
 ==[ Key Functions ]
 
 - (from_str) Parse a cotomet data document into a Rust type via Serde.
 - (to_string) Render a Rust type into cotomet data text via Serde.
-- (from_value) Convert a [`Value`] into a Rust type via Serde deserializer.
-- (to_value) Convert a Rust type into a [`Value`] via Serde serializer.
+- (from_value) Convert a \[`Value`\] into a Rust type via Serde deserializer.
+- (to_value) Convert a Rust type into a \[`Value`\] via Serde serializer.
 
 ==[ Errors ]
 
-[`Error::Syntax`] is text that is not cotomet, with a line and column.
-[`Error::Data`] is a value that does not fit the Rust type, with the path
+\[`Error::Syntax`\] is text that is not cotomet, with a line and column.
+\[`Error::Data`\] is a value that does not fit the Rust type, with the path
 from the document root to that value, written the way the document spells
 it: `bookmarks[1].path: invalid type: integer `1`, expected a string`. A
 key that is not a bare identifier is quoted (`"a/b"[1]`), and so is one that holds a
-`.`, which would read as a step (`"a.tmt".source`). An enum
+`.` so it is not read as two steps (`"a.tmt".source`, `"1.0".source`). An enum
 variant is a key (`effect.Blur`). A `missing field` error is at the map
 that lacks the field. There is no line or column on a data error, because a
-[`Value`] carries no positions.
+\[`Value`\] carries no positions.
 
 ==[ Module de ]
 
@@ -57,26 +63,16 @@ One step from a map or sequence down to a value inside it.
 ==[ Module print ]
 
 Renders a `Value` back into cotomet data text:
-a top-level map is written as bare `key: value` lines (no enclosing braces);
-nested maps use `{ ... }`, and a sequence prints as `list(...)`.
+a top-level tuple whose entries all have names is written as bare `key: value`
+lines (no enclosing parentheses); any other tuple is `( ... )`, with `key: value`
+for a named entry and the value alone for an unnamed one.
+
+Map keys are spelled via \[`tomet_spelling::write_cotomet_key`\] so literal keys
+containing `.` (such as `"a.tmt"`) are quoted instead of expanding as bare dotted paths.
 
 ===[ Functions ]
 
 ====[ fn print_value ]
-
-====[ fn write_float ]
-
-====[ fn float_text ]
-
-====[ fn is_ident_char ]
-
-====[ fn write_scalar_string ]
-
-====[ fn write_key ]
-
-====[ fn key_text ]
-
-====[ fn quoted_text ]
 
 ==[ Module ser ]
 

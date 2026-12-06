@@ -112,7 +112,8 @@ mod tests {
 
     #[test]
     fn leaves_a_formatted_file_alone() {
-        let src = "// header\n\"tmtroot/a.tmt\": \"../a.tmt\"\n\nm: {\n  x: 1\n}\n";
+        let src = "// header\n\"tmtroot/a.tmt\": \"../a.tmt\"\n\nm {\n  x: 1\n}\n";
+        assert!(tomet_ast_parser::parse_data_file(src).is_ok());
         assert_eq!(format_data_source(src), src);
     }
 
@@ -150,6 +151,7 @@ mod tests {
         for src in [
             "a: 1  \n\n\n  b: (1,  2)   \n",
             "m: (\n  x: 1   \n\n\n  y: \"s  \n  t\"  \n)\n",
+            "book {\n  title: \"a\"  \n}\n\nui.markers {\n  enable: true  \n}\n",
             "// only a comment   \n\n\n",
             "\"k  \": \"v \r\n w\"\r\n",
             "",

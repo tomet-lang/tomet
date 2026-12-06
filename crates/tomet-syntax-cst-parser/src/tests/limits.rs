@@ -83,3 +83,32 @@ fn the_tree_stays_lossless_past_the_limit() {
         assert!(same, "{name}: the tree must hold every character");
     }
 }
+
+#[test]
+fn scope_nesting_respects_max_depth_and_stays_lossless() {
+    let scope_shape = |n: usize| format!("{}x: 1{}\n", "s { ".repeat(n), " }".repeat(n));
+
+    let at_limit = scope_shape(MAX_DEPTH);
+    let (lossless_at_limit, too_deep_at_limit) = on_small_stack(move || {
+        let root = crate::parse_cst_value(&at_limit);
+        (
+            root.text().to_string() == at_limit,
+            root.descendants().any(|d| d.kind() == K::TOO_DEEP),
+        )
+    });
+    assert!(lossless_at_limit);
+    assert!(!too_deep_at_limit);
+
+    for n in [MAX_DEPTH + 2, 10_000] {
+        let src = scope_shape(n);
+        let (lossless, has_too_deep) = on_small_stack(move || {
+            let root = crate::parse_cst_value(&src);
+            (
+                root.text().to_string() == src,
+                root.descendants().any(|d| d.kind() == K::TOO_DEEP),
+            )
+        });
+        assert!(lossless, "scope x{n} must be lossless");
+        assert!(has_too_deep, "scope x{n} must emit TOO_DEEP");
+    }
+}

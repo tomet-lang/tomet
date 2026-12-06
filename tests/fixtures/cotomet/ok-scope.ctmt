@@ -1,0 +1,45 @@
+book {
+  title: "tomet-shelf docs"
+  lang:  en
+  dest:  dist
+}
+
+build {
+  base:    "/tomet-shelf"
+  kinds:   ("*", "!config", "!blueprint", "!vocabulary")
+  routing: id
+  output {
+    format: enum(html, 1)
+    minify: true
+  }
+}
+
+ui.markers {
+  enable:        true
+  strikethrough: true
+  custom: (
+    fire: @icon(flame, color: "#f97316")
+    nested.flag: true
+  )
+}
+
+ui.hero_chips: (
+  (status, label: "Status")
+  (updated, format: "YYYY-MM-DD")
+  (author, label: "Author")
+)
+
+book {
+  subtitle: "Reference"
+}
+
+"a/b" {
+  c: 1
+  "d.e": 2
+}
+
+empty {}
+
+comment_only {
+  // only a comment
+}

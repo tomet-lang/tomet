@@ -1,0 +1,44 @@
+::kind(api)
+::meta(
+  crate:        tomet-id
+  dependencies: (tomet-scalar, tomet-type)
+  dependents:   (tomet-transform, tomet-validator-blueprint)
+)
+
+=[ tomet-id ]
+
+==[ tomet-id ]
+
+The shape of a document's id, whether a text has it, and drawing a new one.
+
+==[ Architecture & Responsibilities ]
+
+- ("One policy")
+
+| A vault says what its ids look like -- a \[`Type`\] that is a `uuid` or a `nanoid`, with
+| the `prefix` and `length` the type carries. Whoever makes an id (`tomet convert`, a
+| blueprint) and whoever holds one to the vault's policy (the validator) ask \[`IdSpec`\],
+| so they cannot disagree about it.
+
+- ("No settings here")
+
+| \[`IdSpec`\] is built from a \[`Type`\]. Reading one from a vault's settings is the
+| caller's, which keeps this crate below the crates that know the settings.
+
+- ("Drawing is random")
+
+| \[`IdSpec::generate`\] is the one place that draws. A caller that needs a fixed result
+| does not call it.
+
+==[ Structs ]
+
+===[ struct IdSpec ]
+
+What a vault's ids look like: the type's prefix, then a body of the form the type gives.
+
+- `uuid`: a UUID, in the 8-4-4-4-12 form (\[`is_uuid`\]); a `uuid` has no length.
+- `nanoid`: a nanoid of the type's length (\[`DEFAULT_LENGTH`\](IdSpec::DEFAULT_LENGTH) when it
+
+gives none), from the letters, digits, `_` and `-`.
+
+No other type is a form an id can have.

@@ -1,11 +1,8 @@
 ::kind(api)
-::meta(
-  crate:        tomet
-  dependencies: list(tomet-ast, tomet-ast-parser, tomet-config, tomet-declaration, tomet-deps, tomet-edit, tomet-formatter, tomet-highlight, tomet-html, tomet-links, tomet-load, tomet-markdown, tomet-merge, tomet-pandoc, tomet-printer, tomet-semantics, tomet-stats, tomet-transform, tomet-typst, tomet-validator, tomet-vault)
-  dependents:   list(tomet-java, tomet-js, tomet-python)
-)
 
-=[ tomet ]
+::meta(crate: tomet, dependencies: (tomet-ast, tomet-ast-parser, tomet-config, tomet-declaration, tomet-deps, tomet-edit, tomet-formatter, tomet-highlight, tomet-links, tomet-load, tomet-merge, tomet-printer, tomet-semantics, tomet-stats, tomet-transform, tomet-validator, tomet-vault), dependents: ())
+
+=[tomet]
 
 The crate to depend on when using Tomet from Rust.
 
@@ -15,19 +12,19 @@ keeping apart. A consumer should not have to know that. This crate only
 re-exports: it holds no logic, and each item below is defined where the
 crate docs of its home say it is.
 
-`apps/*` do not use it. The CLI and LSP need the parts a consumer should
-not: the CST, the lexer, the resolver, the workspace and the TUI. Routing
-them through here would turn this crate into a mirror of the workspace.
-The language bindings (`bindings/python`, `java`, `js`) do use it, which
-is what keeps this surface honest -- what a binding still takes directly
-(`js`: `tomet-transform`) is what is missing here.
+`app` (the CLI) does not use it. It needs the parts a consumer should
+not: the CST, the lexer, the resolver and the workspace. Routing them
+through here would turn this crate into a mirror of the workspace. The
+language bindings (tomet-lang/bindings: `python`, `java`, `js`) do use it,
+which is what keeps this surface honest -- what a binding still takes
+directly (`js`: `tomet-transform`) is what is missing here.
 
-==[ Reading a document ]
+==[Reading a document]
 
-Go through [`Vault`]. It finds the config that governs the file, loads
+Go through \[`Vault`\]. It finds the config that governs the file, loads
 the vocabularies that config declares, parses, and binds names -- the
 four steps that have to happen together. The bare parser is deliberately
-not re-exported: a caller that parses on its own gets a [`File`]
+not re-exported: a caller that parses on its own gets a \[`File`\]
 whose user-vocabulary elements silently do not resolve.
 
 ```no_run
@@ -39,48 +36,19 @@ whose user-vocabulary elements silently do not resolve.
 ```
 
 A caller with no filesystem -- a wasm host, or a binding handed
-vocabulary text -- builds the disk-free [`vault::Vault`] with
+vocabulary text -- builds the disk-free \[`vault::Vault`\] with
 `from_sources` instead. Both go through the same rules for what a
 vocabulary may claim, so they give the same verdicts.
 
-[`parse_value`] is the one bare parse that is exported. It reads a
+\[`parse_value`\] is the one bare parse that is exported. It reads a
 data-only document -- `key: value` entries, no headings, prose or
 top-level elements -- so there is no vocabulary for it to skip.
 
-==[ Features ]
+==[Features]
 
-[`declaration`], [`semantics`], [`transform`] and [`validator`] are always present: they are pure, and
+\[`declaration`\], \[`semantics`\], \[`transform`\] and \[`validator`\] are always present: they are pure, and
 reading a document already depends on the first. Everything that leaves
 the AST is opt-in, so a reader-only consumer
 compiles nothing it does not use. Each feature adds one module:
 
 @table[[ feature    ][ module       ][ from              ]
-[ `deps`      ][ `deps`       ][ `tomet-deps`      ]
-[ `edit`      ][ `edit`       ][ `tomet-edit`      ]
-[ `merge`     ][ `merge`      ][ `tomet-merge`     ]
-[ `parser`    ][ `parser`     ][ `tomet-parser`    ]
-[ `highlight` ][ `highlight`  ][ `tomet-highlight` ]
-[ `html`      ][ `html`       ][ `tomet-html`      ]
-[ `links`     ][ `links`      ][ `tomet-links`     ]
-[ `markdown`  ][ `markdown`   ][ `tomet-markdown`  ]
-[ `typst`     ][ `typst`      ][ `tomet-typst`     ]
-[ `pandoc`    ][ `pandoc`     ][ `tomet-pandoc`    ]
-[ `format`    ][ `mod@format` ][ `tomet-formatter` ]
-[ `printer`   ][ `printer`    ][ `tomet-printer`   ]
-[ `stats`    ][ `stats`      ][ `tomet-stats`     ]]
-
-`links` is link @em[resolution] only -- [`links::VaultLinkIndex`] and
-[`links::collect_links`]. The broken-link check and its SQLite cache are
-`tomet-links`'s own `cache` feature, which this facade leaves off: a
-consumer that links its own SQLite cannot also link this workspace's, and
-it is the cache that brings that in.
-
-Output-producing conversions want a document that has been through
-[`Vault::prepare`] first; see `tomet-load` for why that is a separate
-step from reading.
-
-==[ Functions ]
-
-===[ fn measure_file ]
-
-Measures statistics for a single document on disk.

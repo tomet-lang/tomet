@@ -49,6 +49,10 @@ pub(crate) struct Groups {
 /// An empty `()` is `Tuple::new()`.
 /// A single positional value `(x)` is a tuple with one unnamed entry (no unboxing).
 pub(crate) fn lower_paren_value(node: &SyntaxNode) -> Result<Tuple> {
+    lower_paren_value_with(node, false)
+}
+
+fn lower_paren_value_with(node: &SyntaxNode, expand_dotted: bool) -> Result<Tuple> {
     let closed = node.children_with_tokens().any(|e| e.kind() == K::R_PAREN)
         || (node.children().any(|c| c.kind() == K::ERROR)
             && node.text().to_string().trim_end().ends_with(')'));
@@ -68,7 +72,7 @@ pub(crate) fn lower_paren_value(node: &SyntaxNode) -> Result<Tuple> {
         }
     }
 
-    let entries = lower_tuple_entries(node, false, true, false)?;
+    let entries = lower_tuple_entries_with(node, false, true, false, false, expand_dotted)?;
 
     if !closed {
         return Err(err(usize::from(node.text_range().end()), "expected ')'"));
@@ -300,85 +304,297 @@ pub(crate) fn lower_value_group(node: &SyntaxNode) -> Result<Group> {
 }
 
 /// Lowers a root value node from `parse_cst_value` into a single [`Value`].
+///
+/// Supports cotomet `name { ... }` scopes and bare dotted-key expansion.
 pub(crate) fn lower_value(root: &SyntaxNode) -> Result<Value> {
     let has_entries = root
         .children()
-        .any(|c| matches!(c.kind(), K::MAP_ENTRY | K::SEQ_ITEM | K::ERROR));
+        .any(|c| matches!(c.kind(), K::MAP_ENTRY | K::SEQ_ITEM | K::SCOPE | K::ERROR));
     if !has_entries {
         return Ok(Value::Tuple(Tuple::new().with_span(span_of(root))));
     }
 
-    let tuple = lower_tuple_entries(root, false, true, false)?;
+    let tuple = lower_tuple_entries_with(root, false, true, false, true, true)?;
     if tuple.len() == 1 && tuple.has_no_named() {
         return Ok(tuple.into_entries().next().unwrap().into_value());
     }
     Ok(Value::Tuple(tuple))
 }
 
-/// Lowers a root value node from `parse_cst_value` into a tuple [`Value`], requiring named entries only.
+/// Lowers a root value node from `parse_cst_value` into a tuple [`Value`], requiring named
+/// entries and scopes only.
 pub(crate) fn lower_file_body(root: &SyntaxNode) -> Result<Value> {
     let has_entries = root
         .children()
-        .any(|c| matches!(c.kind(), K::MAP_ENTRY | K::SEQ_ITEM | K::ERROR));
+        .any(|c| matches!(c.kind(), K::MAP_ENTRY | K::SEQ_ITEM | K::SCOPE | K::ERROR));
     if !has_entries {
         return Ok(Value::Tuple(Tuple::new().with_span(span_of(root))));
     }
 
-    let entries = lower_tuple_entries(root, true, true, false)?;
+    let entries = lower_tuple_entries_with(root, true, true, false, true, true)?;
     Ok(Value::Tuple(entries))
 }
 
-/// Lowers child `MAP_ENTRY` and `SEQ_ITEM` nodes into a [`Tuple`].
-pub(crate) fn lower_tuple_entries(
+/// Key path of a `MAP_ENTRY` or `SCOPE` before insertion into a [`ScopeBuilder`].
+enum EntryPath {
+    /// A single unsplit key (from a quoted key, numeric/keyword key, type seat, or `.tmt` entry).
+    Single(EntryKey),
+    /// Bare identifier segments split on `.` (`ui.markers.enable` -> `["ui", "markers", "enable"]`).
+    Segments(Vec<String>),
+}
+
+/// Hierarchical entry builder that expands dotted keys and merges re-opened scopes
+/// while rejecting duplicate leaf bindings and value-vs-scope conflicts.
+struct ScopeBuilder {
+    entries: Vec<(Option<EntryKey>, SlotValue)>,
+    unnamed_count: usize,
+    seen_named: bool,
+}
+
+enum SlotValue {
+    Value {
+        value: Value,
+    },
+    Scope {
+        builder: ScopeBuilder,
+        span: Option<tomet_span::Span>,
+    },
+}
+
+fn as_position(name: &str) -> Option<usize> {
+    let canonical = name == "0" || (!name.starts_with('0') && !name.is_empty());
+    if canonical && name.bytes().all(|b| b.is_ascii_digit()) {
+        name.parse().ok()
+    } else {
+        None
+    }
+}
+
+fn format_segment(seg: &str) -> std::borrow::Cow<'_, str> {
+    if seg.is_empty() || seg.contains(['.', ' ', '\t', '\n', '\r', '"', ':']) {
+        std::borrow::Cow::Owned(format!("{seg:?}"))
+    } else {
+        std::borrow::Cow::Borrowed(seg)
+    }
+}
+
+fn format_path(prefix: &[String], leaf: &str) -> String {
+    if prefix.is_empty() {
+        return leaf.to_string();
+    }
+    let mut out = String::new();
+    for seg in prefix {
+        if !out.is_empty() {
+            out.push('.');
+        }
+        out.push_str(&format_segment(seg));
+    }
+    out.push('.');
+    out.push_str(&format_segment(leaf));
+    out
+}
+
+impl ScopeBuilder {
+    fn new() -> Self {
+        Self {
+            entries: Vec::new(),
+            unnamed_count: 0,
+            seen_named: false,
+        }
+    }
+
+    fn find_name(&self, name: &str) -> Option<usize> {
+        let pos = as_position(name);
+        let mut seen = 0usize;
+        self.entries.iter().position(|(key, _)| match key {
+            Some(EntryKey::Name(existing)) => existing == name,
+            Some(EntryKey::TypeSeat(_)) => false,
+            None => {
+                seen += 1;
+                pos == Some(seen - 1)
+            }
+        })
+    }
+
+    fn find_type_seat(&self, seat: &tomet_ast::TypeSeat) -> Option<usize> {
+        self.entries.iter().position(
+            |(key, _)| matches!(key, Some(EntryKey::TypeSeat(existing)) if existing == seat),
+        )
+    }
+
+    fn insert_unnamed(&mut self, value: Value, offset: usize, keyed_only: bool) -> Result<()> {
+        if keyed_only {
+            return Err(err(offset, "expected 'key: value' entry, found bare value"));
+        }
+        if self.seen_named {
+            return Err(err(
+                offset,
+                "a value without a name must come before the named ones",
+            ));
+        }
+        let pos_name = self.unnamed_count.to_string();
+        if self.find_name(&pos_name).is_some() {
+            return Err(duplicate_key_error(offset, &pos_name));
+        }
+        self.unnamed_count += 1;
+        self.entries.push((None, SlotValue::Value { value }));
+        Ok(())
+    }
+
+    fn insert_leaf(
+        &mut self,
+        key: EntryKey,
+        value: Value,
+        prefix: &[String],
+        offset: usize,
+    ) -> Result<()> {
+        self.seen_named = true;
+        let existing = match &key {
+            EntryKey::Name(name) => self.find_name(name),
+            EntryKey::TypeSeat(seat) => self.find_type_seat(seat),
+        };
+        if let Some(idx) = existing {
+            let display = match &key {
+                EntryKey::Name(name) => format_path(prefix, name),
+                EntryKey::TypeSeat(seat) => format_path(prefix, &seat.to_string()),
+            };
+            return Err(match self.entries[idx].1 {
+                SlotValue::Value { .. } => duplicate_key_error(offset, &display),
+                SlotValue::Scope { .. } => err(
+                    offset,
+                    format!("cannot bind `{display}` as a value: it was already opened as a scope"),
+                ),
+            });
+        }
+        self.entries.push((Some(key), SlotValue::Value { value }));
+        Ok(())
+    }
+
+    fn open_scope(
+        &mut self,
+        name: &str,
+        prefix: &[String],
+        offset: usize,
+        scope_span: Option<tomet_span::Span>,
+    ) -> Result<&mut ScopeBuilder> {
+        self.seen_named = true;
+        if let Some(idx) = self.find_name(name) {
+            let display = format_path(prefix, name);
+            return match &mut self.entries[idx].1 {
+                SlotValue::Scope { builder, span } => {
+                    *span = None;
+                    Ok(builder)
+                }
+                SlotValue::Value { .. } => Err(err(
+                    offset,
+                    format!("cannot open `{display}` as a scope: it is already bound to a value"),
+                )),
+            };
+        }
+        self.entries.push((
+            Some(EntryKey::Name(name.to_string())),
+            SlotValue::Scope {
+                builder: ScopeBuilder::new(),
+                span: scope_span,
+            },
+        ));
+        let last = self.entries.len() - 1;
+        match &mut self.entries[last].1 {
+            SlotValue::Scope { builder, .. } => Ok(builder),
+            SlotValue::Value { .. } => unreachable!(),
+        }
+    }
+
+    fn insert_path(
+        &mut self,
+        path_prefix: &mut Vec<String>,
+        path: Option<EntryPath>,
+        value: Value,
+        offset: usize,
+        keyed_only: bool,
+    ) -> Result<()> {
+        match path {
+            None => self.insert_unnamed(value, offset, keyed_only),
+            Some(EntryPath::Single(key)) => self.insert_leaf(key, value, path_prefix, offset),
+            Some(EntryPath::Segments(segs)) => {
+                let mut cur = self;
+                let pushed = segs.len() - 1;
+                for seg in &segs[..pushed] {
+                    cur = cur.open_scope(seg, path_prefix, offset, None)?;
+                    path_prefix.push(seg.clone());
+                }
+                let res = cur.insert_leaf(
+                    EntryKey::Name(segs[pushed].clone()),
+                    value,
+                    path_prefix,
+                    offset,
+                );
+                path_prefix.truncate(path_prefix.len() - pushed);
+                res
+            }
+        }
+    }
+
+    fn finish(self, span: Option<tomet_span::Span>) -> Tuple {
+        let entries = self.entries.into_iter().map(|(key, slot)| {
+            let value = match slot {
+                SlotValue::Value { value } => value,
+                SlotValue::Scope { builder, span } => Value::Tuple(builder.finish(span)),
+            };
+            match key {
+                Some(EntryKey::Name(name)) => TupleEntry::named(name, value),
+                Some(EntryKey::TypeSeat(seat)) => TupleEntry::type_seat(seat, value),
+                None => TupleEntry::unnamed(value),
+            }
+        });
+        let tuple = Tuple::try_from_entries(entries).expect("ScopeBuilder enforces distinct keys");
+        match span {
+            Some(s) => tuple.with_span(s),
+            None => tuple,
+        }
+    }
+}
+
+/// Lowers child `MAP_ENTRY`, `SEQ_ITEM`, and `SCOPE` nodes into a [`Tuple`].
+fn lower_tuple_entries_with(
     node: &SyntaxNode,
     keyed_only: bool,
     require_separator: bool,
     raw_scalars: bool,
+    allow_scopes: bool,
+    expand_dotted: bool,
 ) -> Result<Tuple> {
+    let mut builder = ScopeBuilder::new();
+    let mut path_prefix = Vec::new();
+    lower_entries_into(
+        node,
+        &mut builder,
+        &mut path_prefix,
+        keyed_only,
+        require_separator,
+        raw_scalars,
+        allow_scopes,
+        expand_dotted,
+    )?;
+    Ok(builder.finish(Some(span_of(node))))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn lower_entries_into(
+    node: &SyntaxNode,
+    builder: &mut ScopeBuilder,
+    path_prefix: &mut Vec<String>,
+    keyed_only: bool,
+    require_separator: bool,
+    raw_scalars: bool,
+    allow_scopes: bool,
+    expand_dotted: bool,
+) -> Result<()> {
     let entry_children: Vec<SyntaxNode> = node
         .children()
-        .filter(|c| matches!(c.kind(), K::MAP_ENTRY | K::SEQ_ITEM | K::ERROR))
+        .filter(|c| matches!(c.kind(), K::MAP_ENTRY | K::SEQ_ITEM | K::SCOPE | K::ERROR))
         .collect();
 
-    // Every entry with the key it is written with and where it stands. An entry written without
-    // a key has the key of its position among the entries written without one; that is decided
-    // here, on the text, because a tuple does not know how its entries were spelled.
-    let mut written: Vec<(EntryKey, Value, usize)> = Vec::new();
-    let mut unnamed_count = 0usize;
-    let mut seen_named = false;
-    // The one place that admits an entry. `key` is `None` for an entry written without a key:
-    // such an entry is refused where only keyed ones are allowed, and everywhere it must stand
-    // to the left of the keyed ones.
-    let mut write = |key: Option<EntryKey>, value: Value, offset: usize| -> Result<()> {
-        let key = match key {
-            Some(key) => {
-                seen_named = true;
-                key
-            }
-            None => {
-                if keyed_only {
-                    return Err(err(offset, "expected 'key: value' entry, found bare value"));
-                }
-                if seen_named {
-                    return Err(err(
-                        offset,
-                        "a value without a name must come before the named ones",
-                    ));
-                }
-                unnamed_count += 1;
-                EntryKey::Name((unnamed_count - 1).to_string())
-            }
-        };
-        if written.iter().any(|(held, _, _)| *held == key) {
-            let display = match &key {
-                EntryKey::Name(name) => name.clone(),
-                EntryKey::TypeSeat(seat) => seat.to_string(),
-            };
-            return Err(duplicate_key_error(offset, &display));
-        }
-        written.push((key, value, offset));
-        Ok(())
-    };
     for (i, child) in entry_children.iter().enumerate() {
         match child.kind() {
             K::ERROR => {
@@ -390,17 +606,71 @@ pub(crate) fn lower_tuple_entries(
                 return Err(lower_error(child));
             }
             K::MAP_ENTRY => {
-                let (key, value, offset) = lower_map_entry(child, raw_scalars)?;
-                write(key, value, offset)?;
+                let (path, value, offset) =
+                    lower_map_entry_path(child, raw_scalars, expand_dotted)?;
+                builder.insert_path(path_prefix, path, value, offset, keyed_only)?;
             }
             K::SEQ_ITEM => {
                 let offset = usize::from(child.text_range().start());
                 let val = lower_single_value_from_children(
                     child.children_with_tokens(),
                     raw_scalars,
+                    expand_dotted,
                     offset,
                 )?;
-                write(None, val, offset)?;
+                builder.insert_unnamed(val, offset, keyed_only)?;
+            }
+            K::SCOPE => {
+                if !allow_scopes {
+                    return Err(crate::lower::unsupported("scope outside scope context"));
+                }
+                let (path, offset) = lower_scope_head(child)?;
+                let closed = child.children_with_tokens().any(|e| e.kind() == K::R_BRACE);
+                let brace_span = if closed {
+                    scope_brace_span(child)
+                } else {
+                    None
+                };
+                let saved_len = path_prefix.len();
+                let target = match path {
+                    EntryPath::Single(EntryKey::Name(name)) => {
+                        let next = builder.open_scope(&name, path_prefix, offset, brace_span)?;
+                        path_prefix.push(name);
+                        next
+                    }
+                    EntryPath::Single(EntryKey::TypeSeat(_)) => {
+                        unreachable!("scopes never have type-seat heads")
+                    }
+                    EntryPath::Segments(segs) => {
+                        let mut cur = &mut *builder;
+                        let last_idx = segs.len() - 1;
+                        for (idx, seg) in segs.into_iter().enumerate() {
+                            let span = if idx == last_idx { brace_span } else { None };
+                            cur = cur.open_scope(&seg, path_prefix, offset, span)?;
+                            path_prefix.push(seg);
+                        }
+                        cur
+                    }
+                };
+                let res = lower_entries_into(
+                    child,
+                    target,
+                    path_prefix,
+                    true,
+                    require_separator,
+                    raw_scalars,
+                    true,
+                    true,
+                );
+                path_prefix.truncate(saved_len);
+                res?;
+                if !closed {
+                    let brace_pos = child
+                        .children_with_tokens()
+                        .find(|e| e.kind() == K::L_BRACE)
+                        .map_or(offset, |e| usize::from(e.text_range().start()));
+                    return Err(err(brace_pos, "unterminated '{', expected '}'"));
+                }
             }
             _ => {}
         }
@@ -429,25 +699,75 @@ pub(crate) fn lower_tuple_entries(
             }
         }
     }
-    let offsets: Vec<usize> = written.iter().map(|(_, _, offset)| *offset).collect();
-    Tuple::try_from_entries(written.into_iter().map(|(key, value, _)| match key {
-        EntryKey::Name(name) => TupleEntry::named(name, value),
-        EntryKey::TypeSeat(seat) => TupleEntry::type_seat(seat, value),
-    }))
-    .map(|tuple| tuple.with_span(span_of(node)))
-    .map_err(|duplicate| duplicate_key_error(offsets[duplicate.index], &duplicate.key))
+    Ok(())
 }
 
-/// Lowers one `MAP_ENTRY` node into `(key, value, offset)`.
+fn scope_brace_span(node: &SyntaxNode) -> Option<tomet_span::Span> {
+    let l = node
+        .children_with_tokens()
+        .find(|e| e.kind() == K::L_BRACE)?;
+    let r = node
+        .children_with_tokens()
+        .find(|e| e.kind() == K::R_BRACE)?;
+    Some(tomet_span::Span::new(
+        usize::from(l.text_range().start()),
+        usize::from(r.text_range().end()),
+    ))
+}
+
+fn lower_scope_head(node: &SyntaxNode) -> Result<(EntryPath, usize)> {
+    let start = usize::from(node.text_range().start());
+    let head = node
+        .children_with_tokens()
+        .filter_map(|e| e.into_token())
+        .find(|t| !t.kind().is_trivia())
+        .ok_or_else(|| crate::lower::unsupported("a scope without a name"))?;
+    if head.kind() == K::STRING_LITERAL {
+        let offset = usize::from(head.text_range().start());
+        let unescaped = unescape_quoted_string(head.text(), offset)?;
+        if unescaped.is_empty() {
+            return Err(err(offset, "a quoted key must not be empty"));
+        }
+        Ok((EntryPath::Single(EntryKey::Name(unescaped)), start))
+    } else {
+        let raw = head.text();
+        let path = if raw.contains('.') {
+            EntryPath::Segments(raw.split('.').map(str::to_string).collect())
+        } else {
+            EntryPath::Single(EntryKey::Name(raw.to_string()))
+        };
+        Ok((path, start))
+    }
+}
+
+/// Lowers one `MAP_ENTRY` node into `(key, value, offset)` without splitting dotted keys.
 pub(crate) fn lower_map_entry(
     node: &SyntaxNode,
     raw_scalars: bool,
 ) -> Result<(Option<EntryKey>, Value, usize)> {
+    let (path, value, offset) = lower_map_entry_path(node, raw_scalars, false)?;
+    let key = path.map(|p| match p {
+        EntryPath::Single(k) => k,
+        EntryPath::Segments(segs) => EntryKey::Name(segs.join(".")),
+    });
+    Ok((key, value, offset))
+}
+
+/// Lowers one `MAP_ENTRY` node into `(path, value, offset)`.
+fn lower_map_entry_path(
+    node: &SyntaxNode,
+    raw_scalars: bool,
+    expand_dotted: bool,
+) -> Result<(Option<EntryPath>, Value, usize)> {
     let start = usize::from(node.text_range().start());
     let colon = node.children_with_tokens().find(|e| e.kind() == K::COLON);
     let Some(colon) = colon else {
-        let val =
-            lower_single_value_from_children(node.children_with_tokens(), raw_scalars, start)?;
+        let val = lower_single_value_from_children(
+            node.children_with_tokens(),
+            raw_scalars,
+            expand_dotted,
+            start,
+        )?;
         return Ok((None, val, start));
     };
 
@@ -503,9 +823,9 @@ pub(crate) fn lower_map_entry(
     let key = if let Some(slot_node) = slot_before_colon
         && CstSlot::cast(slot_node.clone()).is_some_and(|s| s.mark() == CstSlotMark::TypeSeat)
     {
-        Some(EntryKey::TypeSeat(crate::interp::lower_type_seat(
-            &slot_node,
-        )?))
+        Some(EntryPath::Single(EntryKey::TypeSeat(
+            crate::interp::lower_type_seat(&slot_node)?,
+        )))
     } else {
         if key_tokens.iter().any(|t| t.kind() == K::DOLLAR) {
             return Err(err(start, "an expression cannot be a key"));
@@ -520,14 +840,23 @@ pub(crate) fn lower_map_entry(
             if unescaped.is_empty() {
                 return Err(err(offset, "a quoted key must not be empty"));
             }
-            Some(EntryKey::Name(unescaped))
+            Some(EntryPath::Single(EntryKey::Name(unescaped)))
+        } else if expand_dotted && key_tokens.len() == 1 && key_tokens[0].kind() == K::IDENT {
+            let raw = key_tokens[0].text();
+            if raw.contains('.') {
+                Some(EntryPath::Segments(
+                    raw.split('.').map(str::to_string).collect(),
+                ))
+            } else {
+                Some(EntryPath::Single(EntryKey::Name(raw.to_string())))
+            }
         } else {
             let mut k = String::new();
             for t in &key_tokens {
                 k.push_str(t.text());
             }
             let trimmed = k.trim();
-            (!trimmed.is_empty()).then(|| EntryKey::Name(trimmed.to_string()))
+            (!trimmed.is_empty()).then(|| EntryPath::Single(EntryKey::Name(trimmed.to_string())))
         }
     };
 
@@ -538,8 +867,12 @@ pub(crate) fn lower_map_entry(
         .collect();
 
     let fallback_offset = usize::from(colon.text_range().end());
-    let value =
-        lower_single_value_from_children(elements_after_colon, raw_scalars, fallback_offset)?;
+    let value = lower_single_value_from_children(
+        elements_after_colon,
+        raw_scalars,
+        expand_dotted,
+        fallback_offset,
+    )?;
     Ok((key, value, start))
 }
 
@@ -547,6 +880,7 @@ pub(crate) fn lower_map_entry(
 fn lower_single_value_from_children(
     elements: impl IntoIterator<Item = SyntaxElement>,
     raw_scalars: bool,
+    expand_dotted: bool,
     fallback_offset: usize,
 ) -> Result<Value> {
     let elements: Vec<SyntaxElement> = elements.into_iter().collect();
@@ -580,7 +914,7 @@ fn lower_single_value_from_children(
                 let name = name_token.text();
                 let args_node = args_elem.as_node().unwrap();
                 let raw_args = name == "string";
-                let mut args = lower_call_args(args_node, raw_args)?;
+                let mut args = lower_call_args(args_node, raw_args, expand_dotted)?;
                 let start = usize::from(name_token.text_range().start());
                 let end = usize::from(args_elem.text_range().end());
                 args.set_span(tomet_span::Span::new(start, end));
@@ -644,7 +978,7 @@ fn lower_single_value_from_children(
                 // A bare `(a, b)` or `(a, k: v)` is a tuple: a value has no infix
                 // arithmetic, so no parenthesis here can group anything.
                 K::ARGS => {
-                    return Ok(Value::Tuple(lower_paren_value(n)?));
+                    return Ok(Value::Tuple(lower_paren_value_with(n, expand_dotted)?));
                 }
                 _ => {}
             },
@@ -710,7 +1044,7 @@ fn lower_single_value_from_children(
 }
 
 /// Lowers call arguments inside an `ARGS` node `(...)`.
-fn lower_call_args(args_node: &SyntaxNode, raw_args: bool) -> Result<Tuple> {
+fn lower_call_args(args_node: &SyntaxNode, raw_args: bool, expand_dotted: bool) -> Result<Tuple> {
     let closed = args_node
         .children_with_tokens()
         .any(|e| e.kind() == K::R_PAREN);
@@ -721,7 +1055,7 @@ fn lower_call_args(args_node: &SyntaxNode, raw_args: bool) -> Result<Tuple> {
         ));
     }
 
-    lower_tuple_entries(args_node, false, true, raw_args)
+    lower_tuple_entries_with(args_node, false, true, raw_args, false, expand_dotted)
 }
 
 /// Unescapes a `"..."` string literal.

@@ -14,6 +14,10 @@
 //! - (Zero AST Dependency)
 //!   -| `tomet-cst-parser` knows only the concrete syntax tree and lexical structure,
 //!    | having zero dependency on AST representations or semantic lowering.
+//! - (Cotomet Scopes)
+//!   -| [`parse_cst_value`] parses colon-less `name { ... }` blocks as `SCOPE` nodes in
+//!    | cotomet roots and inside nested scopes, while keeping `(...)` value contexts and
+//!    | `.tmt` markup (`parse_cst`) free of `SCOPE` nodes.
 //!
 //! =[ Nexus Grammar ]
 //!

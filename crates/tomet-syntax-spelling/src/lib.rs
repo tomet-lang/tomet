@@ -6,8 +6,12 @@
 //!
 //! - [`is_name`]: a name the parser reads as one name where a name is expected: an element's
 //!   `@name(`, an interpolation call's `$name(`.
-//! - [`write_key`] / [`key_text`]: a map key, bare when [`is_bare_key`] says the parser reads it
-//!   as itself.
+//! - [`write_key`] / [`key_text`]: a `.tmt` map key, bare when [`is_bare_key`] says the parser
+//!   reads it as itself.
+//! - [`write_cotomet_key`] / [`cotomet_key_text`]: a cotomet (`.ctmt`) map key, bare when
+//!   [`is_bare_cotomet_key`] says the parser reads it as a single unsplit key (quoting bare dotted
+//!   names such as `"a.tmt"`, which otherwise expand into nested maps, while keeping numeric keys
+//!   such as `1.0` bare).
 //! - [`write_scalar`] / [`scalar_spelling`]: any scalar. What is bare is [`Scalar::bare`]'s; this
 //!   adds the quotes of a text and the call of a float with no finite value.
 //! - [`write_scalar_string`] / [`string_spelling`]: a string value, bare when no other value could be
@@ -18,17 +22,28 @@
 use tomet_scalar::Scalar;
 use tomet_type::{Kind, Type};
 
-/// Whether `key` is read back as itself when written without quotes.
+/// Whether `key` is read back as itself when written without quotes in `.tmt`.
 ///
 /// A bare key is one of:
 ///
 /// - `true`, `false`, `none` or `auto`;
 /// - a number made of digits, or digits, a `.` and digits (`2024`, `1.0`);
-/// - a [name](is_name).
+/// - a [name](is_name) (which in `.tmt` may contain `.`, such as `url.wiki`).
 ///
 /// A key with any other character, a non-ASCII letter included, is quoted.
 pub fn is_bare_key(key: &str) -> bool {
     Scalar::is_value_keyword(key) || is_number_key(key) || is_name(key)
+}
+
+/// Whether `key` is read back as a single unsplit key when written without quotes in cotomet
+/// (`.ctmt` / `serde_cotomet`).
+///
+/// Like [`is_bare_key`], except that bare dotted names (`a.b`, `a.1`, `true.a`) expand into
+/// nested maps during cotomet lowering and therefore must be quoted when meant as a single
+/// literal key. Numeric keys (`2024`, `1.0`) and value keywords (`true`, `false`, `none`, `auto`)
+/// are not split and stay bare.
+pub fn is_bare_cotomet_key(key: &str) -> bool {
+    Scalar::is_value_keyword(key) || is_number_key(key) || (is_name(key) && !key.contains('.'))
 }
 
 fn is_number_key(key: &str) -> bool {
@@ -89,7 +104,7 @@ pub fn is_name(name: &str) -> bool {
     true
 }
 
-/// Writes a map key: bare when [`is_bare_key`], inside `"..."` otherwise.
+/// Writes a `.tmt` map key: bare when [`is_bare_key`], inside `"..."` otherwise.
 pub fn write_key(key: &str, out: &mut String) {
     if is_bare_key(key) {
         out.push_str(key);
@@ -102,6 +117,22 @@ pub fn write_key(key: &str, out: &mut String) {
 pub fn key_text(key: &str) -> String {
     let mut out = String::new();
     write_key(key, &mut out);
+    out
+}
+
+/// Writes a cotomet (`.ctmt`) map key: bare when [`is_bare_cotomet_key`], inside `"..."` otherwise.
+pub fn write_cotomet_key(key: &str, out: &mut String) {
+    if is_bare_cotomet_key(key) {
+        out.push_str(key);
+    } else {
+        write_quoted(key, out);
+    }
+}
+
+/// [`write_cotomet_key`] as an owned string.
+pub fn cotomet_key_text(key: &str) -> String {
+    let mut out = String::new();
+    write_cotomet_key(key, &mut out);
     out
 }
 
@@ -292,6 +323,49 @@ mod tests {
         // Inside a word the digits belong to it.
         assert!(is_bare_key("a1.1"));
         assert!(is_bare_key("a.1"));
+    }
+
+    #[test]
+    fn cotomet_key_quotes_dotted_names_but_keeps_numbers_and_keywords_bare() {
+        for bare in [
+            "a", "_", "a-b", "a1", "_1a", "title", "true", "false", "none", "auto", "true-ish",
+            "2024", "1.0", "1.5", "01",
+        ] {
+            assert!(is_bare_cotomet_key(bare), "{bare}");
+            assert_eq!(cotomet_key_text(bare), bare, "{bare}");
+        }
+        for quoted in [
+            "a.b",
+            "a.1",
+            "a.tmt",
+            "plain.key",
+            "a_b.c-d",
+            "a1.1",
+            "true.a",
+            "ui.markers.enable",
+            "",
+            "-a",
+            ".a",
+            "a.",
+            "a..b",
+            "1a",
+            "a b",
+            "a:b",
+            "tmtroot/a b.tmt",
+            "見出し",
+            "1.",
+            ".5",
+            "1.2.3",
+            "-1",
+            "1e3",
+        ] {
+            assert!(!is_bare_cotomet_key(quoted), "{quoted}");
+            assert_eq!(
+                cotomet_key_text(quoted),
+                format!("\"{quoted}\""),
+                "{quoted}"
+            );
+        }
     }
 
     #[test]

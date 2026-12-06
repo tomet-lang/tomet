@@ -10,7 +10,7 @@ use tomet_ast::{
 };
 use tomet_config::PrinterConfig;
 use tomet_scalar::Scalar;
-use tomet_spelling::{is_bare_key, key_text, scalar_spelling};
+use tomet_spelling::{cotomet_key_text, is_bare_key, scalar_spelling};
 use tomet_tree::declaration_new;
 
 use crate::util::dummy;
@@ -923,7 +923,7 @@ fn render_tuple_entries(tuple: &TupleSpec, indent: usize) -> Vec<String> {
     for (key, val) in &tuple.fixed {
         entries.push(format!(
             "{}: {}",
-            key_text(key),
+            cotomet_key_text(key),
             render_value_spec(val, next_indent)
         ));
     }
@@ -1255,16 +1255,19 @@ kind_tag: "v1"
         let spec = CtmtBlueprintSpec::new("my kind").body(
             TupleSpec::map()
                 .fixed("a/b", SeatExpr::string())
+                .fixed("a.tmt", SeatExpr::int())
                 .fixed("true", SeatExpr::bool()),
         );
         let rendered = render(&spec, &PrinterConfig::default());
         assert!(rendered.contains("::blueprint(\"my kind\")"));
         assert!(rendered.contains("\"a/b\": <$string>"));
+        assert!(rendered.contains("\"a.tmt\": <$int>"));
         let parsed = tomet_ast_parser::parse_data_file(&rendered).expect("parses");
         let schema = extract_ctmt_blueprint_schema(&parsed).expect("extracts");
         assert_eq!(schema.target_kind, "my kind");
         assert_eq!(schema.body.fixed[0].0, "a/b");
-        assert_eq!(schema.body.fixed[1].0, "true");
+        assert_eq!(schema.body.fixed[1].0, "a.tmt");
+        assert_eq!(schema.body.fixed[2].0, "true");
     }
 
     #[test]

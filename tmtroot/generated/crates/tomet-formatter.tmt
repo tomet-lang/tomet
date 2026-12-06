@@ -1,38 +1,80 @@
 ::kind(api)
 ::meta(
   crate:        tomet-formatter
-  dependencies: list(tomet-ast, tomet-ast-parser, tomet-config, tomet-tree)
-  dependents:   list(tomet, tomet-benches, tomet-cli, tomet-lsp, tomet-printer, tomet-spec, tomet-tests, tomet-workspace)
+  dependencies: (tomet-ast, tomet-ast-parser, tomet-config, tomet-cst, tomet-cst-parser, tomet-spelling, tomet-style, tomet-tree)
+  dependents:   (tomet, tomet-benches, tomet-cli, tomet-spec, tomet-tests)
 )
 
 =[ tomet-formatter ]
 
 Whitespace-hygiene and layout formatter for `.tmt` source text.
 
-[`format_source`] is AST-aware using source `Span`
+\[`format_source`\] is AST-aware using source `Span`
 metadata. Normalizes whitespace policy (LF line endings, no trailing
 whitespace, collapsed excess blank lines, exactly one final newline)
 while losslessly preserving literal whitespace and blank lines inside
-raw/verbatim content (a ``` fenced code block, nested in `[content]`
+raw/verbatim content (a \``` fenced code block, nested in `[content]`
 or at the document's own top level). It never changes the parsed
 `File` -- the `does_not_change_the_parsed_document` test in the
 `tomet-tests` package asserts this across the whole shared corpus, and
 its `KNOWN_FORMAT_CHANGES_DOCUMENT` exception list is empty.
 
-The list held one entry until `(content:raw)[...]` was retired. A raw
-body used to be delimited by matched brackets, so a source that wrote
-full-width `｛｝` where the grammar wants ASCII `{}` did not opt into
-raw at all, left no raw span to protect, and had the trailing-
-whitespace rule run over content meant to be verbatim. A backtick
-fence is delimited by a @em[line], so no character inside the body can
-end it early or make the formatter disagree with the parser about
-where verbatim content begins. The bug class is gone by construction
-rather than by exception.
+The list is empty because a raw body is a backtick fence, which is
+delimited by a @em[line]: no character inside the body can end it early
+or make the formatter disagree with the parser about where verbatim
+content begins. Were a raw body delimited by matched brackets, a
+source that wrote full-width `｛｝` where the grammar wants ASCII `{}`
+would not opt into raw at all, leave no raw span to protect, and have
+the trailing-whitespace rule run over content meant to be verbatim.
+The bug class is excluded by construction rather than by exception.
 
-[`format_source_with_config`] formats tables according to `PrinterConfig`
-(e.g. `table.adjust_width`, `table.max_col_width`, `table.align`) and
-applies [`format_source`]. It never alters document metadata (`::meta`)
-or injects structural elements.
+\[`format_source_with_config`\] formats tables according to `PrinterConfig`
+(e.g. `element.table.adjust_width`, `element.table.max_col_width`, `element.table.align`), sets paragraphs
+off by a blank line or a `;` (`paragraph.separator`, \[`format_paragraph_separators`\]),
+aligns the values of a multi-line `(...)` group (`map.align_values`,
+\[`format_map_alignment`\]), formats optional commas in multi-line `(...)` groups
+(`map.multiline_comma`, \[`format_multiline_commas`\]), collapses consecutive standalone closing
+`)` lines of nested `(...)` groups (`map.collapse_closing_parens`, \[`format_closing_parens`\]),
+lays out the content of a
+callout or a list item that runs over several
+lines (`element.callout.style.content`, `list.multiline.style.content`, \[`format_content_layouts`\]), formats
+section titles and bracket spacing (`section.title`, `section.space_inside_brackets`, \[`format_section_titles`\],
+\[`format_section_brackets`\]), spaces the colon of a link's `target` (`element.link.no_space`, \[`format_link_targets`\]),
+spaces blank lines around sections (`section.blank_before`, `section.blank_after`, \[`format_section_blank_lines`\]) and
+preamble declarations (`declaration.blank_between`, `declaration.blank_after`, \[`format_declaration_blank_lines`\]),
+formats fenced code block body lines (`code.fence.lines`, \[`format_fence_lines`\]),
+lays the fields of a `::meta` out (`meta.always_newline`, \[`format_meta_layout`\]) and applies
+\[`format_source`\]. It never changes what document metadata (`::meta`) says -- a field's type, format
+or prefix is the printer's business, not its -- and injects no structural elements.
+
+==[ Module align ]
+
+Aligning the values of the entries of a multi-line `(...)` group according to
+`map.align_values`.
+
+===[ Functions ]
+
+====[ fn format_map_alignment ]
+
+Aligns, in `src`, the values of consecutive `key: value` lines of each `(...)` group written
+over several lines, when `map.align_values` is on; off, `src` is returned as written.
+
+```text
+`` ::format(
+``   meta:    ( always_newline: true )
+``   heading: ( space_inside_brackets: true )
+`` )
+```
+
+The colon stays on the key and the padding follows it. A run is the lines that hold one whole
+`key: value` entry at the group's own depth, with the same indentation, and it ends at a blank
+line, a comment, an entry whose value runs over several lines, or any other line. Width is
+display width, so a wide key counts for two columns a character, and a key wider than
+`map.max_key_width` is left out of the alignment: written `key: value`, it neither widens the
+others nor ends the run. Only the groups of declarations and elements are aligned.
+
+Only spacing changes, and that is checked, not assumed: if the rewritten text does not parse to
+the `File` it started from, `src` is returned unchanged.
 
 ==[ Module clean ]
 
@@ -46,6 +88,27 @@ blocks, and any `(content:raw)` element).
 Normalizes whitespace (LF line endings, no trailing whitespace, collapsed excess
 blank lines, exactly one final newline) while losslessly preserving literal whitespace
 and blank lines inside raw/verbatim content.
+
+==[ Module comma ]
+
+Formatting optional line-ending and trailing commas in multi-line `(...)` groups
+according to `map.multiline_comma`.
+
+===[ Functions ]
+
+====[ fn format_multiline_commas ]
+
+Formats optional line-ending and trailing commas in multi-line `(...)` groups according to
+`map.multiline_comma` (`never`, `between`, or `always`). Unset, `src` is returned unchanged.
+
+Only `(...)` groups (`K::ARGS`) that span multiple lines (at least one direct newline inside
+the group) and hold at least one entry are formatted. Single-line groups, same-line separators
+between entries on the same line (`a: 1, b: 2`), `|` pipe content values, raw/fenced code
+blocks, interpolation expressions, `$name(...)`, `<$type(...)>`, and error recovery nodes are
+preserved untouched.
+
+AST equivalence is verified after editing: if re-parsing fails or changes the `File`, `src` is
+returned unchanged.
 
 ==[ Module data ]
 
@@ -67,6 +130,119 @@ returned as it came, since the scan below cannot know where a string
 starts in text the parser does not accept; so is any result that would
 read back as a different value.
 
+==[ Module declaration ]
+
+Blank line formatting around preamble declarations according to
+`declaration.blank_between` and `declaration.blank_after`.
+
+===[ Functions ]
+
+====[ fn format_declaration_blank_lines ]
+
+Formats blank lines around declarations according to configuration.
+
+==[ Module fence ]
+
+Formatting fenced code block lines according to `code.fence.lines`.
+
+===[ Functions ]
+
+====[ fn format_fence_lines ]
+
+Formats the body lines of fenced code blocks according to `code.fence.lines`:
+
+- `Marked`: Every line begins with ` `` ` (the canonical spelling).
+- `Bare`: Lines are stripped of markers, except lines requiring one (\[`fence_line_requires_marker`\]).
+- `Unset`: Left as written.
+
+==[ Module heading ]
+
+Section heading blank line formatting (re-exported from \[`crate::section`\]).
+
+==[ Module layout ]
+
+Laying out the content of a callout, or of a list item, that runs over several lines according
+to `callout.style.content` and `list.multiline.style.content`.
+
+===[ Functions ]
+
+====[ fn format_content_layouts ]
+
+Lays out, in `src`, the `[content]` of each `@callout` (or any element configured via `element.<name>.style.content`)
+standing on its own lines and of each list item, whose content already runs over several lines,
+the way the layout asked for. Unset, `src` is returned as written.
+
+Content of one line is left as it is. The lines of the content are taken out of the text, the
+ones after the first without the indentation they have in common, and written again by
+\[`ContentLayout::render`\], so the printer and the formatter lay a document out alike.
+
+Only the white space inside and around the brackets changes, and that is checked, not assumed:
+if a pass writes text that does not parse to the `File` it started from, it is not kept.
+
+==[ Module meta ]
+
+The layout of the fields of `::meta`, according to `meta.always_newline`.
+
+===[ Functions ]
+
+====[ fn format_meta_layout ]
+
+Lays the fields of each `::meta(...)` out the way `meta.always_newline` asks: one to a line, or
+all on one line. Unset, `src` is returned as written; so is a `::meta` that has no field,
+carries a comment, has a `{value}` group, or has a field that runs over several lines.
+
+The text of each field is kept as it is written: the formatter changes where the fields break,
+never what they say, so the per-field rules for a type, a format or a prefix are not its
+business. Only white space changes, and that is checked, not assumed.
+
+==[ Module paragraph ]
+
+Paragraph separator formatting according to `paragraph.separator`.
+
+===[ Functions ]
+
+====[ fn format_paragraph_separators ]
+
+Sets the paragraphs of `src` off from each other the way `paragraph.separator` asks: by a blank
+line, or by a `;` opening the next paragraph's line. Unset, `src` is returned as written.
+
+Only the text between two neighbouring blocks that stand like paragraphs is rewritten, and only
+when that text is nothing but line ends, blank lines, indentation and the `;` itself -- a
+comment between the two, a `|` run, or anything else in the gap is left alone. A heading, a
+list or a code block keeps the separator it has.
+
+Both spellings read back as the same document. This is checked, not assumed: if the rewritten
+text does not parse to the `File` it started from, `src` is returned unchanged.
+
+==[ Module parens ]
+
+Collapsing consecutive standalone closing `)` lines of nested `(...)` groups according to
+`map.collapse_closing_parens`.
+
+===[ Functions ]
+
+====[ fn format_closing_parens ]
+
+Collapses consecutive standalone closing `)` lines of nested `(...)` groups onto a single
+standalone line according to `map.collapse_closing_parens`:
+
+- `None`: `src` is returned unchanged.
+- `Some(ClosingParens::Tight)`: collapses onto a single line without spaces (`))))`), aligned
+
+to the leading whitespace of the outermost closing `)` line.
+
+- `Some(ClosingParens::Aligned)`: collapses onto a single line with spaces (`) ) ) )`), placing
+
+each `)` at its original nesting indentation column.
+
+Only runs of two or more consecutive lines where each line holds solely horizontal whitespace
+and a single closing `)` of a `(...)` group (`Args`, `Tuple`, `Call`, etc.) are collapsed.
+Blank lines, comments, commas, other tokens, `[...]`, `{...}`, string literals, and raw/fenced
+code blocks are never altered.
+
+AST equivalence is verified after editing: if re-parsing fails or changes the `File`, `src` is
+returned unchanged.
+
 ==[ Module reorder ]
 
 Element group order formatting according to `GroupOrder` settings.
@@ -79,15 +255,62 @@ Formats element group order according to `config` (`PrinterConfig::group_order` 
 
 Swaps `()` and `[]` for elements carrying both args and content groups based on configured element rules.
 
+==[ Module section ]
+
+Formatting for section headings:
+
+- Title style (`section.title`: `bracketed` | `bare`)
+- Space inside brackets (`section.space_inside_brackets`)
+- Blank lines around sections (`section.blank_before`, `section.blank_after`)
+
+===[ Functions ]
+
+====[ fn format_section_titles ]
+
+Formats the title style of section headings (`section.title`: `bracketed` vs `bare`).
+
+When `bracketed`, headings written bare (`=== title`) are formatted between brackets (`===[ title ]`).
+When `bare`, headings written between brackets (`===[ title ]`) are formatted bare (`=== title`).
+Headings that cannot be safely converted (e.g. multiline titles, empty titles, or titles
+beginning with punctuation that would alter parsing) are left as written.
+
+====[ fn format_section_brackets ]
+
+Spaces the title of each section heading written between brackets (`=[ title ]`) the way
+`section.space_inside_brackets` asks.
+
+====[ fn format_section_blank_lines ]
+
+Formats blank lines before and after headings according to configuration.
+
+==[ Module spacing ]
+
+The spaces inside the brackets of a section's title (`section.space_inside_brackets`) and after
+the colon of a `target` that is the only argument of an element (`element.link.no_space`).
+
+===[ Functions ]
+
+====[ fn format_heading_brackets ]
+
+Legacy alias for \[`format_section_brackets`\].
+
+====[ fn format_link_targets ]
+
+Spaces the colon of each `target` that is the only argument of an element (`@link(target: x)`)
+the way `element.link.no_space` asks.
+Unset, `src` is returned as written; so is a `target` whose value is on the next line.
+
+Only the white space after the colon changes, and that is checked, not assumed.
+
 ==[ Module table ]
 
-Table layout formatting according to `table.adjust_width`, `table.max_col_width`, and `table.align`.
+Table layout formatting according to `element.table.adjust_width`, `element.table.max_col_width`, and `element.table.align`.
 
 ===[ Functions ]
 
 ====[ fn format_tables_with_config ]
 
-Formats tables in `src` according to `table.adjust_width`, `table.max_col_width`, and `table.align`.
+Formats tables in `src` according to `element.table.adjust_width`, `element.table.max_col_width`, and `element.table.align`.
 
 ==[ Functions ]
 
@@ -98,5 +321,6 @@ Format `src` in place (returns a new `String`). Idempotent:
 
 ===[ fn format_source_with_config ]
 
-Formats `src` by applying configured table layout formatting, element group order, and whitespace hygiene.
-Never mutates metadata or inserts structural blocks.
+Formats `src` by applying configured table layout formatting, element group order, paragraph
+separators, value alignment, and whitespace hygiene.
+Never changes what metadata says, only where its fields break and how they are aligned, and inserts no structural blocks.

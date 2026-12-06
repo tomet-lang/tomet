@@ -1,8 +1,8 @@
 ::kind(api)
 ::meta(
   crate:        tomet-load
-  dependencies: list(tomet-ast, tomet-ast-parser, tomet-config, tomet-declaration, tomet-expr, tomet-indexer, tomet-links, tomet-load-config, tomet-search, tomet-semantics, tomet-transform, tomet-validator, tomet-vault, tomet-workspace)
-  dependents:   list(tomet, tomet-cli, tomet-lsp)
+  dependencies: (tomet-ast, tomet-ast-parser, tomet-cache, tomet-config, tomet-declaration, tomet-eval, tomet-expr, tomet-indexer, tomet-links, tomet-load-config, tomet-scalar, tomet-semantics, tomet-sort, tomet-span, tomet-tome, tomet-transform, tomet-validator, tomet-vault, tomet-workspace)
+  dependents:   (tomet, tomet-cli)
 )
 
 =[ tomet-load ]
@@ -14,52 +14,52 @@ Reading a document is four steps: find the config that governs it
 (this crate's own `vocabulary` and `dictionary` modules), parse the source, and bind
 the names. A caller that skips the middle two gets a
 `File` whose element names resolve against `std` alone, which
-silently drops every user-vocabulary element. `twrit` shipped exactly
-that against this workspace's own writs: `@layers` was found and the
-equally legal `@writ.layers` was not, so the rule it was written to
-enforce stopped being enforced without anything reporting it.
+silently drops every user-vocabulary element. That is silent: a rule
+written with `@layers` is found and the equally legal `@writ.layers`
+is not, so the rule it was written to enforce is not enforced,
+without anything reporting it.
 
-The pieces were public and correct before this crate existed; only the
-assembly was private, living inside `apps/cli`'s `check` command. That
-is why this is a crate rather than a function on `tomet-config`: the
-defect was that nobody could find the front door, and a door inside a
-crate named after one of its four steps is not findable. `tomet-config`
-already carried three of the four dependencies, so the cheaper change
-was available and was not taken for that reason.
+The pieces are public and correct on their own; this crate is the
+assembly. That is why it is a crate rather than a function on
+`tomet-config`: the defect it answers is that nobody could find the
+front door, and a door inside a crate named after one of its four steps
+is not findable. `tomet-config` already carries three of the four
+dependencies, so the cheaper change is available and is not taken for
+that reason.
 
 ==[ Two levels, because vocabularies belong to a vault ]
 
-[`Vault::discover`] pays for config discovery and vocabulary loading
-once. [`Vault::document`] is per file. Collapsing the two into a single
+\[`Vault::discover`\] pays for config discovery and vocabulary loading
+once. \[`Vault::document`\] is per file. Collapsing the two into a single
 `load_document` and calling it in a loop would re-read and re-parse
 every declared vocabulary for every document -- seven vocabularies
-times eighty-five documents in this repository. [`load_document`] is
+times eighty-five documents in this repository. \[`load_document`\] is
 for the case where there genuinely is one document.
 
 ==[ A fifth step, for output ]
 
 The four steps above produce the document @em[as written]. Something that
-is about to render it needs one more: every `${...}` in it put back as
+is about to render it needs one more: every `{$ ... }` in it put back as
 what it stands for -- text, a list of links, another file's content --
 before any converter sees the tree, so that a converter never has to
 decide what an expression means.
 
-That step is [`Vault::prepare`], and it is deliberately @strong[not] part of
-[`Vault::document`]. A caller that wants one file read correctly must not
+That step is \[`Vault::prepare`\], and it is deliberately @strong[not] part of
+\[`Vault::document`\]. A caller that wants one file read correctly must not
 pay for evaluating expressions that may reach other files --
 `bindings/js` parses a single string in a browser. So the two are
-separate doors: [`Vault::document`] to read, [`Vault::prepared_document`]
+separate doors: \[`Vault::document`\] to read, \[`Vault::prepared_document`\]
 to read and prepare.
 
-The pairing mirrors the one already here: [`Vault::parse`] is to
-[`Vault::document`] what [`Vault::prepare`] is to
-[`Vault::prepared_document`] -- the first of each takes what the caller
+The pairing mirrors the one already here: \[`Vault::parse`\] is to
+\[`Vault::document`\] what \[`Vault::prepare`\] is to
+\[`Vault::prepared_document`\] -- the first of each takes what the caller
 already has in hand, the second goes to disk for it. A caller that
 formats its own parse errors (the CLI does) wants `parse` + `prepare`.
 
 Preparing asks the vault's files questions -- which documents are under a
 directory, what a note name stands for, what another document's `::meta`
-says -- through [`Vault::resolver`], and a document is read at most once
+says -- through \[`Vault::resolver`\], and a document is read at most once
 however many expressions ask for it.
 
 ===[ Who prepares, and who must not ]
@@ -73,25 +73,30 @@ The LSP must not. An editor wants the document @em[as written] --
 rewriting the tree under the cursor would move every span the editor maps
 positions with. `tomet check` is the middle case -- it prepares a copy to
 report what could not be resolved, and validates the original -- and that
-is [`Vault::findings`], which `tomet check`, `tomet stats` and the LSP all
+is \[`Vault::findings`\], which `tomet check`, `tomet stats` and the LSP all
 ask, so the three say the same thing about a document.
 
-An editor holds documents that are not saved. [`Vault::set_buffer`] tells
+An editor holds documents that are not saved. \[`Vault::set_buffer`\] tells
 the vault about one, and a document that reads that file -- an `include` of
 it -- reads the editor's text.
 
 ==[ Structs ]
+
+===[ struct Prepared ]
+
+What \[`Vault::prepare`\] could not do.
 
 ===[ struct Vault ]
 
 A vault found on disk: `tomet_vault::Vault` plus the parts that need
 a filesystem.
 
-Everything that is only computation -- [`parse`](tomet_vault::Vault::parse),
-[`bindings`](tomet_vault::Vault::bindings), the `config`/`root` fields --
+Everything that is only computation -- \[`parse`\](tomet_vault::Vault::parse),
+\[`bindings`\](tomet_vault::Vault::bindings), the `config`/`root` fields --
 is the inner vault's, reached through `Deref`. What is added here is
-finding it ([`Vault::discover`]), reading a file in it
-([`Vault::file`]), and the vault-wide table an index query is
+finding it (\[`Vault::discover`\]), resolving document and directory paths
+within it (\[`Vault::document_path`\], \[`Vault::directory_path`\]), reading a
+file in it (\[`Vault::file`\]), and the vault-wide table an index query is
 answered from, which is a walk of the disk.
 
 "Vault" is the directory the config file sits in: `find_config_file`
@@ -110,6 +115,6 @@ Why a document could not be read.
 
 Reads one document correctly, discovering its vault first.
 
-For more than one document in the same vault, use [`Vault::discover`]
-once and [`Vault::file`] per file: this function reloads every
+For more than one document in the same vault, use \[`Vault::discover`\]
+once and \[`Vault::file`\] per file: this function reloads every
 declared vocabulary on each call.

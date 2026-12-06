@@ -101,3 +101,28 @@ fn the_tree_stays_lossless_past_the_limit() {
         assert!(same, "{name}: the tree must hold every character");
     }
 }
+
+#[test]
+fn cotomet_scope_nesting_to_and_past_the_limit() {
+    let scope_shape = |n: usize| format!("{}x: 1{}\n", "s { ".repeat(n), " }".repeat(n));
+
+    let at_limit = scope_shape(MAX_DEPTH);
+    let ok = on_small_stack(move || {
+        parse_value(&at_limit).is_ok() && parse_data_file(&at_limit).is_ok()
+    });
+    assert!(ok, "scope depth {MAX_DEPTH} should parse");
+
+    for n in [MAX_DEPTH + 2, 10_000] {
+        let src = scope_shape(n);
+        let (val_err, file_err) =
+            on_small_stack(move || (parse_value(&src).err(), parse_data_file(&src).err()));
+        for err in [val_err, file_err] {
+            let err = err.unwrap_or_else(|| panic!("scope x{n} must error"));
+            assert!(
+                err.message.contains("nested more than"),
+                "scope x{n}: {}",
+                err.message
+            );
+        }
+    }
+}

@@ -1,0 +1,50 @@
+::kind(api)
+::meta(
+  crate:        tomet-cache
+  dependencies: (serde_cotomet, tomet-ast, tomet-ast-parser, tomet-declaration, tomet-expr, tomet-position, tomet-scalar, tomet-span, tomet-tree)
+  dependents:   (tomet-cli, tomet-load)
+)
+
+=[ tomet-cache ]
+
+==[ tomet-cache ]
+
+Pure cache protocol for Tomet, following `tmtroot/spec/features/cache.tmt`.
+
+This crate performs no filesystem I/O (`std::fs` is forbidden by `.writ.tmt`
+`@rule(file-io-doors)`). Disk reading lives in `tomet-load` (Layer 7), while
+external cache producers live outside the `tomet` repository.
+
+==[ Responsibilities ]
+
+- ("Hashing & Layout")
+
+| \[`key_hash`\], \[`vault_id`\], and \[`entry_rel_path`\] compute SHA-256 hex
+| digests and `<kind>/<sha256>.cache.ctmt` relative paths.
+
+- ("Cache Entry Format")
+
+| \[`CacheEntry`\], \[`parse_cache_entry`\], and \[`format_cache_entry`\] read
+| and write `.cache.ctmt` documents (`::kind(cache)`, `key`, `value`,
+| optional `meta`).
+
+- ("AST Extraction")
+
+| \[`collect_cache_requests`\] walks a parsed \[`tomet_ast::File`\] to extract
+| all `$cache.<kind>(key, local: ..., inputs: ...)` calls as
+| \[`LocatedCacheRequest`\]s.
+
+==[ Functions ]
+
+===[ fn key_hash ]
+
+Returns the lowercase 64-character hex SHA-256 digest of `key`'s UTF-8 bytes.
+
+===[ fn vault_id ]
+
+Returns the lowercase 64-character hex SHA-256 vault identifier computed from
+the UTF-8 bytes of `canonical_root.to_string_lossy()`.
+
+===[ fn entry_rel_path ]
+
+Returns the relative cache entry path `<kind>/<key_hash(key)>.cache.ctmt`.

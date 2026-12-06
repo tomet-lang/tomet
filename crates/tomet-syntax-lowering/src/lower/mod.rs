@@ -45,7 +45,7 @@ mod thematic_break;
 
 /// The error for a tree lowering cannot read: a node the CST should not have put
 /// there. It is a bug in the CST parser or in lowering, not in the document.
-fn unsupported(what: impl std::fmt::Display) -> Error {
+pub(crate) fn unsupported(what: impl std::fmt::Display) -> Error {
     Error {
         message: format!("the syntax tree holds something lowering does not read: {what}"),
         line: 0,

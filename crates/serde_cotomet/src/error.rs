@@ -60,14 +60,14 @@ impl fmt::Display for Error {
     }
 }
 
-/// A key as one step of a path. A `.` separates the steps, and a bare key may hold
-/// one (`a.tmt`), so a key with a `.` is quoted here though it need not be
-/// anywhere else: `"a.tmt".source`, not `a.tmt.source`.
+/// A key as one step of a path. A `.` separates the steps, so any key holding
+/// one -- whether a literal dotted name (`"a.tmt"`) or a bare numeric key (`1.0`)
+/// -- is quoted here: `"a.tmt".source`, not `a.tmt.source`.
 fn segment_text(key: &str) -> String {
     if key.contains('.') {
         tomet_spelling::quoted_text(key)
     } else {
-        tomet_spelling::key_text(key)
+        tomet_spelling::cotomet_key_text(key)
     }
 }
 

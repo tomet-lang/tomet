@@ -1,8 +1,8 @@
 ::kind(api)
 ::meta(
   crate:        tomet-cst
-  dependencies: list()
-  dependents:   list(tomet-ast-parser, tomet-cst-parser, tomet-edit, tomet-extract, tomet-highlight, tomet-js, tomet-lexer, tomet-lowering, tomet-lsp, tomet-merge, tomet-tests, tomet-validator, tomet-validator-core)
+  dependencies: ()
+  dependents:   (tomet-ast-parser, tomet-cst-parser, tomet-edit, tomet-formatter, tomet-highlight, tomet-lexer, tomet-lowering, tomet-merge, tomet-tests, tomet-validator, tomet-validator-core)
 )
 
 =[ tomet-cst ]
@@ -13,18 +13,27 @@ Concrete Syntax Tree (CST) foundation for Tomet, powered by `rowan`.
 
 ==[ Architecture & Responsibilities ]
 
-- ("Lossless Green/Red Tree Foundation") `tomet-cst` provides a Rowan-based syntax tree architecture preserving 100% of
-source characters, whitespace, newlines, and comments.
-Guaranteed Invariant: `syntax_node.text().to_string() == original_source`.
-- ("Core Types & Handles") [`SyntaxNode`], [`SyntaxToken`], [`SyntaxElement`] provide offset navigation.
-[`TextRange`], [`TextSize`] provide byte-offset spans for LSP diagnostics and refactorings.
-- ("Typed View") [`AstNode`], [`AstToken`], and typed CST wrappers ([`CstRoot`], [`CstSection`], etc.)
-provide typed traversal over Rowan syntax nodes.
+- ("Lossless Green/Red Tree Foundation")
 
-This crate defines only the vocabulary ([`SyntaxKind`]), the rowan glue,
+| `tomet-cst` provides a Rowan-based syntax tree architecture preserving 100% of
+| source characters, whitespace, newlines, and comments.
+| Guaranteed Invariant: `syntax_node.text().to_string() == original_source`.
+
+- ("Core Types & Handles")
+
+| \[`SyntaxNode`\], \[`SyntaxToken`\], \[`SyntaxElement`\] provide offset navigation.
+| \[`TextRange`\], \[`TextSize`\] provide byte-offset spans for LSP diagnostics and refactorings.
+
+- ("Typed View")
+
+| \[`AstNode`\], \[`AstToken`\], and typed CST wrappers (\[`CstRoot`\], \[`CstSection`\], etc.)
+| provide typed traversal over Rowan syntax nodes.
+
+This crate defines only the vocabulary (\[`SyntaxKind`\]), the rowan glue,
 and the typed node wrappers; `tomet-parser::parse_cst` builds the tree and
 documents its shape. The tree is structured down to sections (nested by level),
-forms and their groups, and `key: value` entries. A `|` run's later lines
+forms and their groups, `key: value` entries, and cotomet `name { ... }`
+scopes (\[`CstScope`\]). A `|` run's later lines
 begin with a `MARGIN` token, a run's opener is a `PIPE`; the mistakes the
 parser can name stay in the tree as `ERROR` nodes.
 
@@ -38,7 +47,19 @@ Defines the raw token and composite node kinds for Tomet's Concrete Syntax Tree 
 
 ==[ Module typed ]
 
-Typed AST wrappers over Rowan's [`SyntaxNode`].
+Typed AST wrappers over Rowan's \[`SyntaxNode`\].
+
+===[ Structs ]
+
+====[ struct CodeLineParts ]
+
+The structured parts of a \[`CstCodeLine`\].
+
+===[ Enums ]
+
+====[ enum CstSlotMark ]
+
+What a box (`SLOT`) is, told by what stands right after its `<`: nothing, `?` or `$`.
 
 ===[ Traits ]
 
@@ -59,6 +80,11 @@ Replaces the byte slice defined by `range` in `source` with `replacement`.
 ===[ fn splice_node ]
 
 Replaces the exact source range occupied by `target` in `source` with `replacement`.
+
+===[ fn pipe_depth ]
+
+How many `|` runs `node` stands inside: each one folds the marker at the start
+of a line away with the line break before it.
 
 ==[ Type Aliases ]
 

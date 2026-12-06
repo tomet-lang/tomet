@@ -1,0 +1,45 @@
+::kind(api)
+::meta(
+  crate:        tomet-scalar
+  dependencies: ()
+  dependents:   (cotomet, cotomet-eval, serde_cotomet, tomet-ast, tomet-ast-parser, tomet-cache, tomet-cli, tomet-config, tomet-declaration, tomet-eval, tomet-expr, tomet-id, tomet-indexer, tomet-load, tomet-load-config, tomet-lowering, tomet-printer, tomet-query, tomet-semantics, tomet-semantics-core, tomet-spec, tomet-spelling, tomet-standalone, tomet-tests, tomet-transform, tomet-tree, tomet-type, tomet-validator, tomet-validator-blueprint, tomet-validator-core, tomet-validator-rule, tomet-vault, tomet-workspace)
+)
+
+=[ tomet-scalar ]
+
+The scalar a document can hold -- `none`, `auto`, a boolean, an integer, a float, a number kept as written, a text -- and the one grammar that reads a bare word as one and writes one back.
+
+A scalar is typeless: it is readable with no schema (the tree is readable without evaluating anything).
+A type is a set of values, so values sit below types; the type crate depends on this one, never the reverse.
+
+A scalar is written three ways, for three purposes, and each has one place:
+
+- its content text, \[`Scalar::text`\]: what a scalar says in output. `none` says nothing, so a caller that wants an
+
+empty text for it maps that itself;
+
+- its source spelling: \[`Scalar::bare`\] is the one bare word that \[`Scalar::from_bare`\] reads back as the same
+
+scalar, so the writer cannot drift from the reader. The part that needs a grammar (the quotes around a text that is
+not bare, a float with no finite value) is `tomet-spelling`'s;
+
+- its description, \[`Scalar::describe`\]: what a message calls a value, as in \`` the integer `6` ``.
+
+==[ Structs ]
+
+===[ struct BareNull ]
+
+What \[`Scalar::from_bare`\] refuses: a bare `null`. A document says nothing with `none`.
+
+==[ Enums ]
+
+===[ enum Scalar ]
+
+The scalar values a document can hold.
+
+==[ Functions ]
+
+===[ fn float_text ]
+
+How an `f64` is written: the shortest text that reads back as the same number,
+always with a `.` or an exponent.

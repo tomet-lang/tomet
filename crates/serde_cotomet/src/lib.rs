@@ -4,6 +4,12 @@
 //! Rust type out as one. The language itself is `cotomet`; depend on
 //! `cotomet` instead unless you are a crate below it.
 //!
+//! Input documents may use cotomet scopes (`book { ... }`, `ui.markers { ... }`) and bare
+//! dotted keys (`ui.markers.enable: true`), which expand into nested maps before
+//! deserialization. When writing values out, [`to_string`] / [`print_value`] quote literal
+//! keys containing `.` (such as `"a.tmt"`) so `to_string` -> `from_str` round-trips
+//! without unintended path expansion, while numeric keys (`1.0`) stay bare.
+//!
 //! =[ Key Functions ]
 //!
 //! - (from_str) Parse a cotomet data document into a Rust type via Serde.
@@ -18,7 +24,7 @@
 //! from the document root to that value, written the way the document spells
 //! it: `bookmarks[1].path: invalid type: integer `1`, expected a string`. A
 //! key that is not a bare identifier is quoted (`"a/b"[1]`), and so is one that holds a
-//! `.`, which would read as a step (`"a.tmt".source`). An enum
+//! `.` so it is not read as two steps (`"a.tmt".source`, `"1.0".source`). An enum
 //! variant is a key (`effect.Blur`). A `missing field` error is at the map
 //! that lacks the field. There is no line or column on a data error, because a
 //! [`Value`] carries no positions.
@@ -106,7 +112,17 @@ mod tests {
         }
         let text = to_string(&FloatKeyed(1.0)).unwrap();
         assert_eq!(text.trim(), "1.0: 1");
-        assert!(to_string(&FloatKeyed(1.5)).unwrap().contains("1.5"));
+        assert_eq!(
+            from_str::<std::collections::BTreeMap<String, i32>>(&text).unwrap(),
+            std::collections::BTreeMap::from([("1.0".into(), 1)])
+        );
+
+        let text_15 = to_string(&FloatKeyed(1.5)).unwrap();
+        assert_eq!(text_15.trim(), "1.5: 1");
+        assert_eq!(
+            from_str::<std::collections::BTreeMap<String, i32>>(&text_15).unwrap(),
+            std::collections::BTreeMap::from([("1.5".into(), 1)])
+        );
     }
 
     #[test]
@@ -430,17 +446,288 @@ mod tests {
     #[test]
     fn a_key_holding_a_dot_is_quoted_so_it_is_not_taken_for_two_steps() {
         use std::collections::BTreeMap;
-        // `a.tmt` is a bare key, but in a path the dot separates steps
-        let err = failure::<BTreeMap<String, Bookmark>>("a.tmt: (label: x)");
+        // Quoted `"a.tmt"` is a single literal key; in an error path it is quoted too
+        let err = failure::<BTreeMap<String, Bookmark>>(r#""a.tmt": (label: x)"#);
         assert!(err.starts_with("\"a.tmt\": "), "{err}");
         assert!(err.contains("missing field `path`"), "{err}");
 
-        let err = failure::<BTreeMap<String, Bookmark>>("a.tmt: (label: x, path: (1))");
+        let err = failure::<BTreeMap<String, Bookmark>>(r#""a.tmt": (label: x, path: (1))"#);
         assert!(err.starts_with("\"a.tmt\".path: "), "{err}");
 
-        // a key without a dot stays bare
+        // Bare `a.tmt` expands into two nested steps `a` -> `tmt`
+        let err =
+            failure::<BTreeMap<String, BTreeMap<String, Bookmark>>>("a.tmt: (label: x, path: (1))");
+        assert!(err.starts_with("a.tmt.path: "), "{err}");
+
+        // A numeric key stays bare in source (`1.0: ...`) but is quoted in error paths
+        let err = failure::<BTreeMap<String, Bookmark>>("1.0: (label: x, path: (1))");
+        assert!(err.starts_with("\"1.0\".path: "), "{err}");
+
+        // A key without a dot stays bare
         let err = failure::<BTreeMap<String, Bookmark>>("a-b: (label: x, path: (1))");
         assert!(err.starts_with("a-b.path: "), "{err}");
+    }
+
+    #[test]
+    fn scopes_and_dotted_keys_deserialize_equivalently() {
+        #[derive(Debug, PartialEq, Deserialize)]
+        struct UiConfig {
+            markers: MarkersConfig,
+        }
+        #[derive(Debug, PartialEq, Deserialize)]
+        struct MarkersConfig {
+            enable: bool,
+        }
+        #[derive(Debug, PartialEq, Deserialize)]
+        struct Doc {
+            ui: UiConfig,
+        }
+
+        let want = Doc {
+            ui: UiConfig {
+                markers: MarkersConfig { enable: true },
+            },
+        };
+
+        for src in [
+            "ui.markers.enable: true\n",
+            "ui.markers {\n  enable: true\n}\n",
+            "ui {\n  markers {\n    enable: true\n  }\n}\n",
+            "ui {\n  markers.enable: true\n}\n",
+        ] {
+            assert_eq!(from_str::<Doc>(src).unwrap(), want, "{src:?}");
+        }
+    }
+
+    #[test]
+    fn reopened_and_merged_scopes_deserialize() {
+        #[derive(Debug, PartialEq, Deserialize)]
+        struct Book {
+            title: String,
+            lang: String,
+        }
+        #[derive(Debug, PartialEq, Deserialize)]
+        struct Markers {
+            enable: bool,
+            strikethrough: bool,
+        }
+        #[derive(Debug, PartialEq, Deserialize)]
+        struct Ui {
+            markers: Markers,
+            hero_chips: Vec<String>,
+        }
+        #[derive(Debug, PartialEq, Deserialize)]
+        struct Config {
+            book: Book,
+            ui: Ui,
+        }
+
+        let src = r#"
+book {
+  title: "tomet-shelf docs"
+}
+
+ui {
+  markers {
+    enable: true
+  }
+}
+
+book {
+  lang: en
+}
+
+ui.markers {
+  strikethrough: false
+}
+
+ui.hero_chips: (status, updated)
+"#;
+
+        let parsed: Config = from_str(src).unwrap();
+        assert_eq!(
+            parsed,
+            Config {
+                book: Book {
+                    title: "tomet-shelf docs".into(),
+                    lang: "en".into(),
+                },
+                ui: Ui {
+                    markers: Markers {
+                        enable: true,
+                        strikethrough: false,
+                    },
+                    hero_chips: vec!["status".into(), "updated".into()],
+                },
+            }
+        );
+    }
+
+    #[test]
+    fn round_trips_literal_dotted_keys_in_maps() {
+        use std::collections::BTreeMap;
+
+        let mut map = BTreeMap::new();
+        map.insert("a.tmt".to_string(), "one".to_string());
+        map.insert("ui.markers.enable".to_string(), "two".to_string());
+        map.insert("a.1".to_string(), "three".to_string());
+        map.insert("true.a".to_string(), "four".to_string());
+        map.insert("1.0".to_string(), "five".to_string());
+        map.insert("plain".to_string(), "six".to_string());
+
+        let text = to_string(&map).unwrap();
+        assert!(text.contains("\"a.tmt\": one"), "{text}");
+        assert!(text.contains("\"ui.markers.enable\": two"), "{text}");
+        assert!(text.contains("\"a.1\": three"), "{text}");
+        assert!(text.contains("\"true.a\": four"), "{text}");
+        assert!(text.contains("1.0: five"), "{text}");
+        assert!(text.contains("plain: six"), "{text}");
+
+        let round_tripped: BTreeMap<String, String> = from_str(&text).unwrap();
+        assert_eq!(round_tripped, map);
+
+        // Nested maps inside parentheses also quote literal dotted keys.
+        let mut nested = BTreeMap::new();
+        nested.insert("outer.key".to_string(), map);
+        let nested_text = to_string(&nested).unwrap();
+        assert!(nested_text.starts_with("\"outer.key\": ("), "{nested_text}");
+        let round_tripped_nested: BTreeMap<String, BTreeMap<String, String>> =
+            from_str(&nested_text).unwrap();
+        assert_eq!(round_tripped_nested, nested);
+    }
+
+    #[test]
+    fn deserializes_shelf_ctmt_shaped_nested_config() {
+        use std::collections::BTreeMap;
+
+        #[derive(Debug, PartialEq, Serialize, Deserialize)]
+        struct ShelfConfig {
+            book: BookConfig,
+            build: BuildConfig,
+            ui: UiConfig,
+        }
+
+        #[derive(Debug, PartialEq, Serialize, Deserialize)]
+        struct BookConfig {
+            title: String,
+            lang: String,
+            dest: String,
+        }
+
+        #[derive(Debug, PartialEq, Serialize, Deserialize)]
+        struct BuildConfig {
+            base: String,
+            kinds: Vec<String>,
+            routing: String,
+        }
+
+        #[derive(Debug, PartialEq, Serialize, Deserialize)]
+        struct UiConfig {
+            markers: MarkersConfig,
+            hero_chips: Vec<HeroChip>,
+        }
+
+        #[derive(Debug, PartialEq, Serialize, Deserialize)]
+        struct MarkersConfig {
+            enable: bool,
+            strikethrough: bool,
+            custom: BTreeMap<String, CustomMarker>,
+        }
+
+        #[derive(Debug, PartialEq, Serialize, Deserialize)]
+        struct CustomMarker {
+            icon: String,
+            color: String,
+        }
+
+        #[derive(Debug, PartialEq, Serialize, Deserialize)]
+        struct HeroChip {
+            field: String,
+            label: Option<String>,
+            format: Option<String>,
+        }
+
+        let src = r##"
+book {
+  title: "tomet-shelf docs"
+  lang:  en
+  dest:  dist
+}
+
+build {
+  base:    "/tomet-shelf"
+  kinds:   ("*", "!config", "!blueprint", "!vocabulary")
+  routing: id
+}
+
+ui.markers {
+  enable:        true
+  strikethrough: true
+  custom: (
+    fire: (icon: flame, color: "#f97316")
+  )
+}
+
+ui.hero_chips: (
+  (field: status, label: "Status")
+  (field: updated, format: "YYYY-MM-DD")
+  (field: author, label: "Author")
+)
+"##;
+
+        let parsed: ShelfConfig = from_str(src).unwrap();
+        let expected = ShelfConfig {
+            book: BookConfig {
+                title: "tomet-shelf docs".into(),
+                lang: "en".into(),
+                dest: "dist".into(),
+            },
+            build: BuildConfig {
+                base: "/tomet-shelf".into(),
+                kinds: vec![
+                    "*".into(),
+                    "!config".into(),
+                    "!blueprint".into(),
+                    "!vocabulary".into(),
+                ],
+                routing: "id".into(),
+            },
+            ui: UiConfig {
+                markers: MarkersConfig {
+                    enable: true,
+                    strikethrough: true,
+                    custom: BTreeMap::from([(
+                        "fire".into(),
+                        CustomMarker {
+                            icon: "flame".into(),
+                            color: "#f97316".into(),
+                        },
+                    )]),
+                },
+                hero_chips: vec![
+                    HeroChip {
+                        field: "status".into(),
+                        label: Some("Status".into()),
+                        format: None,
+                    },
+                    HeroChip {
+                        field: "updated".into(),
+                        label: None,
+                        format: Some("YYYY-MM-DD".into()),
+                    },
+                    HeroChip {
+                        field: "author".into(),
+                        label: Some("Author".into()),
+                        format: None,
+                    },
+                ],
+            },
+        };
+        assert_eq!(parsed, expected);
+
+        let printed = to_string(&parsed).unwrap();
+        let round_tripped: ShelfConfig = from_str(&printed).unwrap();
+        assert_eq!(round_tripped, expected);
     }
 
     #[test]

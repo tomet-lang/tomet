@@ -1,8 +1,18 @@
-//! The entries and values inside `(...)`, `{...}` and `#(...)`.
+//! The entries, scopes and values inside `(...)`, `{...}`, `#(...)` and cotomet roots.
 
 use super::CstParser;
 use tomet_cst::SyntaxKind;
 use tomet_cst::SyntaxKind as K;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum EntryContext {
+    /// Root of `parse_cst_value` or body of a `SCOPE`: accepts `key: value` and `name { ... }`.
+    Scope,
+    /// Inside `(...)`: accepts `key: value` and positional values; refuses `name { ... }` in cotomet.
+    Paren,
+    /// Inside `.tmt` `{value}` (or error recovery `{...}`): legacy entry grammar.
+    ValueGroup,
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum MapKey {
@@ -12,71 +22,65 @@ enum MapKey {
     TypeSeat,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ScopeHead {
+    String,
+    Name,
+}
+
 impl<'a, 't> CstParser<'a, 't> {
+    /// Token index immediately past the closing quote of a string literal at `from`,
+    /// or `None` if `from` is not a quote or never closes.
+    fn quoted_end_token(&self, from: usize) -> Option<usize> {
+        let start = self.start_of(from);
+        let bytes = self.src.as_bytes();
+        if start >= bytes.len() {
+            return None;
+        }
+        let quote = bytes[start];
+        let mut cur = start + 1;
+        let mut escaped = false;
+        let mut closed = false;
+        while cur < bytes.len() {
+            let b = bytes[cur];
+            cur += 1;
+            if escaped {
+                escaped = false;
+            } else if b == b'\\' {
+                escaped = true;
+            } else if b == quote {
+                closed = true;
+                break;
+            }
+        }
+        closed.then(|| self.token_at_offset(cur))
+    }
+
     fn map_key_at(&self, from: usize) -> Option<MapKey> {
         match self.raw_kind_at(from)? {
             K::QUOTE => {
-                let start = self.start_of(from);
-                let bytes = self.src.as_bytes();
-                if start >= bytes.len() {
-                    return None;
-                }
-                let quote = bytes[start];
-                let mut cur = start + 1;
-                let mut escaped = false;
-                while cur < bytes.len() {
-                    let b = bytes[cur];
-                    cur += 1;
-                    if escaped {
-                        escaped = false;
-                    } else if b == b'\\' {
-                        escaped = true;
-                    } else if b == quote {
-                        break;
-                    }
-                }
-                let after_str_tok = self.token_at_offset(cur);
-                let colon_tok = self.skip_ws_from(after_str_tok);
-                if self.kind_at(colon_tok) == Some(K::COLON) {
-                    Some(MapKey::String)
-                } else {
-                    None
-                }
+                let after = self.quoted_end_token(from)?;
+                let colon_tok = self.skip_ws_from(after);
+                (self.kind_at(colon_tok) == Some(K::COLON)).then_some(MapKey::String)
             }
             K::INT_NUMBER | K::FLOAT_NUMBER => {
                 let colon_tok = self.skip_ws_from(from + 1);
-                if self.kind_at(colon_tok) == Some(K::COLON) {
-                    Some(MapKey::Simple)
-                } else {
-                    None
-                }
+                (self.kind_at(colon_tok) == Some(K::COLON)).then_some(MapKey::Simple)
             }
             K::TRUE_KW | K::FALSE_KW | K::NONE_KW | K::AUTO_KW => {
                 let n = self.name_tokens_at(from);
                 if n > 1 {
                     let colon_tok = self.skip_ws_from(from + n);
-                    if self.kind_at(colon_tok) == Some(K::COLON) {
-                        Some(MapKey::Name)
-                    } else {
-                        None
-                    }
+                    (self.kind_at(colon_tok) == Some(K::COLON)).then_some(MapKey::Name)
                 } else {
                     let colon_tok = self.skip_ws_from(from + 1);
-                    if self.kind_at(colon_tok) == Some(K::COLON) {
-                        Some(MapKey::Simple)
-                    } else {
-                        None
-                    }
+                    (self.kind_at(colon_tok) == Some(K::COLON)).then_some(MapKey::Simple)
                 }
             }
             K::LT => {
                 if let Some((tomet_cst::CstSlotMark::TypeSeat, close)) = self.slot_at(from) {
                     let colon_tok = self.skip_ws_from(close + 1);
-                    if self.kind_at(colon_tok) == Some(K::COLON) {
-                        Some(MapKey::TypeSeat)
-                    } else {
-                        None
-                    }
+                    (self.kind_at(colon_tok) == Some(K::COLON)).then_some(MapKey::TypeSeat)
                 } else {
                     None
                 }
@@ -85,11 +89,7 @@ impl<'a, 't> CstParser<'a, 't> {
                 let n = self.name_tokens_at(from);
                 if n > 0 {
                     let colon_tok = self.skip_ws_from(from + n);
-                    if self.kind_at(colon_tok) == Some(K::COLON) {
-                        Some(MapKey::Name)
-                    } else {
-                        None
-                    }
+                    (self.kind_at(colon_tok) == Some(K::COLON)).then_some(MapKey::Name)
                 } else {
                     None
                 }
@@ -97,7 +97,30 @@ impl<'a, 't> CstParser<'a, 't> {
         }
     }
 
-    pub(super) fn parse_entries(&mut self, close: SyntaxKind) {
+    /// Whether a scope head (`name { ... }` or `"..." { ... }`, excluding `{$ ... }`)
+    /// starts at `from`.
+    fn scope_head_at(&self, from: usize) -> Option<ScopeHead> {
+        match self.raw_kind_at(from)? {
+            K::QUOTE => {
+                let after = self.quoted_end_token(from)?;
+                let brace = self.skip_ws_from(after);
+                (self.kind_at(brace) == Some(K::L_BRACE) && !self.gate_at(brace))
+                    .then_some(ScopeHead::String)
+            }
+            _ => {
+                let n = self.name_tokens_at(from);
+                if n > 0 {
+                    let brace = self.skip_ws_from(from + n);
+                    (self.kind_at(brace) == Some(K::L_BRACE) && !self.gate_at(brace))
+                        .then_some(ScopeHead::Name)
+                } else {
+                    None
+                }
+            }
+        }
+    }
+
+    pub(super) fn parse_entries(&mut self, close: SyntaxKind, ctx: EntryContext) {
         if self.too_deep() {
             let open = if close == K::R_PAREN {
                 K::L_PAREN
@@ -108,11 +131,11 @@ impl<'a, 't> CstParser<'a, 't> {
             return;
         }
         self.depth += 1;
-        self.parse_entries_inside(close);
+        self.parse_entries_inside(close, ctx);
         self.depth -= 1;
     }
 
-    fn parse_entries_inside(&mut self, close: SyntaxKind) {
+    pub(super) fn parse_entries_inside(&mut self, close: SyntaxKind, ctx: EntryContext) {
         while let Some(k) = self.current_kind() {
             if k == close {
                 self.bump();
@@ -121,50 +144,109 @@ impl<'a, 't> CstParser<'a, 't> {
             if k.is_trivia() || k == K::COMMA {
                 self.bump();
             } else {
-                self.parse_entry(close);
+                self.parse_entry(close, ctx);
             }
         }
     }
 
-    fn parse_entry(&mut self, close: SyntaxKind) {
-        let key = self.map_key_at(self.pos);
-        if let Some(k) = key {
-            self.builder.start_node(K::MAP_ENTRY.into());
-            match k {
-                MapKey::String => self.bump_string_literal(),
-                MapKey::Name => self.bump_name(),
-                MapKey::Simple => self.bump(),
-                MapKey::TypeSeat => self.parse_slot(),
-            }
-            self.bump_while(K::WHITESPACE);
-            self.bump(); // ':'
-
-            let mut probe = self.pos;
-            while probe < self.tokens.len() && self.tokens[probe].0 == K::WHITESPACE {
-                probe += 1;
-            }
-            if probe < self.tokens.len() && self.tokens[probe].0 == K::NEWLINE {
-                let mut next_line_probe = probe + 1;
-                let mut has_indent = false;
-                if next_line_probe < self.tokens.len()
-                    && self.tokens[next_line_probe].0 == K::WHITESPACE
-                {
-                    has_indent = true;
-                    next_line_probe += 1;
-                }
-                if has_indent && next_line_probe < self.tokens.len() {
-                    let k = self.tokens[next_line_probe].0;
-                    if k != close && k != K::NEWLINE && self.map_key_at(next_line_probe).is_none() {
-                        self.bump_while(K::WHITESPACE);
-                        self.bump(); // newline
-                        self.bump_while(K::WHITESPACE); // indentation
-                    }
-                }
-            }
+    fn parse_entry(&mut self, close: SyntaxKind, ctx: EntryContext) {
+        if let Some(k) = self.map_key_at(self.pos) {
+            self.parse_map_entry(close, ctx, k);
+        } else if ctx == EntryContext::Scope
+            && let Some(head) = self.scope_head_at(self.pos)
+        {
+            self.parse_scope(head);
+        } else if ctx == EntryContext::Paren
+            && self.in_value_root
+            && let Some(head) = self.scope_head_at(self.pos)
+        {
+            self.parse_invalid_scope_in_paren(head);
         } else {
             self.builder.start_node(K::SEQ_ITEM.into());
+            self.parse_value(close);
+            self.builder.finish_node();
+        }
+    }
+
+    fn parse_map_entry(&mut self, close: SyntaxKind, ctx: EntryContext, k: MapKey) {
+        self.builder.start_node(K::MAP_ENTRY.into());
+        match k {
+            MapKey::String => self.bump_string_literal(),
+            MapKey::Name => self.bump_name(),
+            MapKey::Simple => self.bump(),
+            MapKey::TypeSeat => self.parse_slot(),
+        }
+        self.bump_while(K::WHITESPACE);
+        self.bump(); // ':'
+
+        let mut probe = self.pos;
+        while probe < self.tokens.len() && self.tokens[probe].0 == K::WHITESPACE {
+            probe += 1;
+        }
+        if probe < self.tokens.len() && self.tokens[probe].0 == K::NEWLINE {
+            let mut next_line_probe = probe + 1;
+            let mut has_indent = false;
+            if next_line_probe < self.tokens.len()
+                && self.tokens[next_line_probe].0 == K::WHITESPACE
+            {
+                has_indent = true;
+                next_line_probe += 1;
+            }
+            if has_indent && next_line_probe < self.tokens.len() {
+                let next_k = self.tokens[next_line_probe].0;
+                let starts_nested_entry = self.map_key_at(next_line_probe).is_some()
+                    || (ctx == EntryContext::Scope
+                        && self.scope_head_at(next_line_probe).is_some());
+                if next_k != close && next_k != K::NEWLINE && !starts_nested_entry {
+                    self.bump_while(K::WHITESPACE);
+                    self.bump(); // newline
+                    self.bump_while(K::WHITESPACE); // indentation
+                }
+            }
         }
         self.parse_value(close);
+        self.builder.finish_node();
+    }
+
+    fn bump_scope_head(&mut self, head: ScopeHead) {
+        match head {
+            ScopeHead::String => self.bump_string_literal(),
+            ScopeHead::Name => self.bump_name(),
+        }
+    }
+
+    fn parse_scope(&mut self, head: ScopeHead) {
+        self.builder.start_node(K::SCOPE.into());
+        self.bump_scope_head(head);
+        self.bump_while(K::WHITESPACE);
+        self.bump(); // '{'
+        self.parse_entries(K::R_BRACE, EntryContext::Scope);
+        self.builder.finish_node();
+    }
+
+    /// Consumes a `name { ... }` written inside `(...)` as a single `ERROR` node
+    /// without parsing a `SCOPE` node inside value arguments.
+    fn parse_invalid_scope_in_paren(&mut self, head: ScopeHead) {
+        self.builder.start_node(K::ERROR.into());
+        self.bump_scope_head(head);
+        self.bump_while(K::WHITESPACE);
+        self.bump(); // '{'
+        let mut depth = 1usize;
+        while let Some(k) = self.current_kind() {
+            if k == K::QUOTE {
+                self.bump_string_literal();
+                continue;
+            }
+            if k == K::L_BRACE {
+                depth += 1;
+            } else if k == K::R_BRACE {
+                depth -= 1;
+            }
+            self.bump();
+            if depth == 0 {
+                break;
+            }
+        }
         self.builder.finish_node();
     }
 
@@ -191,7 +273,7 @@ impl<'a, 't> CstParser<'a, 't> {
                 K::L_BRACE if is_first => {
                     self.builder.start_node(K::ERROR.into());
                     self.bump();
-                    self.parse_entries(K::R_BRACE);
+                    self.parse_entries(K::R_BRACE, EntryContext::ValueGroup);
                     self.builder.finish_node();
                     is_first = false;
                 }

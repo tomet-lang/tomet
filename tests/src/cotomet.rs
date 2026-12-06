@@ -30,6 +30,14 @@ const GRAMMAR_ACCEPTS: &[(&str, &str)] = &[
         "err-lone-scalar.ctmt",
         "a file is `key: value` entries; the grammar reads a stray value as a value",
     ),
+    (
+        "err-scope-conflict.ctmt",
+        "binding the same key as both a value and a scope is a meaning, not a shape",
+    ),
+    (
+        "err-scope-duplicate-leaf.ctmt",
+        "a leaf key repeated across a scope and a dotted key is a meaning, not a shape",
+    ),
 ];
 
 fn fixtures() -> Vec<PathBuf> {

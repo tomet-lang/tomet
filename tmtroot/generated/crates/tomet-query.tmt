@@ -1,0 +1,89 @@
+::kind(api)
+::meta(
+  crate:        tomet-query
+  dependencies: (tomet-ast, tomet-ast-parser, tomet-scalar, tomet-semantics, tomet-span, tomet-tree)
+  dependents:   (tomet-eval, tomet-transform, tomet-workspace)
+)
+
+=[ tomet-query ]
+
+==[ tomet-query ]
+
+Pure, in-memory deterministic query engine for Tomet documents.
+
+==[ Scope & Layering ]
+
+Performs pure, in-memory querying over caller-supplied documents and value
+collections without filesystem I/O, expression evaluation, fuzzy matching,
+or hole evaluation. Filesystem scanning and disk caching belong to higher
+layers (`tomet-workspace-indexer` and `tomet-workspace`).
+
+==[ Query Engines ]
+
+- ("`structural`") AST element query matching by tag, key, and value content.
+- ("`part`") Deterministic AST part lookup by `#id`.
+- ("`collection`") Pure filtering and key-based sorting over sequences.
+
+==[ Module collection ]
+
+Pure, deterministic collection query helpers over in-memory slices.
+
+===[ Functions ]
+
+====[ fn filter_items ]
+
+Filters `items` using `pred`, preserving order.
+
+====[ fn sort_items_by_key ]
+
+Sorts `items` by an extracted optional key, placing items with `None` keys
+last (preserving their relative order) regardless of `descending`.
+
+==[ Module part ]
+
+Deterministic AST part lookup by identifier.
+
+===[ Functions ]
+
+====[ fn find_by_id_with ]
+
+Finds the first node with unique id `id` in `doc`, including inside `::connect`
+blocks, and maps it via `map`.
+
+==[ Module structural ]
+
+Structural AST query matching.
+
+Provides pure in-memory querying over Tomet AST elements by tag,
+attribute/property key, and value content.
+
+===[ Structs ]
+
+====[ struct StructuralQuery ]
+
+Criteria for matching AST elements.
+
+====[ struct StructuralMatch ]
+
+A matched AST element occurrence with its span and tag name (the kind it resolved to).
+
+===[ Functions ]
+
+====[ fn matches_query ]
+
+Checks if a single element matches `query`, its name resolved against `bindings` (the names
+the element's document has in scope).
+
+====[ fn matches_declaration_query ]
+
+Checks if a single declaration matches `query`, its name resolved against `bindings`.
+
+====[ fn count_structural_matches ]
+
+Counts matching elements and declarations in `doc` for `query`. `bindings` are the names
+`doc` has in scope, as whoever loaded it bound them.
+
+====[ fn find_structural_matches ]
+
+Finds all matching element and declaration occurrences in `doc` for
+`query`, in document order. `bindings` as in \[`count_structural_matches`\].

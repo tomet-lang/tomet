@@ -21,16 +21,18 @@ pub fn lower_data_file(root: &SyntaxNode, src: &str) -> Result<File<Value>> {
     ))
 }
 
-/// Shifts spans of all interpolations and type seats in `value` by `delta`.
+/// Shifts spans of all tuples, interpolations, and type seats in `value` by `delta`.
 pub fn shift_spans(value: &mut Value, delta: usize) {
     match value {
         Value::Interp(interp) => {
             interp.span.start += delta;
             interp.span.end += delta;
+            crate::interp::offset_expr(&mut interp.expr, delta);
         }
         Value::TypeSeat(seat) => {
             seat.span.start += delta;
             seat.span.end += delta;
+            crate::interp::offset_expr(&mut seat.expr, delta);
         }
         Value::Tuple(tuple) | Value::Call(_, tuple) => {
             if let Some(s) = tuple.span() {
@@ -41,6 +43,7 @@ pub fn shift_spans(value: &mut Value, delta: usize) {
                     if let Some(seat) = entry.type_seat_key_mut() {
                         seat.span.start += delta;
                         seat.span.end += delta;
+                        crate::interp::offset_expr(&mut seat.expr, delta);
                     }
                     shift_spans(entry.value_mut(), delta);
                 }

@@ -1,8 +1,8 @@
 ::kind(api)
 ::meta(
   crate:        tomet-semantics
-  dependencies: list(tomet-address, tomet-ast, tomet-ast-parser, tomet-declaration, tomet-semantics-core, tomet-span, tomet-tree, tomet-type)
-  dependents:   list(tomet, tomet-cli, tomet-config, tomet-deps, tomet-html, tomet-indexer, tomet-links, tomet-load, tomet-lsp, tomet-markdown, tomet-pandoc, tomet-printer, tomet-search, tomet-stats, tomet-style, tomet-tests, tomet-transform, tomet-typst, tomet-validator, tomet-validator-blueprint, tomet-validator-core, tomet-validator-profile, tomet-validator-rule, tomet-vault, tomet-workspace)
+  dependencies: (tomet-address, tomet-ast, tomet-ast-parser, tomet-declaration, tomet-scalar, tomet-semantics-core, tomet-span, tomet-tree, tomet-type)
+  dependents:   (tomet, tomet-cli, tomet-config, tomet-deps, tomet-eval, tomet-expr, tomet-indexer, tomet-links, tomet-load, tomet-printer, tomet-query, tomet-spec, tomet-stats, tomet-tests, tomet-transform, tomet-validator, tomet-validator-blueprint, tomet-validator-core, tomet-validator-profile, tomet-validator-rule, tomet-vault, tomet-workspace)
 )
 
 =[ tomet-semantics ]
@@ -13,40 +13,65 @@ I/O-free semantic classification and normalization layer for Tomet AST elements.
 
 ==[ Architecture & Responsibilities ]
 
-- ("Pure I/O-Free Semantic Layer") `tomet-semantics` is strictly a pure classification and semantic extraction layer.
-It performs zero I/O and does not depend on `tomet-parser`, allowing downstream
-consumers (`tomet-html`, `tomet-markdown`, `tomet-links`, `tomet-tui`, `tomet-lsp`) to
-classify elements without pulling in the parser.
-- ("Declarations are not here") What `::kind`, `::meta`, `::macros`, `::vars` and the other standard declarations @em[mean] --
-their slots, how often each may be written, what reading one gives -- is
-`tomet-declaration`'s, so a `.ctmt` file reads them the same way. This crate keeps
-what only a tomet document does with them: [`ElementKind::Declaration`] classifies one,
-[`DocumentConfig`] fills the export settings from `::export`, and a vocabulary
-binds through `::use`. Which elements carry an address (`@link`, `@embed`, `@file`,
-`@dir`) is `tomet-address`'s.
+- ("Pure I/O-Free Semantic Layer")
+
+| `tomet-semantics` is strictly a pure classification and semantic extraction layer.
+| It performs zero I/O and does not depend on `tomet-parser`, allowing downstream
+| consumers (the converters of `tomet-convert`, `tomet-links`, `tomet-lsp`) to
+| classify elements without pulling in the parser.
+
+- ("Declarations are not here")
+
+| What `::kind`, `::meta`, `::macro`, `::var` and the other standard declarations @em[mean] --
+| their slots, how often each may be written, what reading one gives -- is
+| `tomet-declaration`'s, so a `.ctmt` file reads them the same way. This crate keeps
+| what only a tomet document does with them: \[`ElementKind::Declaration`\] classifies one,
+| \[`DocumentConfig`\] fills the export settings from `::export`, and a vocabulary
+| binds through `::use`. Which elements carry an address (`@link`, `@embed`, `@file`,
+| `@dir`) is `tomet-address`'s.
 
 ==[ Core Capabilities ]
 
-- ("Element Classification (`kind`)") Canonical recognition of Tomet's built-in vocabulary
-(`::meta` and the other declarations, `@link`, `@embed`, `hr`, `em`, `strong`, `mark`,
-`raw`, `quote`, `table`, `heading`, `bare`, `interp`) via [`ElementKind`].
-- ("Link Target Extraction (`target`)") Canonical extraction of link targets and scheme
-prefix classification (`Url`, `File`, `Tm`, `Id`, `Ref`) via [`TargetScheme`].
-- @em[]Positional Argument Normalization (`positional`))
+- ("Element Classification (`kind`)")
+
+| Canonical recognition of Tomet's built-in vocabulary
+| (`::meta` and the other declarations, `@link`, `@embed`, `hr`, `em`, `strong`, `mark`,
+| `raw`, `quote`, `table`, `heading`, `bare`, `interp`) via \[`ElementKind`\].
+
+- ("Link Target Extraction (`target`)")
+
+| Canonical extraction of link targets and scheme
+| prefix classification (`Url`, `File`, `Tm`, `Id`, `Ref`) via \[`TargetScheme`\].
+
+- \**Positional Argument Normalization (`positional`))
 
 | Unifies positional argument mapping
 | (e.g. `@raw(rust)` -> `{lang: "rust"}`) for built-in and vocabulary-declared schemas.
 
-- ("Document Configuration (`config`)") Reads a document's `::export` into a structured [`DocumentConfig`], with the `::macros` and
-`::vars` it declares.
-- ("Dictionaries (`dictionary`)") Reads a `::dictionary(name)` document into a [`Dictionary`] of [`Term`]s, collects the ones a
-vault registers in [`LoadedDictionaries`], and resolves what a `@term` names ([`TermRef`]).
-- ("Structural Helpers") Heading level clamping (`heading`) and
-table parsing (`table`).
-- ("Element Data Extraction (`data`)") Extracts and normalizes an element's `{...}` data group via [`data::element_data`].
-- ("Element-Specific Semantics (`elements`)") Dedicated normalization and extraction
-logic for concrete built-in element families (`comment`, `config`, `footnote`,
-`heading`, `table`, `tag`, `target`).
+- ("Document Configuration (`config`)")
+
+| Reads a document's `::export` into a structured \[`DocumentConfig`\], with the `::macro` and
+| `::var` it declares.
+
+- ("Dictionaries (`dictionary`)")
+
+| Reads a `::dictionary(name)` document into a \[`Dictionary`\] of \[`Term`\]s, collects the ones a
+| vault registers in \[`LoadedDictionaries`\], and resolves what a `@term` names (\[`TermRef`\]).
+
+- ("Structural Helpers")
+
+| Heading level clamping (`heading`) and
+| table parsing (`table`).
+
+- ("Element Data Extraction (`data`)")
+
+| Extracts and normalizes an element's `{...}` data group via \[`data::element_data`\].
+
+- ("Element-Specific Semantics (`elements`)")
+
+| Dedicated normalization and extraction
+| logic for concrete built-in element families (`comment`, `config`, `footnote`,
+| `heading`, `table`, `tag`, `target`).
 
 ==[ Module data ]
 
@@ -65,28 +90,49 @@ An element's value as data: a `{...}` group's `key: value` pairs, or
 
 ====[ fn declaration_data ]
 
-[`element_data`] for a declaration.
+\[`element_data`\] for a declaration: its `{...}` body. Only the header of `::blueprint` has one
+(see \[`tomet_declaration::Shape`\]); the other standard declarations are read through
+\[`declaration_entries`\].
+
+====[ fn declaration_entries ]
+
+The `name: value` entries a declaration is written with, as a tuple: `::meta(title: T)` is
+`( title: T )`, `::meta()` is the empty tuple, and `::field(author: ( type: string ))` is
+`( author: ( type: string ) )`. `None` when the declaration is not written as entries.
+
+What the head, the parentheses and a trailing `[...]` come to is
+\[`tomet_declaration::Declaration::entries`\]'s to say; this only asks it.
 
 ==[ Module dictionary ]
 
 Dictionaries of terms: reading a `::dictionary` document, and looking a term up.
 
 A dictionary defines words a vault's documents use, once, so that a document mentions one with
-`@term` instead of writing it out. It is a document of its own:
+`@term` instead of writing it out. It is a document of its own, and the terms are its body:
 
 ```text
-`` ::dictionary(tomet){
-``   "vault.config.tmt": @term[ The file that marks a vault. ]#(vault-config)
-`` }
+`` ::kind(dictionary)
+`` ::id(dictionary.tomet)
+`` ::dictionary(tomet)
+``
+`` ;@term("vault.config.tmt")#(vault-config)
+`` | The file that marks a vault.
+``
+`` ;@term("prose")[ The text written in `[]` and `|`. ]
 ```
 
-The key is the term, quoted, so a word in any language fits. The content of the `@term` is its
-description. `#(vault-config)` is an optional stable identifier: the term may be renamed and a
-mention by identifier does not change. A term and an identifier are each unique within their
-dictionary, the way an id is unique within its document.
+A `@term` block with a name is a definition. The name is the term, quoted, so a word in any
+language fits. Its meaning is its `[content]` (a `|` line is that content too) followed by the
+blocks written after it, up to the next definition. `#(vault-config)` is an optional stable
+identifier: the term may be renamed and a mention by identifier does not change. A term and an
+identifier are each unique within their dictionary, the way an id is unique within its document.
 
-This is the pure half. Finding and reading the files a vault registers with `::dictionaries` is
-`tomet-load`'s, the same split as for vocabularies ([`crate::vocabulary`]).
+The same `@term` written inline, anywhere else, is a mention (\[`TermRef`\]). In a dictionary the
+definitions are the `@term` blocks of the body, at the top or under a heading; \[`Definitions`\]
+says which elements those are, so that nothing checks a definition as if it were a mention.
+
+This is the pure half. Finding and reading the files a vault registers with `::dictionary` is
+`tomet-load`'s, the same split as for vocabularies (\[`crate::vocabulary`\]).
 
 ===[ Structs ]
 
@@ -97,6 +143,14 @@ One term a dictionary defines.
 ====[ struct Dictionary ]
 
 A dictionary: a name and its terms, in the order written.
+
+====[ struct Definitions ]
+
+The `@term` blocks of a document that define terms, rather than mention them.
+
+Only a document that is a dictionary has any. A definition is a `@term` block with the document
+body (or a heading of it) for its parent; a `@term` inside another element, or inline, is a
+mention even in a dictionary, such as the `@term(#vault-config)` in a description.
 
 ====[ struct LoadedDictionaries ]
 
@@ -150,9 +204,9 @@ built-in element families:
 
 `@comment[ ... ]`: a note for whoever reads the exported source.
 
-What a comment @em[says] is decided once, here: [`comment_text`]. An exporter does not read the
+What a comment @em[says] is decided once, here: \[`comment_text`\]. An exporter does not read the
 tree for it; it takes the text and writes it in the comment syntax of its target, which is the
-only thing that differs between targets. [`comment_element`] is the other direction: what an
+only thing that differs between targets. \[`comment_element`\] is the other direction: what an
 importer builds from the text of a comment it found.
 
 ====[ Functions ]
@@ -167,11 +221,11 @@ A paragraph inside an inline element is not a block of its own and is not separa
 
 - A line break, soft or hard, is a newline: the author wrapped the line there.
 - A code span keeps its backticks, with a fence long enough for what is in it.
-- An `${...}` nobody evaluated is written as it was, the way a reader of the source would
+- An `{$ ... }` nobody evaluated is written as it was, the way a reader of the source would
 
-find it. A hole is left out: it has no text until it is filled.
+find it. A hole and a type seat are left out: they have no text until they are filled.
 
-- Markup around text (`@em[x]`) contributes its text. `(args)`, `{value}` and `:connect`s are
+- Markup around text (`@em[x]`) contributes its text. `(args)`, `{value}` and `::connect`s are
 
 not part of what the content says, and are not read.
 
@@ -182,7 +236,7 @@ An element with no content has no text: the empty string.
 A `@comment` that says `text`, standing at `placement`: the element an importer builds from
 the text of a comment it found.
 
-The inverse of [`comment_text`] for what that can say: a blank line starts a paragraph, a line
+The inverse of \[`comment_text`\] for what that can say: a blank line starts a paragraph, a line
 break inside one is a soft break, and a run of backticks closed by a run of the same length is a
 code span (the way CommonMark reads one; a run with no partner is only text). The element is
 spelled bare, as `std`'s elements are. An empty text is a comment with no content.
@@ -194,19 +248,16 @@ spelled bare, as `std`'s elements are. An empty text is a comment with no conten
 =====[ struct DocumentConfig ]
 
 What a document declares about itself that is not formatting or a registry: where it is exported
-(`::export`), and the macros and variables it defines (`::macros`, `::vars`).
+(`::export`), and the macros and variables it defines (`::macro`, `::var`).
 
-====[ Enums ]
-
-=====[ enum ExportType ]
-
-Supported target format for document exports.
+A format in `::export` is a name, kept as written. What a name means, and how a document is
+written in it, is not the language's: `tomet-convert` reads these.
 
 ====[ Functions ]
 
 =====[ fn document_config ]
 
-Returns this document's `::export`, `::macros` and `::vars`.
+Returns this document's `::export`, `::macro` and `::var`.
 
 `::export` is read in either form, `(type: commonmark, path: "README.md")` or the same keys in
 `{...}`; a `path` is one path for every type, or a map of format to path.
@@ -228,8 +279,8 @@ Registry storing all resolved footnotes and element back-references for a docume
 ===[ Module heading ]
 
 Extracts the `level` of a heading-shaped element (`Heading`, per
-[`crate::classify_std`]) from its `args`, centralizing the `1..=6` clamp
-that `tomet-html`/`tomet-markdown`/`tomet-printer` each used to apply separately.
+\[`crate::classify_std`\]) from its `args`, centralizing the `1..=6` clamp
+that `tomet-html`/`tomet-markdown`/`tomet-printer` would otherwise each apply separately.
 
 ====[ Functions ]
 
@@ -257,8 +308,8 @@ One row in a `@table`, holding cells.
 
 =====[ fn parse_table_rows ]
 
-Parses table rows and cells from `@table`'s `[content]` (`Vec<Block>`
-now). The row/cell syntax (`[cell][cell]`) is literal text scanned
+Parses table rows and cells from `@table`'s `[content]` (`Vec<Block>`).
+The row/cell syntax (`[cell][cell]`) is literal text scanned
 character-by-character below, not real nested elements, so this just
 flattens every `Paragraph`'s own inline content into one sequence first
 -- there is realistically only ever one (no blank line inside a
@@ -273,17 +324,17 @@ Extracts tags from an element (`@tag(...)`, `@tag[...]`).
 =====[ fn extract_tags ]
 
 Extracts a list of tag names from a tag element.
-Inspects `args` (as string, seq, or map) and `content` (as plain text).
+Inspects `args` (as tuple) and `content` (as plain text).
 
 ===[ Module target ]
 
 Extracts the raw target string of a link-shaped element (`Link`/`Embed`,
-per [`crate::classify_std`]) under their one canonical `target` key, and
+per \[`crate::classify_std`\]) under their one canonical `target` key, and
 classifies @em[what kind] of target that string is (`TargetScheme`) by its
-own scheme prefix -- `url`/`file`/`tm`/`id`/`ref` are no longer carried
-by which argument key was used (there's only ever `target:` now); they
+own scheme prefix -- `url`/`file`/`tm`/`id`/`ref` are not carried
+by which argument key was used (there's only ever `target:`); they
 live entirely in the target string itself. This is the canonical
-extraction, adopted by `tomet-html`/`tomet-markdown`/`tomet-links`
+extraction, used by `tomet-html`/`tomet-markdown`/`tomet-links`
 instead of each reading `el.args` raw.
 
 ====[ Functions ]
@@ -308,7 +359,7 @@ The path a `@file`/`@dir` names, or `None` for anything else.
 
 No scheme prefix to strip: the element name already said which of the
 two this is, so a `file:`/`dir:` inside the value would be saying it
-twice. That is the difference from [`link_target`], where one element
+twice. That is the difference from \[`link_target`\], where one element
 serves every scheme and the string has to carry which.
 
 =====[ fn link_target_of ]
@@ -318,7 +369,7 @@ that don't already have `classify_std_lenient(el)`'s result on hand.
 
 =====[ fn path_target_of ]
 
-[`path_target`] with the kind it classified to, for a caller sweeping
+\[`path_target`\] with the kind it classified to, for a caller sweeping
 a document without one in hand.
 
 =====[ fn target_scheme ]
@@ -337,7 +388,7 @@ The rule is @strong[a readable projection plus an exact copy] -- scalars and
 sequences of scalars keep their own flat entry, and whenever that
 projection would lose something -- a map anywhere, or a sequence
 holding one -- the whole group is additionally serialized as JSON
-under [`EXACT_DATA_KEY`]. A reader that finds that key should prefer
+under \[`EXACT_DATA_KEY`\]. A reader that finds that key should prefer
 it and ignore the projection.
 
 Dotted keys (`m.k` for a nested `k` inside `m`) were considered and
@@ -378,6 +429,11 @@ Callers pass `None` for a group the surrounding mapping has already
 consumed -- a heading's level, a link's target -- so it is not emitted
 a second time as an attribute.
 
+====[ fn tuple_to_json ]
+
+A tuple as JSON, by its keys: no entry is `{}`; keys that are `0`, `1`, ... in the order
+written (every entry unnamed) are an array; anything else is an object keyed by the keys.
+
 ====[ fn value_to_json ]
 
 Converts a Tomet value to JSON, preserving structure exactly.
@@ -394,37 +450,49 @@ when it is present.
 
 ====[ const POSITIONAL_KEY ]
 
-The key [`FlatData::into_pairs`] gives a positional group's value.
+The key \[`FlatData::into_pairs`\] gives a positional group's value.
 
 ==[ Module vocabulary ]
 
 What a `::vocabulary(ns)` document declares, and how a name resolves
 against the namespaces a document has in scope.
 
-Extraction is pure: it takes a parsed [`File`] and reads it. The
+Extraction is pure: it takes a parsed \[`File`\] and reads it. The
 file that document came from is somebody else's problem --
 `tomet-load` finds `.tomet/vocabularies/<ns>.vocabulary.tmt`
 and reads it, because this layer may not do I/O.
 
-See `docs/spec/vocabulary.tmt` for the normative description. Three
-rules from it are enforced here:
+See `docs/spec/vocabulary.tmt` for the normative description. These
+rules are enforced here:
 
 - Exactly two namespaces may be written bare -- `std`, because the
 
 language carries it, and the document's own `::kind`, because it is
 declared on the first line. Anything brought in with `::use` is
-always written out.
+always written out, in the namespace the document brings it in under:
+its own (`::use(node-graph)`, `@node-graph.node`), or the alias `as:`
+gives it (`::use(node-graph, as: ng)`, `@ng.node`). An alias replaces
+the namespace in that document. What a name resolves to is always in
+the vocabulary's own namespace, never in the alias, so `@ng.node` here
+and `@node-graph.node` elsewhere are one element. The rules for a
+`::use` are \[`use_problems`\].
+
+- A vocabulary declares its names in three tables: `::element` (the
+
+`@name`s), `::attribute` (the `::name`s) and `::constructor` (the
+`ns.name(...)` values). The sigil says which table a name is looked up
+in, so the same name may be in more than one.
 
 - `std` wins every collision, and cannot be shadowed: a vocabulary
 
-that declares a name already in [`builtin_kinds`] is rejected at the
-declaration rather than at each use site, which is one error instead
-of many.
+that declares an element `std` has as a body element, or an attribute
+`std` has as a standard declaration, is rejected at the declaration
+rather than at each use site, which is one error instead of many.
 
 - `doc` (`RESERVED_NAMESPACES`) is a second namespace tomet carries
 
 itself, resolved the same unconditional way `std` is in
-[`Bindings::classify`]/[`Bindings::declaration`] -- but, unlike
+\[`Bindings::classify`\]/\[`Bindings::classify_attribute`\] -- but, unlike
 `std`, never written bare: `@doc.icon(...)` needs its full name, just
 never an `::use(doc)` in front of it.
 
@@ -437,57 +505,102 @@ One parameter, as an entry of an element's `args:` map declares it.
 `param` and not `arg`: parameter is the declaration side, argument is
 the call side, so `(args)` needs no rename.
 
-`type:` is a [`Type`] (`tomet-type`), and an argument written for the
+`type:` is a \[`Type`\] (`tomet-type`), and an argument written for the
 parameter is held to it (`tomet check`). A `type:` that names no type is
 kept as the reason, not dropped: the parameter is then not checked, and
-[`Vocabulary::param_problems`] says so once, where the vocabulary is read.
+\[`Vocabulary::param_problems`\] says so once, where the vocabulary is read.
 
 ====[ struct ElementDecl ]
 
-One element, as a vocabulary declares it.
+One element, as a vocabulary declares it with `::element`: an `@name` of the document body.
 
 `args:` and `content:` are read; `@data` is not yet. `about:`, the
-element's prose, is not read either.
+element's prose, is not read either. Its fields are \[`ELEMENT_KEYS`\].
 
-====[ struct ParamProblem ]
+====[ struct AttributeDecl ]
 
-Something wrong with how a parameter is declared, found where the
-vocabulary is read rather than at every use.
+One attribute, as a vocabulary declares it with `::attribute`: a `::name` a document writes
+about itself in the vocabulary's terms (`::upstream(commonfiles)`).
+
+An attribute and an element are different things, kept in different tables: the sigil a
+document writes says which table a name is looked up in, so a vocabulary may have an
+attribute and an element of the same name. `about:`, the attribute's prose, is not read. Its
+fields are \[`ATTRIBUTE_KEYS`\].
+
+====[ struct ConstructorDecl ]
+
+One constructor, as a vocabulary declares it with `::constructor`.
+
+A constructor builds a data value (`ns.name(...)`) from a tuple of arguments. Its fields are
+\[`CONSTRUCTOR_KEYS`\].
+
+====[ struct EntryProblem ]
+
+Something wrong with how an entry of one of a vocabulary's \[`TABLES`\] is declared: a field the
+table does not have, a value a field cannot take, or a parameter declared in a way that cannot
+be held to (a `type:` that names no type, a `default:` that is not of its `type:`).
+
+Not an invalid vocabulary: the entry is read as far as it can be. Reported once, where the
+vocabulary is read and where its file is checked.
+
+====[ struct Constructed ]
+
+A constructor call (`namespace.name(...)`) read against its vocabulary definition.
 
 ====[ struct Vocabulary ]
 
-The elements one namespace declares.
+The elements, attributes and constructors one namespace declares, each in a table of its own.
 
 ====[ struct LoadedVocabularies ]
 
 Every vocabulary a vault declares, with whatever went wrong.
 
-The rules for accepting one live in [`LoadedVocabularies::add`], and
+The rules for accepting one live in \[`LoadedVocabularies::add`\], and
 they are pure: a caller hands over a parsed document and the label it
 wants errors reported under. Where the document came from -- a file
 `tomet-load` read, or source text a wasm host was given -- is not
 this type's business, so both get the same verdicts.
 
+====[ struct VersionMismatch ]
+
+A `::kind(ns, version)` or `::use(ns, version)` whose requested version is not satisfied by
+any available vocabulary for `ns`.
+
 ====[ struct Bindings ]
 
 The namespaces in scope for one document.
 
+====[ struct Use ]
+
+What one `::use(ns, version, as: alias)` brings in: the vocabulary calling itself `ns`, and the
+alias this document writes its names under, if it gives one.
+
+The argument is the namespace, not a path. The vault already says
+where each vocabulary lives, so naming the file here would write the
+path twice -- and a vocabulary names itself, so the path was never
+the thing being identified anyway.
+
+It also makes the two ways into scope use one currency: `::kind(writ)`
+binds by name, and so does `::use(deck)`. A path form would force
+a step between them (path -> file -> namespace) that nothing could
+take without carrying paths through this layer, which would mean
+trimming a filename stem and hoping.
+
 ===[ Enums ]
 
-====[ enum Region ]
+====[ enum CallError ]
 
-Where an element is allowed to sit in a document.
-
-Distinct from an element's @em[shape], which is whether it stands as a
-block or belongs to running text. `::use` has `Region::Preamble` and is
-not a singleton -- you bring in several vocabularies -- which is the
-proof the two axes are independent.
+Why a value could not be read as a constructor call of a vocabulary.
 
 ====[ enum ContentAllow ]
 
-`content: { allow: }`'s value -- what a vocabulary's own element may hold
+`content: ( allow: )`'s value -- what a vocabulary's own element may hold
 in `[content]`/`|content` (`Vec<Block>`, see `tmtroot/docs/spec/
 feature/content-shape.tmt`).
+
+====[ enum UseProblem ]
+
+Something wrong with a `::use`.
 
 ===[ Functions ]
 
@@ -499,12 +612,11 @@ Whether `name` is a reserved element name that no vocabulary may declare.
 
 The vocabularies tomet ships hardcoded in Rust rather than as a vault's
 `::vocabulary(ns)` document -- the same reason `std`'s elements are a
-Rust table (`builtin_kinds`) rather than a `::vocabulary(std)` document:
-see `kind.rs`'s doc comment on why that is a limit of the vocabulary
-format, not a permanent design.
+Rust table (`builtin_kinds`) rather than a `::vocabulary(std)` document,
+which is a limit of the vocabulary format, not a permanent design.
 
 `doc.index` declares no elements: an index document's body is `std`
-(`ul`/`ol`/`@link`) plus `${filter(...)}`/`${by(...)}`, which are neither
+(`ul`/`ol`/`@link`) plus `$filter(...)`/`$by(...)`, which are neither
 elements nor registered functions -- `tomet-transform::index_query`
 pattern-matches them directly, with no dependency on `Bindings` at all.
 This vocabulary exists purely so `::kind(doc.index)` resolves instead of
@@ -512,23 +624,94 @@ being rejected as unknown.
 
 `doc` (bare namespace, not `doc.index`) is the opposite case: it
 declares exactly one element, `icon`, and exists so `@doc.icon(...)`
-resolves as running text. `std` used to have its own `icon`, recognized
-but never drawing anything (`docs/spec/builtin-elements.tmt`'s old
-"recognized, does nothing" table) -- worse than not having it, the same
-way `::config(style:)` is worse than unimplemented, because a bare
-`@icon` looked like the real spelling while doing nothing. `doc.icon`
-replaces it under a namespace that says the opposite by construction:
+resolves as running text. A recognized `icon` in `std` that never drew
+anything would be worse than not having it, the same way
+`::config(style:)` is worse than unimplemented, because a bare
+`@icon` would look like the real spelling while doing nothing. `doc.icon`
+sits under a namespace that says the opposite by construction:
 Tomet resolves and draws nothing here, on purpose, forever -- an
 external renderer implements this notation to make it into a picture.
 `params` exists so `check_arguments` still catches a typo'd key; it is
 not a step toward Tomet ever reading `name`/`pkg` itself.
 
+====[ fn read_call ]
+
+Reads a constructor call (`Value::Call` with head `namespace.name`) against `vocabulary`,
+returning the constructor's name and its arguments by parameter name (with positional arguments
+mapped through \[`TupleView`\] and `default`s applied).
+
+See \[`Vocabulary::read_call`\] for an example.
+
+====[ fn check_call_params ]
+
+Checks `view` against `params`, returning every argument problem found.
+
+Shared between element/declaration argument validation and constructor call checking/reading.
+
+====[ fn is_alias ]
+
+Whether `text` may be an alias: one bare name part, an ASCII letter or `_` then ASCII letters,
+digits, `_` and `-`, as a namespace is written. A dotted name is not one: the dot separates the
+namespace from the name.
+
+====[ fn uses ]
+
+Every `::use` a document writes, in order.
+
+====[ fn use_problems ]
+
+The problems of the `::use` declarations in `header`, each with the index of the declaration
+it is about.
+
+A `::use` takes \[`USE_ARGS`\] and nothing else. Its alias is a bare name (\[`is_alias`\]), and a
+namespace the document does not write anything else in: not `std` or `doc`, which tomet
+carries itself, not the document's own `::kind`, and not one another `::use` brings a
+vocabulary in under. A vocabulary is brought in once: by one `::use`, or by the `::kind`. Too many positional arguments, and a
+`version` that is not a version, are reported with the other standard declarations.
+
+====[ fn entry_problems_in ]
+
+Validates every entry of the vocabulary \[`TABLES`\] (`::element`, `::attribute`,
+`::constructor`) in `doc`, returning each problem paired with the span of the declaration
+where it was found.
+
+An entry is a map of the fields its table has (\[`ELEMENT_KEYS`\], \[`ATTRIBUTE_KEYS`\],
+\[`CONSTRUCTOR_KEYS`\]); any other field is reported, and so is an entry declared twice in one
+table. `args:` is a map of parameters of \[`PARAM_KEYS`\], each with a `type:` that names a
+type and a `default:` of that type; `singleton:` is a bool and `host:` one of
+\[`HOST_VALUES`\].
+
 ===[ Constants ]
+
+====[ const ELEMENT_KEYS ]
+
+The keys an `::element` entry may have.
+
+====[ const ATTRIBUTE_KEYS ]
+
+The keys an `::attribute` entry may have.
+
+====[ const CONSTRUCTOR_KEYS ]
+
+The keys a `::constructor` entry may have.
+
+====[ const PARAM_KEYS ]
+
+The keys an entry of `args:` may have.
+
+====[ const HOST_VALUES ]
+
+The values `host:` of an `::attribute` entry may take.
+
+====[ const TABLES ]
+
+The tables a vocabulary declares its names in: \[`DeclKind::Element`\], \[`DeclKind::Attribute`\]
+and \[`DeclKind::Constructor`\].
 
 ====[ const RESERVED_NAMESPACES ]
 
 Namespaces no vault vocabulary may claim, because tomet already gives
-them a hardcoded meaning -- `std` conceptually, and now `doc`.
+them a hardcoded meaning -- `std` conceptually, and `doc`.
 
 `std` is not actually checked here today (nothing ever compared a
 vocabulary's own namespace string against `"std"`; only individual
@@ -539,4 +722,9 @@ namespace this list actually enforces.
 
 Element names no vocabulary may declare, because tomet reserves them
 for syntax and structural rules (e.g. `item` for plain list items in
-`:rule(allow: list(item, ...))`).
+`::rule(allow: (item, ...))`).
+
+====[ const USE_ARGS ]
+
+The arguments `::use` takes: the namespace (`target`, its first slot), the `version` wanted
+(its second slot), and `as`, the alias it is written under.

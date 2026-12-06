@@ -1,8 +1,8 @@
 ::kind(api)
 ::meta(
   crate:        tomet-edit
-  dependencies: list(tomet-address, tomet-ast, tomet-ast-parser, tomet-config, tomet-cst, tomet-cst-parser, tomet-style, tomet-tree, tomet-validator, tomet-vault)
-  dependents:   list(tomet, tomet-merge, tomet-tests)
+  dependencies: (tomet-ast, tomet-ast-parser, tomet-config, tomet-cst, tomet-cst-parser, tomet-spelling, tomet-validator, tomet-vault)
+  dependents:   (tomet, tomet-merge, tomet-tests)
 )
 
 =[ tomet-edit ]
@@ -13,34 +13,52 @@ Backend-neutral editable tree model of a Tomet document for collaborative editin
 
 ==[ Architecture & Core Principles ]
 
-- ("CRDT-Agnostic Model") This crate provides an in-memory, tree-structured document model with opaque [`NodeId`]s,
-designed to bridge to external collaborative runtimes (such as Loro, Yjs, or Automerge).
-It depends on zero CRDT libraries, networking, or session transport code.
-- ("CST Foundation & Guaranteed Invariant") The model is derived from the Concrete Syntax Tree (`tomet-cst`). Trivia (whitespace,
-newlines, comments) is preserved alongside nodes.
-Guaranteed Invariant: Importing and immediately exporting without edits is 100% byte-identical
-to the original input source across the entire corpus (`export_doc(&import_source(src)) == src`).
-- ("Full-Depth Format-Preserving Structure") Block element `[content]` slots are represented as child block sequences (`Vec<ChildItem>`)
-with interspersed trivia, `(args)` and `{data}` slots retain per-entry raw slices, leading/trailing
-trivia, and recursive [`EditValue`] trees, and paragraphs and section headings expose both
-flat text (for character-level CRDTs via [`EditOp::EditText`]) and structured [`InlineItem`]
-runs (preserving `*italic*`, `**bold**`, \`code\`, and inline `@el` elements).
-- ("First-Class Move & Closed Edit Operations") [`EditOp`] provides a minimal, closed set of operations (`Insert`, `Delete`, `Move`, `Replace`, `EditText`, `SetAttribute`).
-`Move` is a first-class operation, directly supported by tree-based CRDTs (e.g. Loro's MovableTree).
-[`EditOp::SetAttribute`] allows key-level manipulation of an element's `{}` data, `()` args, and `#()` id slot
-while preserving untouched slots, entries, and brace padding byte-for-byte.
-- ("Post-Edit Diagnostics") Collaborative engines merge writes without rejecting them. [`diagnose_doc`] exports the edited
-document to source text and re-parses it with the full validator to report duplicate IDs,
-schema errors, or broken syntax after concurrent merges. [`diagnose_doc_in`] does it as a
-document of a vault: its vocabularies, the types its settings declare, its blueprint.
+- ("CRDT-Agnostic Model")
+
+| This crate provides an in-memory, tree-structured document model with opaque \[`NodeId`\]s,
+| designed to bridge to external collaborative runtimes (such as Loro, Yjs, or Automerge).
+| It depends on zero CRDT libraries, networking, or session transport code.
+
+- ("CST Foundation & Guaranteed Invariant")
+
+| The model is derived from the Concrete Syntax Tree (`tomet-cst`). Trivia (whitespace,
+| newlines, comments) is preserved alongside nodes.
+| Guaranteed Invariant: Importing and immediately exporting without edits is 100% byte-identical
+| to the original input source across the entire corpus (`export_doc(&import_source(src)) == src`).
+
+- ("Full-Depth Format-Preserving Structure")
+
+| Block element `[content]` slots are represented as child block sequences (`Vec<ChildItem>`)
+| with interspersed trivia, `(args)` and `{data}` slots retain per-entry raw slices, leading/trailing
+| trivia, and recursive \[`EditValue`\] trees, and paragraphs and section headings expose both
+| flat text (for character-level CRDTs via \[`EditOp::EditText`\]) and structured \[`InlineItem`\]
+| runs (preserving `*italic*`, `**bold**`, \`code\`, and inline `@el` elements).
+
+- ("First-Class Move & Closed Edit Operations")
+
+| \[`EditOp`\] provides a minimal, closed set of operations (`Insert`, `Delete`, `Move`, `Replace`, `EditText`, `SetAttribute`).
+| `Move` is a first-class operation, directly supported by tree-based CRDTs (e.g. Loro's MovableTree).
+| \[`EditOp::SetAttribute`\] allows key-level manipulation of an element's `{}` data, `()` args, and `#()` id slot
+| while preserving untouched slots, entries, and brace padding byte-for-byte.
+
+- ("Post-Edit Diagnostics")
+
+| Collaborative engines merge writes without rejecting them. \[`diagnose_doc`\] exports the edited
+| document to source text and re-parses it with the full validator to report duplicate IDs,
+| schema errors, or broken syntax after concurrent merges. \[`diagnose_doc_in`\] does it as a
+| document of a vault: its vocabularies, the types its settings declare, its blueprint.
 
 ==[ Module address ]
 
-Address-based resolution and editing operations for [`EditDoc`].
+Address-based resolution and editing operations for \[`EditDoc`\].
 
 Provides resolution of address strings (such as `#intro`, `#item(0)`,
-`#intro.item(1)`, `#meta.icon`, etc.) to [`NodeId`]s, attribute values,
+`#intro.item(1)`, `#meta.icon`, `#meta::id`, etc.) to \[`NodeId`\]s, attribute values,
 or text content, along with high-level mutation helpers.
+
+The steps follow the expression language: `.key` reads a key of the data a node holds and
+`.item(n)` walks to a child, while `::name` reaches what the node is itself (`::id`, `::name`,
+`::content`). There is no `.prop` level between a node and its data.
 
 ===[ Structs ]
 
@@ -62,11 +80,11 @@ A traversal step along an address path.
 
 ====[ fn parse_address_path ]
 
-Parses a Tomet address string into an [`AddressPath`].
+Parses a Tomet address string into an \[`AddressPath`\].
 
 ==[ Module diagnostics ]
 
-Post-edit diagnostics over an [`EditDoc`].
+Post-edit diagnostics over an \[`EditDoc`\].
 
 A collaborative editing runtime (e.g. CRDT) merges concurrent edits without
 rejecting writes. After applying edits, this module exports the document back
@@ -83,16 +101,16 @@ The diagnostic report of an edited document.
 
 ====[ fn diagnose_doc ]
 
-Diagnoses an [`EditDoc`] by exporting to source, parsing with [`parse_file`],
-and running [`validate_document`].
+Diagnoses an \[`EditDoc`\] by exporting to source, parsing with \[`parse_file`\],
+and running \[`validate_document`\].
 
 That knows `std` alone, as a document in a vault with no settings and no
-vocabularies would; [`diagnose_doc_in`] is the report for a document in a vault.
+vocabularies would; \[`diagnose_doc_in`\] is the report for a document in a vault.
 
 ====[ fn diagnose_doc_in ]
 
-Diagnoses an [`EditDoc`] as a document of `vault`: what `tomet check`
-finds without the disk ([`Vault::diagnostics`]) -- the vocabularies the
+Diagnoses an \[`EditDoc`\] as a document of `vault`: what `tomet check`
+finds without the disk (\[`Vault::diagnostics`\]) -- the vocabularies the
 document has in scope, the types the vault's settings declare for `::meta`
 fields, and the blueprint of `blueprints` that its `::kind` names.
 
@@ -108,13 +126,13 @@ An editable tree model of a Tomet document.
 
 ==[ Module export ]
 
-Serializes an [`EditDoc`] back into Tomet source text.
+Serializes an \[`EditDoc`\] back into Tomet source text.
 
 ===[ Functions ]
 
 ====[ fn export_doc ]
 
-Exports an [`EditDoc`] back to a Tomet source string.
+Exports an \[`EditDoc`\] back to a Tomet source string.
 
 Guaranteed Invariant: An import followed by export with no edits is byte-identical
 to the input source:
@@ -126,33 +144,33 @@ Exports a single node in `doc` to a Tomet source string.
 
 ====[ fn export_children_str ]
 
-Exports a slice of [`ChildItem`]s in `doc` to a Tomet source string.
+Exports a slice of \[`ChildItem`\]s in `doc` to a Tomet source string.
 
 ==[ Module import ]
 
-Imports a concrete syntax tree (CST) into an [`EditDoc`].
+Imports a concrete syntax tree (CST) into an \[`EditDoc`\].
 
 ===[ Functions ]
 
 ====[ fn import_source ]
 
-Parses `src` into a CST and imports it into an [`EditDoc`].
+Parses `src` into a CST and imports it into an \[`EditDoc`\].
 
 ====[ fn import_cst ]
 
-Imports an existing Rowan CST [`SyntaxNode`] into an [`EditDoc`].
+Imports an existing Rowan CST \[`SyntaxNode`\] into an \[`EditDoc`\].
 
 ====[ fn import_attr_slot ]
 
-Imports an `ARGS`, `VALUE_DATA`, or `MAP_LITERAL` CST node into an [`AttrSlot`].
+Imports an `ARGS` or `VALUE_DATA` CST node into an \[`AttrSlot`\].
 
 ====[ fn parse_edit_value_str ]
 
-Parses a raw value string into an [`EditValue`].
+Parses a raw value string into an \[`EditValue`\].
 
 ====[ fn parse_inline_items ]
 
-Segments a paragraph or heading string into structured [`InlineItem`]s while
+Segments a paragraph or heading string into structured \[`InlineItem`\]s while
 guaranteeing that concatenating each item's `raw_str()` reproduces `src` byte-for-byte.
 
 ==[ Module node ]
@@ -163,7 +181,7 @@ Node and child definitions for `tomet-edit`.
 
 ====[ struct NodeId ]
 
-An opaque, unique identifier for a node in an [`crate::EditDoc`].
+An opaque, unique identifier for a node in an \[`crate::EditDoc`\].
 
 ====[ struct AttrSlot ]
 
@@ -172,15 +190,15 @@ preserving exact CST trivia, brace padding, comments, and per-entry slices.
 
 ====[ struct AttrEntry ]
 
-A single `key: value` map entry or positional sequence item inside an [`AttrSlot`].
+A single `key: value` map entry or positional sequence item inside an \[`AttrSlot`\].
 
 ====[ struct EditValue ]
 
-A structured value inside an [`AttrEntry`], preserving its raw CST slice and nested structure.
+A structured value inside an \[`AttrEntry`\], preserving its raw CST slice and nested structure.
 
 ====[ struct FormSlots ]
 
-Fine-grained slot and child-block representation for a [`NodeKind::BlockForm`].
+Fine-grained slot and child-block representation for a \[`NodeKind::BlockForm`\].
 
 ====[ struct Node ]
 
@@ -198,7 +216,7 @@ Target attribute slot or group on a form.
 
 ====[ enum EditValueKind ]
 
-Specific variant of an [`EditValue`].
+Specific variant of an \[`EditValue`\].
 
 ====[ enum FormPiece ]
 
@@ -220,4 +238,4 @@ Specific variant of an editable node.
 
 ====[ enum EditOp ]
 
-A closed set of atomic edit operations on an [`EditDoc`].
+A closed set of atomic edit operations on an \[`EditDoc`\].

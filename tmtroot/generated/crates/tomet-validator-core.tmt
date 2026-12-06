@@ -1,16 +1,20 @@
 ::kind(api)
 ::meta(
   crate:        tomet-validator-core
-  dependencies: list(tomet-address, tomet-ast, tomet-ast-parser, tomet-cst, tomet-declaration, tomet-position, tomet-semantics, tomet-semantics-core, tomet-span, tomet-tree, tomet-type)
-  dependents:   list(tomet-validator, tomet-validator-blueprint, tomet-validator-profile, tomet-validator-rule)
+  dependencies: (tomet-address, tomet-ast, tomet-ast-parser, tomet-cst, tomet-declaration, tomet-expr, tomet-position, tomet-scalar, tomet-semantics, tomet-semantics-core, tomet-span, tomet-spelling, tomet-tree, tomet-type)
+  dependents:   (tomet-validator, tomet-validator-blueprint, tomet-validator-profile, tomet-validator-rule)
 )
 
 =[ tomet-validator-core ]
 
 Core document structure and semantic validation.
 
-Validates standard and custom elements, duplicate IDs, singleton directives,
-regions (preamble vs body), argument declarations, and dangling intra-document anchors.
+Validates standard and custom elements and attributes (an `@name` is looked up in the
+element tables, a `::name` in the attribute tables, and a name found only in the other is
+written with the wrong sigil), duplicate IDs, singletons, argument declarations, dangling
+intra-document anchors, and type seats (`<$...>`): one outside a blueprint, or one that is not
+a type, is an error. The header of a `.ctmt` file is held to the same attribute checks
+(\[`check_header`\]).
 
 ==[ Module diagnostic ]
 
@@ -18,7 +22,7 @@ regions (preamble vs body), argument declarations, and dangling intra-document a
 
 ====[ enum Severity ]
 
-How much a [`Diagnostic`] matters.
+How much a \[`Diagnostic`\] matters.
 
 Derived from the variant rather than stored: severity is a property of
 the rule, not of the occurrence, so keeping a field would be a second
@@ -37,6 +41,13 @@ python}` each bind the result to `diagnostics`. It was
 
 A validation error tied directly to precise byte ranges in the CST.
 
+===[ Functions ]
+
+====[ fn written_value ]
+
+A value as a reader wrote it, to stand between backticks in a message: a scalar as the parser
+reads it back (`none`, `"has space"`, `1.0`), a tuple by what it is.
+
 ==[ Module id ]
 
 ===[ Functions ]
@@ -48,15 +59,41 @@ anchor ID found, in document order.
 
 ====[ fn collect_ids_cst ]
 
-Scans `root` for every `#(id)` slot and returns the exact [`TextRange`]
+Scans `root` for every `#(id)` slot and returns the exact \[`TextRange`\]
 of each id's value, in document order.
 
-Mirrors [`collect_ids`]. No owner-kind allowlist or `@link` exclusion
-is needed the way the old `MAP_ENTRY`-scanning version needed both:
+Mirrors \[`collect_ids`\]. No owner-kind allowlist or `@link` exclusion
+is needed, as a `MAP_ENTRY`-scanning version would need both:
 an `ID_GROUP` node can only ever appear where `parse_groups`/
 `parse_connect` put one, so there is nothing else it could be mistaken
 for, and no attribute-key collision with `@link`'s own `id` argument
 to guard against (that argument is not this slot).
+
+==[ Module seats ]
+
+Type seats (`<$uuid(default: auto)>`): where they may be written, and whether each is a type.
+
+A type seat is the blueprint's: it says what goes there and where the value comes from, and a
+document made from the blueprint has none. So one in any other document is an error, and one
+in a blueprint is held to what it says -- the type it is written as has to be a type, and a
+`default` written out has to be of that type -- before `tomet new` meets it.
+
+The seat is read as a blueprint's reader would read it but without the blueprint's
+surroundings: nothing is evaluated against a vault, a variable or a macro. A seat that takes
+anything from outside the text it is written in is judged when it is filled, where those are
+known, and not here.
+
+===[ Functions ]
+
+====[ fn check_type_seats ]
+
+Reports every type seat of `doc` that is not where it may be or is not a type: outside a
+blueprint, all of them; inside one, the seats whose type does not evaluate or whose written
+`default` is not of the type.
+
+====[ fn check_ctmt_type_seats ]
+
+Reports every type seat in a non-blueprint `.ctmt` file as \[`Diagnostic::TypeSeatOutsideBlueprint`\].
 
 ==[ Structs ]
 
@@ -68,50 +105,85 @@ A declaration paired with its source span.
 
 ===[ fn classify_in ]
 
-Classifies `el` against `std` and the namespaces in scope.
+Classifies `el` against `std` and the element tables in scope.
 
 ===[ fn child_kind_name ]
 
 The name a rule's `allow:` list knows a child of a node by: an element by
 its kind, a list item by the element it is when it has a name, and a plain
-list item by [`PLAIN_ITEM_KIND_NAME`].
+list item by \[`PLAIN_ITEM_KIND_NAME`\].
 
 ===[ fn shape_str ]
 
 ===[ fn validate_core ]
 
-Runs core element, ID, region, and argument validations on `doc`.
+Runs core element, attribute, ID, argument, and type seat validations on `doc`.
 
-===[ fn check_singletons_and_regions ]
+===[ fn check_header ]
 
-Enforces the `singleton` and `region` axes.
+Holds the attributes a header writes (`::name(...)`, in a `.tmt` document or a `.ctmt` file
+alike) to the attribute tables in scope.
+
+A name is looked up as an attribute: a standard declaration, or an entry of the `::attribute`
+table of the document's `::kind` (bare) or of a namespace in scope. A name found nowhere is an
+\[`Diagnostic::UnknownAttribute`\]; one that is an element is a \[`Diagnostic::WrongSigil`\]. A
+vocabulary's attribute is then held to what its entry declares: `host:` (where it may be
+written), `singleton:` and `args:`. The standard declarations are checked, and counted, by
+\[`check_document_declarations`\] and \[`check_ctmt_declarations`\].
+
+A retired plural (`::fields`) is not unknown: it is reported as retired, with the name to
+write instead, by those two.
+
+A dotted name is namespaced, as an element's is: `::catasto.upstream` is the attribute
+`upstream` of the vocabulary the document writes `catasto` for, and `::std.kind` is `::kind`.
+A singleton is counted by what it resolves to, not by how it is written. The `::use`
+declarations are held to \[`tomet_semantics::use_problems`\].
+
+===[ fn check_singletons ]
+
+Enforces `singleton` on the elements of the body: a vocabulary's element declared
+`singleton: true` may be written once. The attributes of the header are counted by
+\[`check_header`\].
 
 ===[ fn check_unfinished ]
 
 ===[ fn check_arguments ]
 
+===[ fn check_call ]
+
+Checks a written call (`Value::Call`) against its vocabulary constructor definition when its
+head is namespaced (`namespace.name`). Bare heads (`list`, `string`, `int`, `enum`, ...) are
+not constructor calls and are left untouched.
+
+===[ fn check_ctmt_calls ]
+
+Checks every namespaced constructor call in a `.ctmt` file (`header` declarations and `body`
+value) against the vocabularies in `bindings`.
+
 ===[ fn check_document_declarations ]
 
-Runs checks on the standard declarations in `doc`, mapping each [`tomet_declaration::Problem`]
-back to a [`Diagnostic`] with the declaration element's span.
+Runs checks on the standard declarations in `doc`, mapping each \[`tomet_declaration::Problem`\]
+back to a \[`Diagnostic`\] with the declaration element's span.
 
 ===[ fn check_ctmt_declarations ]
 
-Validates declarations from a `.ctmt` file header against [`tomet_declaration::Host::Ctmt`].
+Validates the standard declarations of a `.ctmt` file header against
+\[`tomet_declaration::Host::Ctmt`\].
 
 Reports host restrictions, duplicate singletons, version format errors,
-too many arguments, and invalid macro/var definitions. Declarations whose
-names are not standard are ignored (their meaning belongs to the tool that
-reads the file).
+too many arguments, and invalid macro/var definitions. Names that are not standard are
+\[`check_header`\]'s: a vocabulary's attribute, or unknown.
 
 ===[ fn check_content_shape ]
 
 ===[ fn check_vocabulary_params ]
 
-Checks how a vocabulary document declares its parameters: a `type:` that names
-no type, a `default:` that is not of its `type:`. The same findings are reported
-where a vault reads the vocabulary ([`tomet_semantics::LoadedVocabularies`]);
-this is for checking the vocabulary file itself.
+Checks how a vocabulary document declares the entries of its `::element`, `::attribute` and
+`::constructor` tables: a field the table does not have, a value a field cannot take, a
+`type:` that names no type, a `default:` that is not of its `type:`
+(\[`tomet_semantics::entry_problems_in`\]). The same findings are reported where a vault reads
+the vocabulary (\[`tomet_semantics::LoadedVocabularies`\]); this is for checking the vocabulary
+file itself.
 
 ===[ fn check_vault_only_declarations ]
 
@@ -130,7 +202,7 @@ reads settings, so the caller hands the declarations over as plain data.
 
 Only a `type:` with a form can be wrong: `uuid` and `datetime`. A field the
 document does not write, an empty one (the state in which `tomet format`
-generates one), and a `${...}` not yet evaluated are not reported.
+generates one), and a `{$ ... }` not yet evaluated or a `<$...>` not yet filled are not reported.
 
 ===[ fn check_dangling_anchors ]
 
@@ -140,5 +212,5 @@ generates one), and a `${...}` not yet evaluated are not reported.
 
 ===[ const PLAIN_ITEM_KIND_NAME ]
 
-What a `:rule(allow: list(...))` calls a plain `- item`, which has no name
+What a `::rule(allow: (...))` calls a plain `- item`, which has no name
 to be called by.

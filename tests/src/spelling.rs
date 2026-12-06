@@ -217,6 +217,28 @@ fn a_key_is_bare_exactly_when_the_parser_reads_it_bare() {
 }
 
 #[test]
+fn a_cotomet_key_is_bare_exactly_when_cotomet_reads_it_bare() {
+    let (mut wrong, mut needless) = (Vec::new(), Vec::new());
+    for key in keys() {
+        let quoted_src = format!("{}: 1\n", quoted(&key));
+        let Ok(expected) = tomet_ast_parser::parse_value(&quoted_src) else {
+            continue;
+        };
+        let reads_bare = matches!(
+            tomet_ast_parser::parse_value(&format!("{key}: 1\n")),
+            Ok(val) if val == expected
+        );
+        match (tomet_spelling::is_bare_cotomet_key(&key), reads_bare) {
+            (true, false) => wrong.push(format!("bare {key:?} is read as another cotomet value")),
+            (false, true) => needless.push(format!("quoted {key:?} is read bare in cotomet")),
+            _ => {}
+        }
+    }
+    assert_none("is_bare_cotomet_key, written bare", &wrong);
+    assert_none("is_bare_cotomet_key, quoted for nothing", &needless);
+}
+
+#[test]
 fn the_printer_writes_every_key_so_it_reads_back() {
     let mut bad = Vec::new();
     for key in keys() {

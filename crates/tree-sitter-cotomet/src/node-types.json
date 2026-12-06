@@ -121,10 +121,6 @@
           "named": true
         },
         {
-          "type": "declaration",
-          "named": true
-        },
-        {
           "type": "pair",
           "named": true
         },
@@ -201,6 +197,21 @@
     }
   },
   {
+    "type": "quoted_name",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "escape_sequence",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
     "type": "scalar",
     "named": true,
     "fields": {},
@@ -210,6 +221,40 @@
       "types": [
         {
           "type": "word",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "scope",
+    "named": true,
+    "fields": {
+      "name": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "name",
+            "named": true
+          },
+          {
+            "type": "quoted_name",
+            "named": true
+          }
+        ]
+      }
+    },
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "pair",
+          "named": true
+        },
+        {
+          "type": "scope",
           "named": true
         }
       ]
@@ -238,6 +283,10 @@
         },
         {
           "type": "scalar",
+          "named": true
+        },
+        {
+          "type": "scope",
           "named": true
         },
         {

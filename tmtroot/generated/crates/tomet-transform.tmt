@@ -1,8 +1,8 @@
 ::kind(api)
 ::meta(
   crate:        tomet-transform
-  dependencies: list(tomet-ast, tomet-ast-parser, tomet-expr, tomet-search, tomet-semantics, tomet-span, tomet-style, tomet-tree)
-  dependents:   list(tomet, tomet-js, tomet-load, tomet-tests, tomet-vault, tomet-workspace)
+  dependencies: (tomet-ast, tomet-ast-parser, tomet-expr, tomet-id, tomet-query, tomet-scalar, tomet-semantics, tomet-semantics-core, tomet-span, tomet-tree, tomet-type)
+  dependents:   (tomet, tomet-eval, tomet-load, tomet-tests, tomet-workspace)
 )
 
 =[ tomet-transform ]
@@ -11,8 +11,13 @@ Pure in-memory AST refactoring and structural transformations for Tomet document
 
 Provides:
 
-- (expressions) Every `${...}` in a document resolved once, in one pass, with the
+- (expressions) Every `{$ ... }` in a document resolved once, in one pass, with the
 evaluator's typed values put back according to where each expression sits.
+- (source) The clock and the random source a blueprint's `default: auto` is made from, behind
+one trait: the real ones, and a fixed one for a test. Nothing else in the crate
+reads a clock or draws.
+- (seats) Every type seat (`<$type(...)>`) of a blueprint filled from its source, or each
+one that cannot be reported, so a document made from a blueprint has none.
 - (macro_rewrite) Reverse URL-to-macro pattern matching and rewriting.
 - (directive) Directive promotion (`::meta.type` -> `::kind`) and Value DSL normalization.
 - (structural) Structural AST query matching and in-place transformations (rename tag, rename key, replace value).
@@ -27,24 +32,67 @@ Blueprint schema extraction, transformation, and instantiation.
 ====[ struct BlueprintInfo ]
 
 What a `::blueprint` directive says about the blueprint. Its variables are
-not here: the blueprint declares them with `::vars`.
+not here: the blueprint declares them with `::var`.
 
 ====[ struct Instantiated ]
 
-What [`instantiate_blueprint`] did.
+What \[`instantiate_blueprint`\] did.
+
+====[ struct ApplyOutcome ]
+
+The outcome of applying a blueprint to an existing document.
 
 ===[ Functions ]
 
 ====[ fn extract_blueprint_info ]
 
-Extracts [`BlueprintInfo`] from `doc` if it declares a top-level `::blueprint` directive.
+Extracts \[`BlueprintInfo`\] from `doc` if it declares a top-level `::blueprint` directive.
 
-====[ fn instantiate_blueprint ]
+====[ fn instantiate_blueprint_with ]
 
 Instantiates a blueprint `doc` in-place by:
-1. Promoting/converting `::blueprint(target)` to `::kind(target)` and stripping schema blocks.
-2. Resolving every `${...}` in it, with `cx` -- which is a creating context
-(`Phase::Create`), the only place `generate.*` exists.
+1. Filling every type seat (`<$type(...)>`) from its source: `default: auto` from `source`, a
+`default` written out as itself. A seat with no source stops the instantiation.
+2. Promoting/converting `::blueprint(target)` to `::kind(target)` and stripping schema blocks.
+3. Resolving every `{$ ... }` in it, with `cx`.
+
+A document made from a blueprint holds no type seat. Every seat that cannot be filled -- it is
+not a type, its `default` is not of its type, it has no `default`, it stands in running text and
+its value has none -- comes back as a \[`SeatProblem`\], all of them and not the first, and then `doc`
+is left as it was: nothing is made. An expression with no value is no such stop; it stays in the
+document as written and is reported in \[`Instantiated::unresolved`\].
+
+`source` is the clock and the random source `default: auto` is made from; nothing else here reads
+either.
+
+====[ fn value_satisfies_type ]
+
+Checks whether a document value satisfies a required type.
+
+====[ fn apply_blueprint_with ]
+
+Applies a blueprint to an existing document `doc` in-place.
+
+1. `::kind`: If `doc` has no `::kind` declaration, inserts `::kind(target_kind)` at index 0.
+2. `::id`: If `blueprint` declares `::id`:
+
+- If `doc` has no `::id`: inserts `::id(...)` placed after `::kind` / `::version`.
+- If `doc` has `::id`: keeps existing ID UNLESS blueprint's `::id` is a `TypeSeat` with
+
+`overwrite: true` AND existing ID does not satisfy the seat's `Type`.
+3. `::meta`: If `blueprint` declares `::meta`:
+
+- For each `(key, bp_val)`:
+  - If missing in `doc`: adds it.
+  - If present in `doc`: keeps existing value UNLESS `bp_val` is a `TypeSeat` with
+
+`overwrite: true` AND existing value does not satisfy the seat's `Type`.
+4. Top-level sections: For each top-level section in `blueprint.body`:
+
+- If missing in `doc` (matched by id or title): appends to `doc.body`.
+
+Returns `Err(problems)` if any seat in the elements being added or overwritten cannot be filled,
+leaving `doc` untouched.
 
 ==[ Module directive ]
 
@@ -55,7 +103,7 @@ Directive promotion and Value DSL normalization transformations.
 ====[ fn promote_prop_to_directive ]
 
 Promotes a property `prop_key` from a declaration matching `source_filter` into a new top-level
-declaration `::target_directive_name(val)` (or `::target_directive_name{...}`), inserting it at `target_index`
+declaration `::target_directive_name(val)`, inserting it at `target_index`
 (or automatically after any `::version` directive, or at position 0).
 
 If the property is absent, empty, or null, it is simply removed without creating a directive.
@@ -72,7 +120,7 @@ Promotes `::meta`'s `type:` field to a top-level `::kind(...)` element.
 
 ==[ Module expressions ]
 
-Resolving every `${...}` in a document, once, before anything renders it.
+Resolving every `{$ ... }` in a document, once, before anything renders it.
 
 This is the single place where an expression's value is put back into a
 document. It replaces three passes that each handled some positions: the
@@ -88,23 +136,22 @@ spliced in, anything else is a mismatch;
 
 - on a line of its own: a scalar is a paragraph, a fragment is its blocks;
 - as a list item: a list gives one item per element, a scalar gives one;
-- a document, an element, a directory, a function or a datetime has no
+- a document, an element, a directory, a function, a datetime or a type has
 
-place in output at all.
+no place in output at all.
 
 ===[ A value that does not fit ]
 
 Nothing is dropped and nothing is fatal. An expression that cannot be
 evaluated, or whose value has no place at its position, is written back
-as its own source (`${...}`) and reported in the returned [`Unresolved`]
+as its own source (`{$ ... }`) and reported in the returned \[`Unresolved`\]
 list, so `tomet check` can warn about it. That keeps a document that
-shows `${...}` as an example working, and still gives a typo somewhere
+shows `{$ ... }` as an example working, and still gives a typo somewhere
 to surface.
 
 ===[ What an expression sees ]
 
-The caller's [`EvalContext`] decides: which phase, which documents, which
-macros. References resolve through its resolver, so a caller that wants
+The caller's \[`EvalContext`\] decides: which documents, which macros. References resolve through its resolver, so a caller that wants
 them answered from the document @strong[as written] -- and it should -- hands
 in a resolver that returns the document from before this pass rewrote it.
 
@@ -118,41 +165,101 @@ Something the pass left as it found it, and says so.
 
 ====[ enum UnresolvedKind ]
 
-What an [`Unresolved`] is about.
+What an \[`Unresolved`\] is about.
+
+===[ Traits ]
+
+====[ trait Evaluator ]
+
+Evaluates expressions on behalf of \[`resolve_expressions_with`\] and
+\[`resolve_expressions_where_with`\].
 
 ===[ Functions ]
 
-====[ fn resolve_expressions ]
+====[ fn resolve_expressions_with ]
 
-Replaces every `${...}` in `doc` with what it stands for.
+Replaces every `{$ ... }` in `doc` with what it stands for, using `evaluator`.
 
-====[ fn resolve_expressions_where ]
+====[ fn resolve_expressions_where_with ]
 
-[`resolve_expressions`] for the `${...}` that `selected` picks, by the span of the
-[`Interpolation`](tomet_ast::Interpolation) in `doc` as it is passed in. The others are left
+\[`resolve_expressions_with`\] for the `{$ ... }` that `selected` picks, by the span of the
+\[`Interpolation`\](tomet_ast::Interpolation) in `doc` as it is passed in. The others are left
 as the interpolations they are, not as text, and are not reported.
 
-`selected` must compare spans with [`Span::exact_eq`]: `==` on a `Span` is always true.
+`selected` must compare spans with \[`Span::exact_eq`\]: `==` on a `Span` is always true.
 
 This is what makes a file hold its own values for only some of its expressions: the ones
 that depend on where it sits, and none of the ones it can still evaluate for itself.
 
 ==[ Module links ]
 
-===[ Enums ]
+The links of a document that is published as a page of a site.
 
-====[ enum TargetMode ]
+A `.tmt` document names what it links to the way its vault does: a note by name (`ref:Linux`), a
+file by its path from the vault's root (`file:tmtroot/spec/x.tmt`), a document with its anchor
+(`tmt:spec/x#id`). A page on a site has none of that: it has URLs. \[`resolve_site_links`\] is the
+one pass that turns the first into the second, and says so, with the reason, for every link it
+cannot turn -- so a page never carries a link that goes nowhere without something having
+reported it.
 
-Destination target format when rewriting `ref:` links and `@embed` assets.
+===[ Where a link goes ]
+
+- A document the site publishes is its page: `<url_prefix>/<path without extension>`, with the
+
+`#anchor` of the link.
+
+- A file that is not a document, named by `ref:` or embedded, is an asset: `<asset_prefix>/<path>`.
+
+Serving it is the site's job.
+
+- Any other file or directory of the vault, and any path outside the tree the site loads, is
+
+where the source of the project keeps it: the \[`SourceUrl`\] template of the site, with the
+path from the vault's root. There is no raw, vault-relative `href`.
+
+===[ What is an error ]
+
+An \[`UnresolvedLink`\], and the link is rewritten to the `unresolved:` scheme so the renderer
+draws it as a placeholder: a `ref:` or an embed that names no file; a `ref:` to a document the
+site does not publish (there is no fallback: a note name says "that note", and the site has no
+page for it); a path inside the loaded tree that is not there; a path that needs the source URL
+when the site has none.
+
+What is outside the loaded tree cannot be looked up, so it is not checked: that is
+`tomet check-links`' job in the vault that owns those files.
+
+===[ Structs ]
+
+====[ struct SourceUrl ]
+
+Where the source of the project is on the web, as two URL templates. `{path}` stands for the
+path from the vault's root, with each segment percent-encoded.
+
+====[ struct LinkSite ]
+
+What the links of a document are turned into.
+
+====[ struct UnresolvedLink ]
+
+A link that could not be turned into a URL, and why.
+
+===[ Traits ]
+
+====[ trait LinkCatalog ]
+
+What a site knows about the files of its vault. Paths are `/`-separated and relative to the tree
+the site loads (the vault's own root, unless \[`LinkSite::base_path`\] says the tree is a part of it).
 
 ===[ Functions ]
 
-====[ fn resolve_document_links ]
+====[ fn resolve_site_links ]
 
-Walks `doc` and resolves any `ref:` targets and local `@embed` targets using `resolver`.
+Turns every `ref:`, `file:`, `dir:` and `tmt:` link, and every embed, of `doc` into the URL it
+has on the site, and returns the ones that have none.
 
-- Resolved links have their target rewritten according to `mode`.
-- Unresolved links are rewritten to the `unresolved:` scheme (e.g. `unresolved:Note Name`).
+`from` is the path of `doc` in the tree, which is what a `./` or `../` target is written from.
+Links that are already URLs, anchors of the same document (`#x`, `id:x`) and absolute web paths
+(`/docs/x`) are left as they are.
 
 ==[ Module macro_rewrite ]
 
@@ -172,7 +279,7 @@ A collection of macro patterns sorted by specificity (longer constant prefix fir
 
 ====[ fn transform_link_targets_with_macros ]
 
-Transforms link targets in `doc` matching any macro in `macro_set` into `$macro(...)` invocations.
+Transforms link targets in `doc` matching any macro in `macro_set` into `$macro.<name>(...)` invocations.
 
 ==[ Module meta ]
 
@@ -184,6 +291,83 @@ Metadata element manipulation in documents.
 
 Updates or inserts a key-value pair in a target directive/metadata block (e.g. `::meta`).
 If the target block is not found, prepends a new directive block at position 0.
+
+`target_element` is matched against what each name resolves to in `bindings` (the names `doc`
+has in scope): a vocabulary's attribute is named in its own namespace, whatever alias the
+document writes it under.
+
+==[ Module seats ]
+
+Filling the type seats of a blueprint: what a document made from it holds where it has one.
+
+A type seat (`<$uuid(default: auto)>`, `<$int(default: 3)>`) says what goes where it stands,
+and where the value comes from. A document made from a blueprint has no seat left, so every
+one is filled from its source, and a seat that has none stops the making:
+
+- `default: auto` is made up when the document is: an id drawn for the type
+
+(`uuid`, `nanoid`), or the moment (`datetime`, `date`), both from the \[`Source`\];
+
+- a `default` written out is that value;
+- a seat with no `default` has no value source.
+
+The value takes the place the seat is in: as a value (`::meta(id: <$uuid(default: auto)>)`) it
+is the value itself, and in running text or as a block of its own it is its text.
+
+===[ Everything or nothing ]
+
+The seats are all read and every one that cannot be filled is reported (\[`SeatProblem`\]) before
+the first is replaced, so a blueprint that cannot be made into a document is left as it was and
+says everything that is wrong with it at once.
+
+===[ Structs ]
+
+====[ struct SeatProblem ]
+
+A type seat that cannot be filled, and where it is in the blueprint.
+
+===[ Enums ]
+
+====[ enum SeatReason ]
+
+Why a type seat cannot be filled.
+
+==[ Module source ]
+
+Where the values a blueprint makes up come from: the clock and the random source.
+
+A type seat with `default: auto` (`<$datetime(default: auto)>`, `<$uuid(default: auto)>`) is
+filled with the moment the document is made, or with an id drawn for it. The evaluator reads no
+clock and draws nothing, so filling the seats is the one place that does, and it asks a
+\[`Source`\] for both. Nothing else in blueprint instantiation reads the clock or draws.
+
+The trait is there so that a caller can fix both: a document made from a blueprint is then the
+same every time, which is what a test needs. \[`SystemSource`\] is the real ones, and
+\[`FixedSource`\] a stopped clock with the ids it was given.
+
+===[ Structs ]
+
+====[ struct SystemSource ]
+
+The real clock, written in one offset, and real random ids (\[`IdSpec::generate`\]).
+
+The vault's settings say which offset a field wants (`offset: "+09:00"`), so a document made in
+Tokyo says `+09:00` and not UTC.
+
+====[ struct FixedSource ]
+
+A clock stopped at one moment, and the ids it is given to answer with, in order.
+
+For a test, or for a run that has to come out the same every time. It draws nothing: asked for
+an id, it answers the next one it was given, whatever shape is asked for -- so a test gives
+the ids that fit the seats it writes -- and @strong[panics] when it has none left, which is a
+test asking for more ids than it set out.
+
+===[ Traits ]
+
+====[ trait Source ]
+
+The clock and the random source a blueprint's `default: auto` is made from.
 
 ==[ Module structural ]
 
@@ -199,3 +383,7 @@ Structural in-place AST transformations.
 
 Applies a structural refactoring action to all matching elements in `doc`.
 Returns the number of transformations applied.
+
+A kind is what a name resolves to against `bindings` (the names `doc` has in scope, as whoever
+loaded it bound them): `RenameTag { from: "node-graph.node", .. }` renames `@ng.node` under
+`::use(node-graph, as: ng)`, and leaves the alias the document writes in place.

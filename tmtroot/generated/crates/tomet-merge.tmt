@@ -1,20 +1,20 @@
 ::kind(api)
 ::meta(
   crate:        tomet-merge
-  dependencies: list(tomet-ast-parser, tomet-cst, tomet-cst-parser, tomet-edit)
-  dependents:   list(tomet)
+  dependencies: (tomet-ast-parser, tomet-cst, tomet-cst-parser, tomet-edit, tomet-spelling)
+  dependents:   (tomet)
 )
 
 =[ tomet-merge ]
 
 Format-preserving three-way merge and conflict resolution for Tomet
-documents, built on [`tomet_edit::EditDoc`].
+documents, built on \[`tomet_edit::EditDoc`\].
 
 When the same note has been edited in two places since the last sync,
-[`merge`] produces a single valid `.tmt` document that combines both
+\[`merge`\] produces a single valid `.tmt` document that combines both
 sets of changes where they do not overlap, and embeds `@conflict`
 markers where they do, while preserving untouched formatting, heading
-padding, blank lines, inline sugar (`*italic*`, `**bold**`, \`code\`),
+padding, blank lines, inline sugar (`*italic*`, `**bold**`, \`code`),
 comments (`//`, `/* */`), `{ ... }` brace spacing, and fenced code blocks
 byte-for-byte.
 
@@ -44,7 +44,7 @@ inlines and section children independently;
 `(args)`, `[content]`, and `{data}` slots independently;
 
 - three `List`s / `ListItem`s -> narrow list children or item text;
-  - two `{data}` / `(args)` maps -> key-by-key three-way merge preserving
+- two `{data}` / `(args)` maps -> key-by-key three-way merge preserving
 
 untouched entry slices and brace padding, narrowing conflicting
 values to `@conflict(a: <local>, b: <remote>)`.
@@ -57,12 +57,12 @@ it is written there as the `[ ... ]` it means.
 
 # Conflicts
 
-[`find_conflicts`] lists the markers of a document and [`resolve`],
-[`resolve_all`] and [`resolve_single`] take them out by choosing a side. They read the
+\[`find_conflicts`\] lists the markers of a document and \[`resolve`\],
+\[`resolve_all`\] and \[`resolve_single`\] take them out by choosing a side. They read the
 CST, so a marker is found wherever the text has one -- a paragraph, a list
 item, a heading, an element's content, a value -- and each comes with its
 byte span and its sides as written, never printed again.
 
 A marker that cannot be read (unclosed, a side missing, a third key) is a
-[`ConflictError`], not a marker to step over: [`has_conflicts`] says `true`
+\[`ConflictError`\], not a marker to step over: \[`has_conflicts`\] says `true`
 for it, and nothing resolves past it.

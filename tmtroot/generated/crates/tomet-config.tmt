@@ -1,23 +1,26 @@
 ::kind(api)
 ::meta(
   crate:        tomet-config
-  dependencies: list(tomet-ast, tomet-ast-parser, tomet-declaration, tomet-semantics, tomet-semantics-core, tomet-spec-derive, tomet-tree)
-  dependents:   list(tomet, tomet-benches, tomet-cli, tomet-convert-standalone, tomet-edit, tomet-field-utils, tomet-formatter, tomet-indexer, tomet-links, tomet-load, tomet-load-config, tomet-printer, tomet-spec, tomet-style, tomet-tests, tomet-vault, tomet-workspace)
+  dependencies: (tomet-ast, tomet-ast-parser, tomet-declaration, tomet-scalar, tomet-semantics, tomet-semantics-core, tomet-spec-derive, tomet-style, tomet-tree)
+  dependents:   (tomet, tomet-benches, tomet-cli, tomet-edit, tomet-formatter, tomet-indexer, tomet-links, tomet-load, tomet-load-config, tomet-printer, tomet-spec, tomet-standalone, tomet-tests, tomet-vault, tomet-workspace)
 )
 
 =[ tomet-config ]
 
 ==[ tomet-config ]
 
-Configuration parsing and styling rule definitions ([`Config`], [`FormatConfig`], [`MetaConfig`], [`WorkspaceConfig`]).
+Configuration parsing and styling rule definitions (\[`Config`\], \[`FormatConfig`\], \[`MetaConfig`\], \[`WorkspaceConfig`\], \[`CacheConfig`\]).
 
 ==[ Architecture & Responsibilities ]
 
-- ("Centralized Configuration Domain") `tomet-config` owns configuration data structures and pure parsing
-([`load_config_from_str`]). Finding and reading a config file off
-disk is `tomet-load-config`'s job, one layer up.
+- ("Centralized Configuration Domain")
+
+| `tomet-config` owns configuration data structures and pure parsing
+| (\[`load_config_from_str`\]). Finding and reading a config file off
+| disk is `tomet-load-config`'s job, one layer up.
+
 - ("Root Group Modules")
-  - (groups) Root configuration groups ([`FormatConfig`], [`MetaConfig`], [`WorkspaceConfig`], [`RegistryConfig`], [`ApiConfig`]).
+  - (groups) Root configuration groups (\[`FormatConfig`\], \[`MetaConfig`\], \[`WorkspaceConfig`\], \[`CacheConfig`\], \[`RegistryConfig`\]).
   - (discovery) Configuration parsing and error handling.
   - (tree) AST tree normalization and path lookup utilities.
 
@@ -26,7 +29,7 @@ disk is `tomet-load-config`'s job, one layer up.
 Config parsing and error reporting. Finding and reading a config file
 off disk is `tomet-load-config`'s job, one layer up -- this stays
 pure so `tomet-config` itself can stay layer 3 and disk-free.
-[`ConfigError::Io`] exists for that crate's `load_config_from_file`
+\[`ConfigError::Io`\] exists for that crate's `load_config_from_file`
 to construct; nothing in this crate ever produces it.
 
 ===[ Enums ]
@@ -39,32 +42,44 @@ to construct; nothing in this crate ever produces it.
 
 ==[ Module groups ]
 
-Root configuration groups corresponding to `::settings{ ... }` / `::config{ ... }` sections.
+Root configuration groups, one per concern a config declaration carries (`::format(...)`,
+`::field(...)`, `::workspace(...)`, `::cache(...)`, `::blueprint(...)`, `::vocabulary....()`, `::dictionary(...)`).
 
 Each submodule defines a dedicated strongly-typed configuration struct for a specific domain:
 
-- ("`format`") Heading, link, element, callout, list, and table formatting rules ([`FormatConfig`], [`GroupOrder`]).
-- ("`meta`") Document metadata formatting and schema rules ([`MetaConfig`], [`FieldConfig`]).
-- ("`workspace`") Vault file indexing exclusions and unswept rules ([`WorkspaceConfig`]).
-- ("`registry`") Blueprints, vocabularies and dictionaries declarations ([`RegistryConfig`]).
+- ("`format`") Paragraph, heading, link, element, callout, list, and table formatting rules (\[`FormatConfig`\]).
+- ("`meta`") Document metadata formatting and schema rules (\[`MetaConfig`\], \[`FieldConfig`\]).
+- ("`workspace`") Vault file indexing exclusions and unswept rules (\[`WorkspaceConfig`\]).
+- ("`cache`") Vault cache directory and local-cache permission rules (\[`CacheConfig`\]).
+- ("`registry`") Blueprints, vocabularies and dictionaries declarations (\[`RegistryConfig`\]).
+
+===[ Module cache ]
+
+Cache configuration (\[`CacheConfig`\]).
+
+====[ Structs ]
+
+=====[ struct CacheConfig ]
+
+Cache configuration for vault-level `$cache.*` expression resolution.
 
 ===[ Module format ]
 
-Formatting and printer rule configuration ([`FormatConfig`], [`GroupOrder`]).
+Formatting and printer rule configuration (\[`FormatConfig`\], \[`ElementConfig`\]).
 
 ====[ Structs ]
+
+=====[ struct ElementConfig ]
+
+Configuration for a specific element type (e.g. `element.link.*`, `element.table.*`, or custom `element.<name>.*`).
 
 =====[ struct FormatConfig ]
 
 Formatting and printer rule configuration.
 
-====[ Enums ]
-
-=====[ enum GroupOrder ]
-
 ===[ Module meta ]
 
-Metadata styling rules and per-field constraints ([`MetaConfig`], [`FieldConfig`]).
+Metadata styling rules and per-field constraints (\[`MetaConfig`\], \[`FieldConfig`\]).
 
 ====[ Structs ]
 
@@ -78,7 +93,7 @@ Document metadata formatting and schema rules.
 
 ===[ Module registry ]
 
-Blueprint, vocabulary and dictionary file registry declarations ([`RegistryConfig`]).
+Blueprint, vocabulary and dictionary file registry declarations (\[`RegistryConfig`\]).
 
 ====[ Structs ]
 
@@ -88,7 +103,7 @@ Blueprint, vocabulary and dictionary file registry declarations.
 
 ===[ Module workspace ]
 
-Workspace-level configuration ([`WorkspaceConfig`]).
+Workspace-level configuration (\[`WorkspaceConfig`\]).
 
 ====[ Structs ]
 
@@ -96,20 +111,31 @@ Workspace-level configuration ([`WorkspaceConfig`]).
 
 Workspace-level configuration for vault indexing and file discovery.
 
+====[ Constants ]
+
+=====[ const DEFAULT_FOLDER_ENTRY ]
+
+The name of a Folder's entry file when the vault does not choose one.
+
+This is the one place the default is spelled in code; the `default` of the
+`workspace.folder.entry` setting repeats it for the generated reference only (a test keeps
+the two equal).
+
 ==[ Module layer ]
 
-One config file's contribution to a stacked [`Config`](crate::Config).
+One config file's contribution to a stacked \[`Config`\](crate::Config).
 
 A vault's configuration is a stack of files -- the vault config, then each folder config on the
 way down to a document, then the document's own declarations -- and the nearer layer wins, key
-by key. Each concern is a declaration of its own (`::format`, `::fields`, `::workspace`,
-`::blueprints`, `::vocabularies`, `::dictionaries`, `::macros`, `::vars`), and a layer keeps what
+by key. Each concern is a declaration of its own (`::format`, `::field`, `::workspace`,
+`::cache`, `::blueprint`, `::vocabulary`, `::dictionary`, `::macro`, `::var`), and a layer keeps what
 each one said.
 They are of three kinds, and the kind decides how they are read: tables from a name to a
-definition (`::macros`, `::vars`, `::fields`, `::blueprints`, `::vocabularies`,
-`::dictionaries`: merged by name), knobs of a tool (`::format`, `::workspace`, `::export`:
+definition (`::macro`, `::var`, `::field`, `::blueprint`,
+`::dictionary`: merged by name), file lists (`::vocabulary`: stacked in registration order),
+knobs of a tool (`::format`, `::workspace`, `::cache`, `::export`:
 merged key by key), and pointers to other files (`::import`, not implemented yet).
-Merging happens on those values, before they become a [`Config`](crate::Config): a typed group
+Merging happens on those values, before they become a \[`Config`\](crate::Config): a typed group
 cannot tell a key that was never written from one written with its default, so two typed groups
 cannot be merged without guessing.
 
@@ -123,8 +149,12 @@ The settings, name tables, macros and variables one file declares, ready to be s
 
 ====[ fn registry_entries ]
 
-The `(name, path)` pairs a document registers in its `::blueprints`, `::vocabularies` or
-`::dictionaries` (`kind`), in the order written. An entry that is not a reference to a file is left out.
+The `(name, path)` pairs a document registers in its `::blueprint` or
+`::dictionary` (`kind`), in the order written: `::blueprint(writ: @file(path))`. An entry that is not a reference to a file is left out.
+
+====[ fn registered_by ]
+
+The `(name, path)` pairs one keyed registry declaration (`::blueprint` or `::dictionary`) registers; see \[`registry_entries`\].
 
 ==[ Module schema ]
 
@@ -161,7 +191,7 @@ AST tree normalization and path-based lookup utilities for configuration.
 
 ====[ fn get_path ]
 
-Traverses nested `Value::Map` nodes along `path`, returning the referenced value if found.
+Traverses nested `Value::Tuple` nodes along `path`, returning the referenced value if found.
 
 ====[ fn collect_paths ]
 
@@ -171,7 +201,7 @@ one-element list shorthand.
 ====[ fn merge_entry ]
 
 Recursively merges `key` and `value` into `target`, normalizing dotted keys
-into hierarchical `Value::Map` entries while preserving flat keys for `meta`.
+into hierarchical `Value::Tuple` entries while preserving flat keys for `meta`.
 
 ==[ Structs ]
 

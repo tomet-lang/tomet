@@ -1,8 +1,8 @@
 ::kind(api)
 ::meta(
   crate:        tomet-indexer
-  dependencies: list(tomet-ast, tomet-ast-parser, tomet-config, tomet-declaration, tomet-load-config, tomet-semantics, tomet-tree)
-  dependents:   list(tomet-cli, tomet-links, tomet-load, tomet-workspace)
+  dependencies: (tomet-ast, tomet-ast-parser, tomet-config, tomet-declaration, tomet-load-config, tomet-scalar, tomet-semantics, tomet-tree)
+  dependents:   (tomet-cli, tomet-links, tomet-load, tomet-workspace)
 )
 
 =[ tomet-indexer ]
@@ -19,13 +19,13 @@ for Tomet workspaces.
 It respects `.gitignore`, hidden files, and `ignore_files` rules configured in
 `default.config.tmt` / `tomet.config.tmt`.
 Standalone cotomet files (`.ctmt`) are not documents and are not indexed; only
-[`collect_tm_and_ctmt_files`] reaches them, for the commands that parse or reformat.
+\[`collect_tm_and_ctmt_files`\] reaches them, for the commands that parse or reformat.
 Used by CLI commands (`check`, `export`, `format`, `lint`) and TUI components
 (Explorer, BatchMeta, Migration view).
 - ("Core Capabilities")
   - Path Filtering & Discovery: Fast directory walks using `ignore::WalkBuilder`.
 Metadata Extraction: Extracts `::meta` and `::config` key-value pairs without full AST retention.
-Stateful Workspace Index ([`workspace_scan::WorkspaceIndex`]): Flat in-memory catalog
+Stateful Workspace Index (\[`workspace_scan::WorkspaceIndex`\]): Flat in-memory catalog
 with zero-I/O derived views, compaction of single-child directory chains, and incremental updates.
 
 Split out of `tomet-tui`'s `engine::batch_meta` module so it is reusable outside
@@ -40,7 +40,7 @@ path list are all cheaply derived (no I/O) on demand. `refresh_path`/
 `remove_path` let a caller that just wrote/deleted one specific file
 update the catalog without re-walking the whole tree.
 
-The catalog is deliberately kept @em[flat] (`BTreeMap<PathBuf, EntryKind>`)
+The catalog is deliberately kept @em[flat] \(`BTreeMap<PathBuf, EntryKind>`)
 rather than as a nested tree: the nested/compacted tree shape (single-
 child-directory-chain folding, `has_md_children` bubbling) is pure
 in-memory computation with no I/O, so it's cheap to rebuild from the
@@ -68,10 +68,10 @@ path set rather than replaced wholesale on every reindex.
 ===[ struct FileMetadata ]
 
 One file's queryable facts, keyed by the dotted paths a
-`${filter(...)}` predicate writes: `path`, `filename`, `kind`, `meta`
+`$filter(...)` predicate writes: `path`, `filename`, `kind`, `meta`
 and everything under it.
 
-The distinction from [`extract_metadata`] is the value type.
+The distinction from \[`extract_metadata`\] is the value type.
 `extract_metadata` collapses to `String` because its consumer is the
 TUI's batch metadata editor, where every field is about to be shown
 and typed into a text box. A predicate needs the value itself: a list
@@ -121,10 +121,10 @@ a directory-prefix or exact-segment match).
 
 ===[ fn is_path_unswept ]
 
-Whether the sweep skips `p`: not part of the vault, or in it and
-left alone.
+Whether the sweep skips `p`: not part of the vault, in it and left alone, or inside the
+configured `::cache(dir: ...)` directory.
 
-The two lists answer different questions and only this one takes
+The two workspace lists answer different questions and only this one takes
 both. `ignore` says a path is not the vault's; `unswept` says it is,
 and is not processed -- the frozen corpus is skipped because a stale
 export there is the coverage, not because the repository lacks it.
@@ -150,22 +150,31 @@ if it's a single file), auto-discovering the nearest
 
 ===[ fn collect_tm_files_with_config ]
 
-Same as [`collect_tm_files`] but with an explicit `config`/
+Same as \[`collect_tm_files`\] but with an explicit `config`/
 `config_root` instead of auto-discovering one.
+
+===[ fn collect_vault_tm_files_with_config ]
+
+Collects every `.tmt`/`.tm` document the vault holds under `path`, the way
+\[`collect_tm_files_with_config`\] does, except that the `unswept` ones are collected too.
+
+`unswept` says a path is in the vault and is left alone by a sweep; it is still a document of
+the vault, so whatever assembles the vault's documents (rather than sweeping them) asks this.
+Only `ignore` takes a path out.
 
 ===[ fn collect_tm_and_ctmt_files ]
 
 Collects every `.tmt`/`.tm` document and every `.ctmt` cotomet file under
-`path`, the way [`collect_tm_files`] collects documents alone.
+`path`, the way \[`collect_tm_files`\] collects documents alone.
 
 A `.ctmt` is data, not a document: it has no vocabulary, no headings and
 nothing to link to, so the index, the vault and the link checker keep
-using [`collect_tm_files`]. This is for the commands that read a file only
+using \[`collect_tm_files`\]. This is for the commands that read a file only
 to parse or reformat it (`check`, `format`), and so can take both.
 
 ===[ fn collect_tm_and_ctmt_files_with_config ]
 
-Same as [`collect_tm_and_ctmt_files`] but with an explicit `config`/
+Same as \[`collect_tm_and_ctmt_files`\] but with an explicit `config`/
 `config_root` instead of auto-discovering one.
 
 ===[ fn collect_all_paths_with_config ]
@@ -183,29 +192,33 @@ drift between independently-configured `WalkBuilder`s.
 
 Whether `p` is a standalone cotomet file (`.ctmt`).
 
+===[ fn is_tm_file ]
+
+Whether `p` is a tomet document file (`.tmt` or `.tm`).
+
 ===[ fn collect_metadata_table ]
 
 Reads every `.tmt` under `path` and returns what each one can be
 queried on.
 
-The walk is [`collect_tm_files_with_config`]'s, so `ignore`/`unswept`
+The walk is \[`collect_tm_files_with_config`\]'s, so `ignore`/`unswept`
 mean here exactly what they mean everywhere else. A file that does not
 parse contributes no row: `tomet check` is where a parse error is
 reported, and failing the whole index for one bad file elsewhere in
 the vault would be the wrong trade.
 
-This is the only part of `${filter(...)}` that touches the disk. The
+This is the only part of `$filter(...)` that touches the disk. The
 pass that consumes the table is pure and lives a layer below, in
 `tomet-transform`.
 
 ===[ fn document_fields ]
 
 The queryable facts of one already-parsed document. Pure -- split out
-from [`collect_metadata_table`] so the shape of a row can be tested
+from \[`collect_metadata_table`\] so the shape of a row can be tested
 without a directory on disk.
 
 `path` is measured from the project root and written with forward
-slashes, which is the spelling [`resolve_document_relative`] reads back
+slashes, which is the spelling \[`resolve_document_relative`\] reads back
 and the spelling a generated `@file(...)` has to carry.
 
 ===[ fn extract_metadata ]

@@ -1,8 +1,8 @@
 ::kind(api)
 ::meta(
   crate:        tomet-load-config
-  dependencies: list(tomet-ast, tomet-ast-parser, tomet-config)
-  dependents:   list(tomet-cli, tomet-indexer, tomet-load, tomet-lsp, tomet-tests, tomet-workspace)
+  dependencies: (tomet-ast, tomet-ast-parser, tomet-config, tomet-scalar, tomet-style)
+  dependents:   (tomet-cli, tomet-indexer, tomet-load, tomet-tests, tomet-workspace)
 )
 
 =[ tomet-load-config ]
@@ -16,14 +16,14 @@ out so `tomet-config` itself can stay layer 3 and disk-free.
 
 Shares the `tomet-load` name prefix deliberately: both crates are
 "read something correctly off disk," one a document, one a config.
-`tomet-load`'s own `Vault::discover` calls [`find_config_file`]
+`tomet-load`'s own `Vault::discover` calls \[`find_config_file`\]
 directly rather than duplicating the walk.
 
 ==[ The layers ]
 
 Configuration is a stack of files, outermost first:
 
-- (vault) `VAULT_CONFIG_FILE` vault boundary -- a vault is the:the
+- (vault) `VAULT_CONFIG_FILE`: the vault boundary -- a vault is the
 
 directory holding it -- and the vault-only settings.
 
@@ -31,15 +31,15 @@ directory holding it -- and the vault-only settings.
 
 document: its leading `::` declarations apply to its folder and below. The entry file is an
 ordinary document that is also a layer; its name is the vault's to choose
-([`WorkspaceConfig::folder_entry`](tomet_config::WorkspaceConfig::folder_entry),
-`::workspace{ folder: { entry: ... } }`) and is not a constant of this crate.
+(\[`WorkspaceConfig::folder_entry`\](tomet_config::WorkspaceConfig::folder_entry),
+`::workspace(folder: ( entry: ... ))`) and is not a constant of this crate.
 
-- (document) the document's own declarations (`::format`, `::fields`, `::macros`, ...), applied
+- (document) the document's own declarations (`::format`, `::field`, `::macro`, ...), applied
 
-by [`config_for`].
+by \[`config_for`\].
 
-The nearer layer wins, key by key; see [`Config::from_layers`] for the
-merge. The nearest [`VAULT_CONFIG_FILE`] ends the walk, so an outer vault
+The nearer layer wins, key by key; see \[`Config::from_layers`\] for the
+merge. The nearest \[`VAULT_CONFIG_FILE`\] ends the walk, so an outer vault
 never leaks into an inner one. A declaration that only the vault config may
 write (`DeclKind::is_vault_only`: `::workspace`) has no effect in a folder or a document
 layer; `tomet check` reports it.
@@ -48,7 +48,7 @@ The walk is not circular because the vault comes first: the vault config is foun
 name, it alone names the entry file, and only then are the folder layers read. Since no other
 layer may set the name, one name holds for the whole walk.
 
-Every user of [`VAULT_CONFIG_FILE`], in code and in tests, refers to the constant here rather
+Every user of \[`VAULT_CONFIG_FILE`\], in code and in tests, refers to the constant here rather
 than spelling it.
 
 Why these names. `vault`, and not `repo`, `root`, `global` or `default`: a vault can be a
@@ -65,12 +65,12 @@ default.
 ===[ fn find_config_file ]
 
 The vault governing `start` and its stacked config: searches `start` and its
-parent directories for the nearest [`VAULT_CONFIG_FILE`].
+parent directories for the nearest \[`VAULT_CONFIG_FILE`\].
 
 Returns `(Config, vault_config_path, vault_directory_path)`. The `Config` is
 the vault config with every Folder entry file between the vault root and
 `start` laid over it; the document's own declarations are not part of it (that
-is [`config_for`]'s).
+is \[`config_for`\]'s).
 
 ===[ fn load_config_from_file ]
 

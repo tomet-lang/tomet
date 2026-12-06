@@ -1,8 +1,8 @@
 ::kind(api)
 ::meta(
   crate:        tomet-spec-derive
-  dependencies: list()
-  dependents:   list(tomet-config, tomet-spec)
+  dependencies: ()
+  dependents:   (tomet-config, tomet-spec)
 )
 
 =[ tomet-spec-derive ]

@@ -7,7 +7,8 @@ use crate::error::Error;
 use crate::value::err;
 use tomet_cst::{SyntaxKind as K, SyntaxNode, SyntaxToken};
 
-pub(crate) fn lower_error(node: &SyntaxNode) -> Error {
+/// Lowers an `ERROR` CST node into a diagnostic [`Error`].
+pub fn lower_error(node: &SyntaxNode) -> Error {
     let start = usize::from(node.text_range().start());
 
     let first = node.first_token().map(|t| t.kind());
@@ -21,6 +22,20 @@ pub(crate) fn lower_error(node: &SyntaxNode) -> Error {
         )
     }) {
         return second_group(node);
+    }
+
+    if node.parent().is_some_and(|p| p.kind() == K::ARGS)
+        && matches!(first, Some(K::IDENT | K::STRING_LITERAL))
+        && let Some(brace) = node
+            .children_with_tokens()
+            .filter_map(|e| e.into_token())
+            .find(|t| t.kind() == K::L_BRACE)
+    {
+        let brace_pos = usize::from(brace.text_range().start());
+        return err(
+            brace_pos,
+            "a scope `{ ... }` is not allowed inside `(...)`: write `key: (...)` or move it to scope level",
+        );
     }
 
     if first == Some(K::L_BRACE) {

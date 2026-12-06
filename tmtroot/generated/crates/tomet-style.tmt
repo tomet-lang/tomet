@@ -1,125 +1,32 @@
 ::kind(api)
 ::meta(
   crate:        tomet-style
-  dependencies: list(tomet-ast, tomet-config, tomet-field-utils, tomet-semantics, tomet-tree, tomet-type)
-  dependents:   list(tomet-edit, tomet-printer, tomet-transform)
+  dependencies: (tomet-ast)
+  dependents:   (tomet-benches, tomet-config, tomet-formatter, tomet-load-config, tomet-printer, tomet-tests)
 )
 
 =[ tomet-style ]
 
-Applies `tomet_config::PrinterConfig`'s style rules (meta format,
-link-key spacing (`target`, `@link`/`<embed>`'s one shared key), per-field
-`::meta` formatting) to a single
-`tomet_ast::Value`, `Element` or `Declaration`, returning `.tmt`-syntax text.
-Deliberately scoped to single nodes -- no `File`, no tree
-position, no recursion into sibling/child elements of other kinds --
-so both `tomet-printer` (rebuilds a whole `File`) and
-`tomet-formatter` (patches specific spans of existing `.tmt` text)
-can depend on this without a circular dependency (`tomet-printer`
-already depends on `tomet-formatter`). `render_meta_declaration`
-specifically covers only `::meta` declarations' actual shape per the
-grammar (`args` an optional format map, `value` always
-`Group::from_map(Value::Map(...))`) -- not the general
-element-rendering logic for every other sigil/kind, which stays in
-`tomet-printer` since it recurses into inline/child content and
-is genuinely part of rebuilding a whole file from its AST.
+The choices the grammar offers among spellings that read back as the same document.
 
-==[ Functions ]
+Where \[`tomet-spelling`\](../tomet_spelling/index.html) states what the parser reads from a
+given text, this crate names the alternatives the grammar leaves open. It holds which
+alternatives exist and which constructs they apply to, never which one is chosen: that is
+`tomet-config`'s, and writing it out is the formatter's.
 
-===[ fn render_value ]
+- `GroupOrder`: in which order an element writes its `(args)` and `[content]` groups.
+- `ParagraphSeparator`: how one paragraph is set off from the next, and
 
-===[ fn render_value_inner ]
+\[`stands_like_a_paragraph`\], the constructs that choice applies to.
 
-===[ fn quote_scalar_string ]
+- `ValueAlignment`: how the values of consecutive `key: value` lines are lined up.
+- `SectionTitleStyle`: how the title of a section heading is written (`bracketed` or `bare`).
+- `BracketSpacing` and \[`ColonSpacing`\]: the spaces inside a section heading's brackets and after the
 
-Formats a string scalar for Tomet source text, wrapping in `"` and escaping
-inner quotes and special characters only when necessary.
+colon of an element's lone `target` argument.
 
-===[ fn is_ident_char ]
-
-Characters legal inside a bare map key.
-
-===[ fn write_quoted ]
-
-Writes `s` as a `"..."` string, with `\"`, `\\`, `\n`, `\r`, `\t` escapes.
-
-===[ fn quoted_text ]
-
-`s` as a `"..."` string whatever it holds.
-
-===[ fn write_key ]
-
-Writes a map key: bare when it is a non-empty run of [`is_ident_char`],
-quoted (`"tmtroot/a/b.tmt"`) otherwise.
-
-===[ fn key_text ]
-
-[`write_key`] as an owned string.
-
-===[ fn write_scalar_string ]
-
-Appends a safely quoted/escaped string scalar to `out`.
-
-===[ fn render_nested ]
-
-Renders a value that sits @em[inside] another one.
-
-A map needs its own braces there. `render_value_inner_with_config`
-deliberately renders a map unwrapped, because at the top level the
-caller supplies the braces -- but recursing into it that way printed
-`m: { k: v }` as `m: k: v`, which reparses as the string `"k: v"`.
-Nesting was destroyed by any print-then-parse cycle.
-
-Public because the printer renders a value group's pairs itself and
-needs the same rule.
-
-===[ fn render_nested_with_blocks ]
-
-[`render_nested`] with the block renderer supplied explicitly, the way
-[`render_args_with_blocks`] has it for `(args)`: a printer that can render blocks in full
-passes its own, so a `key: [...]` value of a `{...}` group is not cut down to
-paragraph-inlines only.
-
-===[ fn render_value_inner_with_config ]
-
-===[ fn render_value_inner_with_blocks ]
-
-Same as [`render_value_inner_with_config`], but with the block
-renderer supplied explicitly instead of defaulting to the restricted
-one. See [`BlockRenderer`].
-
-===[ fn render_args_with_config ]
-
-===[ fn render_args_with_blocks ]
-
-Same as [`render_args_with_config`], but with the block renderer
-supplied explicitly. See [`BlockRenderer`].
-
-===[ fn render_meta_declaration ]
-
-Renders a `::meta(...){...}` declaration per `config`'s meta format
-settings (multi-line, one field per line with per-field formatting
-rules, if `config.meta.always_newline`; else a single `::meta{k: v, ...}`
-line). Scoped to `::meta`'s actual shape -- `value` must be
-`Group::from_map(Value::Map(...))`, which is all the grammar ever
-produces for `::meta`; anything else renders as a bare `::meta` (with
-args, if any).
-
-==[ Type Aliases ]
-
-===[ type BlockRenderer ]
-
-Renders a `Vec<Block>` slot (an element's `[content]`, or a `key:
-[...]` value) back into `.tmt` source text.
-
-This crate deliberately stays scoped to single nodes (see the module
-doc) and has no real block renderer of its own -- recursing through
-sections/lists/nested elements is `tomet-printer`'s
-`render_content_blocks`, one layer up, which this crate cannot depend
-on without an upward (and circular) dependency. Threading the renderer
-in as a callback instead lets `tomet-printer` plug its real one in
-(full fidelity, needed for e.g. `@conflict(a: [multi-paragraph content], ...)`), while every other caller (`tomet-formatter`, which patches
-spans incrementally and has no block renderer either) keeps the
-restricted default (`default_block_renderer`: paragraph-inlines only,
-same limit `Value::Element`'s own `content` already lived with before
-this existed).
+- `GroupLayout`: how the entries of a `(...)` group are laid out over lines.
+- `MultilineComma`: how commas are written on the entries of a multi-line `(...)` group.
+- `ClosingParens`: how consecutive standalone closing `)` lines of nested `(...)` groups are collapsed.
+- `ContentLayout`: how content that runs over several lines is laid out between its brackets.
+- `FenceLines`: how the body lines of a fenced code block are written (`Marked` or `Bare`).

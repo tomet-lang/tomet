@@ -566,3 +566,266 @@ fn positions_only_on_the_left_for_all_four_paren_kinds() {
         assert_eq!(err.message, WANT_ERR, "{invalid}");
     }
 }
+
+#[test]
+fn cotomet_scopes_and_dotted_keys_lower_to_equivalent_nested_tuples() {
+    use tomet_scalar::Scalar;
+
+    let a = value("ui.markers.enable: true\n").unwrap();
+    let b = value("ui.markers { enable: true }\n").unwrap();
+    let c = value("ui { markers { enable: true } }\n").unwrap();
+    assert_eq!(a, b);
+    assert_eq!(b, c);
+    assert_eq!(
+        a,
+        Value::Tuple(Tuple::from_named([(
+            "ui".to_string(),
+            Value::Tuple(Tuple::from_named([(
+                "markers".to_string(),
+                Value::Tuple(Tuple::from_named([(
+                    "enable".to_string(),
+                    Value::Scalar(Scalar::Bool(true)),
+                )]))
+            )]))
+        )]))
+    );
+
+    let root = parse_cst_value("ui.markers.enable: true\n");
+    assert_eq!(
+        lower_data_file(&root, "ui.markers.enable: true\n")
+            .unwrap()
+            .body,
+        a
+    );
+}
+
+#[test]
+fn quoted_keys_and_float_keys_are_never_split_on_dot() {
+    use tomet_scalar::Scalar;
+
+    let v = value("\"a.tmt\": 1\n\"a.b\" { c: 2 }\n1.0: 3\n").unwrap();
+    let Value::Tuple(top) = v else {
+        panic!("expected tuple");
+    };
+    assert_eq!(top.get("a.tmt"), Some(&Value::Scalar(Scalar::Int(1))));
+    let Some(Value::Tuple(ab)) = top.get("a.b") else {
+        panic!("expected quoted scope tuple");
+    };
+    assert_eq!(ab.get("c"), Some(&Value::Scalar(Scalar::Int(2))));
+    assert_eq!(top.get("1.0"), Some(&Value::Scalar(Scalar::Int(3))));
+}
+
+#[test]
+fn cotomet_empty_comment_only_and_merged_scopes() {
+    use tomet_scalar::Scalar;
+
+    let empty = value("book {}\nnotes {\n  // only a comment\n}\n").unwrap();
+    let Value::Tuple(top) = empty else {
+        panic!("expected tuple");
+    };
+    assert_eq!(top.get("book"), Some(&Value::Tuple(Tuple::new())));
+    assert_eq!(top.get("notes"), Some(&Value::Tuple(Tuple::new())));
+
+    let merged = value(
+        "ui.markers { enable: true }\nbook { title: \"a\" }\nui.hero_chips: (status)\nbook { lang: en }\n",
+    )
+    .unwrap();
+    let Value::Tuple(top) = merged else {
+        panic!("expected tuple");
+    };
+    let keys: Vec<&str> = top.named().map(|(k, _)| k).collect();
+    assert_eq!(keys, ["ui", "book"]);
+
+    let Some(Value::Tuple(ui)) = top.get("ui") else {
+        panic!("expected ui tuple");
+    };
+    let Some(Value::Tuple(markers)) = ui.get("markers") else {
+        panic!("expected markers tuple");
+    };
+    assert_eq!(
+        markers.get("enable"),
+        Some(&Value::Scalar(Scalar::Bool(true)))
+    );
+    assert_eq!(
+        ui.get("hero_chips"),
+        Some(&Value::Tuple(Tuple::from_unnamed([Value::Scalar(
+            Scalar::Text("status".into())
+        )])))
+    );
+
+    let Some(Value::Tuple(book)) = top.get("book") else {
+        panic!("expected book tuple");
+    };
+    assert_eq!(
+        book.get("title"),
+        Some(&Value::Scalar(Scalar::Text("a".into())))
+    );
+    assert_eq!(
+        book.get("lang"),
+        Some(&Value::Scalar(Scalar::Text("en".into())))
+    );
+
+    // Empty scope + non-empty scope merges cleanly.
+    let re_opened = value("book {}\nbook { title: \"a\" }\nbook {}\n").unwrap();
+    let Value::Tuple(re_top) = re_opened else {
+        panic!("expected tuple");
+    };
+    let Some(Value::Tuple(re_book)) = re_top.get("book") else {
+        panic!("expected book tuple");
+    };
+    assert_eq!(
+        re_book.get("title"),
+        Some(&Value::Scalar(Scalar::Text("a".into())))
+    );
+}
+
+#[test]
+fn cotomet_duplicate_leaf_and_value_vs_scope_conflicts_report_exact_offsets() {
+    for (src, msg_part, expected_offset) in [
+        (
+            "book { title: \"a\" }\nbook.title: \"b\"\n",
+            "duplicate key `book.title`",
+            20,
+        ),
+        (
+            "book { title: \"a\" }\nbook { title: \"b\" }\n",
+            "duplicate key `book.title`",
+            27,
+        ),
+        (
+            "ui.markers.enable: true\nui.markers.enable: false\n",
+            "duplicate key `ui.markers.enable`",
+            24,
+        ),
+        (
+            "book: \"foo\"\nbook { title: \"a\" }\n",
+            "cannot open `book` as a scope",
+            12,
+        ),
+        (
+            "book { title: \"a\" }\nbook: \"foo\"\n",
+            "cannot bind `book` as a value",
+            20,
+        ),
+        ("a.b: 1\na.b.c: 2\n", "cannot open `a.b` as a scope", 7),
+        ("a.b.c: 2\na.b: 1\n", "cannot bind `a.b` as a value", 9),
+        (
+            "book: (title: \"a\")\nbook { lang: en }\n",
+            "cannot open `book` as a scope",
+            19,
+        ),
+    ] {
+        let root = parse_cst_value(src);
+        let err = lower_data_file(&root, src).expect_err(src);
+        assert!(
+            err.message.contains(msg_part),
+            "{src:?}: got {:?}",
+            err.message
+        );
+        assert_eq!(err.offset, expected_offset, "{src:?}: {err:?}");
+        let expected_at = tomet_position::LineIndex::new(src).line_col(expected_offset);
+        assert_eq!(
+            (err.line, err.column),
+            (expected_at.line, expected_at.column),
+            "{src:?}: {err:?}"
+        );
+    }
+}
+
+#[test]
+fn cotomet_rejects_invalid_braces_unclosed_scopes_and_bare_values_in_scope() {
+    for (src, msg_part) in [
+        ("book: { title: \"a\" }\n", "`{` cannot start a value"),
+        ("custom: ({ a: 1 })\n", "`{` cannot start a value"),
+        ("custom: (k: { a: 1 })\n", "`{` cannot start a value"),
+        ("custom: (book { a: 1 })\n", "not allowed inside `(...)`"),
+        ("call(book { a: 1 })\n", "not allowed inside `(...)`"),
+        ("book {\n  title: \"a\"\n", "unterminated '{', expected '}'"),
+        ("book {\n  stray\n}\n", "expected 'key: value' entry"),
+        (
+            "book { a: 1 } other { b: 2 }\n",
+            "expected ',' or a newline",
+        ),
+        (
+            "book { a: \"1\" b: 2 }\n",
+            "expected ',' or a newline between entries",
+        ),
+        (
+            "book { a: (1) b: 2 }\n",
+            "expected ',' or a newline between entries",
+        ),
+    ] {
+        let root = parse_cst_value(src);
+        let err = lower_data_file(&root, src).expect_err(src);
+        assert!(
+            err.message.contains(msg_part),
+            "{src:?}: got {:?}",
+            err.message
+        );
+        let err_val = lower_value(&root).expect_err(src);
+        assert!(
+            err_val.message.contains(msg_part),
+            "{src:?} (lower_value): got {:?}",
+            err_val.message
+        );
+    }
+}
+
+#[test]
+fn shift_spans_shifts_values_inside_lowered_scopes() {
+    let body = "book {\n  expr: $(var.x)\n  seat: <$int>\n  <$string>: 1\n}\n";
+    let root = parse_cst_value(body);
+    let mut file = lower_data_file(&root, body).unwrap();
+    let delta = 17usize;
+    crate::value::shift_spans(&mut file.body, delta);
+
+    let Value::Tuple(top) = &file.body else {
+        panic!("expected tuple");
+    };
+    assert_eq!(
+        top.span(),
+        Some(tomet_span::Span::new(delta, delta + body.len()))
+    );
+    let Some(Value::Tuple(book)) = top.get("book") else {
+        panic!("expected book tuple");
+    };
+    assert_eq!(
+        book.span(),
+        Some(tomet_span::Span::new(5 + delta, body.len() - 1 + delta))
+    );
+    let Some(Value::Interp(interp)) = book.get("expr") else {
+        panic!("expected interp");
+    };
+    let expr_start = body.find("$(var.x)").unwrap();
+    assert_eq!(interp.span.start, expr_start + delta);
+    assert_eq!(interp.expr.span.start, expr_start + 2 + delta);
+
+    let Some(Value::TypeSeat(seat)) = book.get("seat") else {
+        panic!("expected type seat");
+    };
+    let seat_start = body.find("<$int>").unwrap();
+    assert_eq!(seat.span.start, seat_start + delta);
+    assert_eq!(seat.expr.span.start, seat_start + 2 + delta);
+
+    let key_seat = book
+        .entries()
+        .find_map(|e| e.type_seat_key())
+        .expect("type seat key");
+    let key_start = body.find("<$string>").unwrap();
+    assert_eq!(key_seat.span.start, key_start + delta);
+    assert_eq!(key_seat.expr.span.start, key_start + 2 + delta);
+}
+
+#[test]
+fn tmt_markup_does_not_split_bare_dotted_keys() {
+    let doc = file("::field(url.wiki: (type: list))\n@memo(a.b: 1){ c.d: 2 }\n").unwrap();
+    let decl_args = doc.header[0].data.args.as_ref().unwrap();
+    assert!(decl_args.contains_key("url.wiki"));
+    assert!(!decl_args.contains_key("url"));
+
+    let Block::Element(el) = &doc.body[0] else {
+        panic!("expected element");
+    };
+    assert!(el.data.args.as_ref().unwrap().contains_key("a.b"));
+    assert!(el.data.value.as_ref().unwrap().get("c.d").is_some());
+}

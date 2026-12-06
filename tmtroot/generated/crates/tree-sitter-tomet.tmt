@@ -1,8 +1,8 @@
 ::kind(api)
 ::meta(
   crate:        tree-sitter-tomet
-  dependencies: list()
-  dependents:   list(tomet-tests)
+  dependencies: ()
+  dependents:   (tomet-tests)
 )
 
 =[ tree-sitter-tomet ]
@@ -11,7 +11,7 @@
 
 Rust binding for the Tomet tree-sitter grammar (`grammar.js` at
 the crate root; `src/parser.c` etc. are generated from it via
-`npx tree-sitter-cli@0.26.12 generate`, then compiled by `build.rs`).
+`npx tree-sitter-cli@0.26.12 generate`, then compiled by the crate's build script).
 
 This grammar exists for editor syntax highlighting (Zed and other
 tree-sitter-based editors), not as a source of truth -- that's
@@ -27,34 +27,46 @@ character" check.
 - @strong[No lazy paragraph continuation.] A paragraph ends at a blank
 line or EOF only, not at the next line merely @em[looking] like a new
 block. `tomet-parser`'s own lazy-continuation check also ends a
-paragraph early when the next line is an element trigger (`@name`,
-see `document.rs`'s `Stop::Paragraph`) -- e.g. `::meta{...}`
-immediately followed by `::settings{...}` with no blank line between
+paragraph early when the next line is an element trigger (`@name`)
+-- e.g. `::meta(...)`
+immediately followed by `::format(...)` with no blank line between
 them becomes two separate top-level elements in the real parser.
 This grammar doesn't simulate that either, so it still merges such
 adjacent elements into one `paragraph` node.
 - @strong[Fenced code blocks only recognize exactly 3 backticks, not 3-or-
-| more with the closer tracking the opener's length.] Same
+more with the closer tracking the opener's length.] Same
 "known-narrow" simplification as `thematic_break`'s fixed dash-run
 handling. The real parser
-(`document.rs::parse_fenced_code_block`) accepts any run of 3+ and
+accepts any run of 3+ and
 requires the closer to have at least as many backticks as the
 opener; matching that here would need a stateful external scanner
 to remember the opening run's length across the body, which this
 grammar doesn't have (see `fenced_code_block`'s own comment in
 `grammar.js`).
 - @strong[`(args)`/`[content]`/`{value}` aren't capped at one each, in any
-| order.] The real grammar allows each group at most once, in any
+order.] The real grammar allows each group at most once, in any
 order; here they're just `repeat(choice(...))`, so e.g. two
 `(args)` groups back to back would (harmlessly) both parse.
+- @strong[The nexus rule is applied, but not everywhere it is checked.] A
+nexus (`@name`, `::name`) needs a primary group -- `(args)`,
+`[content]` or a `|` run -- and `{value}`, `#(id)` and a `::connect`
+only add to one (`_nexus_groups` in `grammar.js`). So `::meta(a: 1)` and
+`@name(){ a: 1 }` are clean and `::meta{ a: 1 }`, `@name{}` and
+`@name#(id)` are `ERROR`s, as they are in the real parser. What the
+grammar cannot see is position: a lone `@name` is prose inline and an
+error as a block, so it is accepted everywhere (`me@example.com`
+must stay clean), and after it a `::rule(...)` or `::{...}` reads as
+punctuation and text rather than as the error the real parser
+reports. A `|` run on the line @em[after] its element
+(`@table` then `|[ a ][ b ]`) is not a primary group here either; see
+`syntax/pipe-table.tmt` in `KNOWN_TS_ERRORS`.
 - @strong[`em`/`strong` don't nest in each other.] `*`/`**`/`_`/`__` all
 share a delimiter character, and letting them nest is the classic
 Markdown emphasis/strong ambiguity that needs real flanking-rule
 lookahead (or an external scanner) to resolve properly.
 - @strong[`//`/`/* */` comments aren't understood inside a `(...)`/`{...}`
-| group's value content at all.] `tomet-parser` does support
-them there (`value.rs::skip_line_comment`, used from
-`parse_map`/`parse_flat_map`), e.g. `::config(...)`'s several-line
+group's value content at all.] `tomet-parser` does support
+them there, e.g. `::config(...)`'s several-line
 body in `tests/fixtures/cheatsheet.tmt` uses `///`/`//`-prefixed lines as a
 doc-comment convention -- but `map`/`children`/`_entry_sep` have no
 rule admitting a bare comment line at all, so a comment anywhere in
@@ -62,7 +74,7 @@ a group's body derails the rest of that group into an `ERROR`. Not
 investigated further here -- a real fix means teaching `map`'s
 entry-separator logic about comments specifically, not just the
 `map`/`children` vs. their own trailing gap ambiguity below.
-- @strong[Stray/unmatched `]`] (e.g. literal `[content]` written as prose
+- @strong[Stray/unmatched `]`] \(e.g. literal `[content]` written as prose,
 not as a real `content_group`) has no fallback token and produces a
 small `ERROR` -- unlike `(`/`[`/`{`/`-`, which all fall back to a
 `punctuation` node when nothing opens with them.
@@ -74,8 +86,20 @@ white space into it here. A box in a value position (`url: <?(u)>`)
 is left to `scalar`, so it is not a `hole` there. A shape that is no
 box (`a < b`, `x<=1`, `<->`, `</x>`, `<x/>`) is `text` and
 `punctuation`, never an `ERROR`.
+- @strong[A type seat (`<$uuid>`, `<$list(string, length: 6)>`) is a `type_seat`
+node: `type_seat_open` (the `<$` and the name), the arguments as an
+expression's, and `type_seat_close`.] It stands wherever a hole does and
+in a value position as well (`::id(<$uuid(default: auto)>)`,
+`key: <$string>`, `@x(<$int>)`). Whether a `<$x` is a seat is only known
+at its close, so `type_seat_open` is an external token that `scanner.c`
+emits once the `>` (or the `(args)` and then the `>`) is there, and a
+`<$x >`, `<$5>`, `<$x{a: 1}>` or `\<$x>` is `text` and `punctuation`, as
+in the real parser. A seat takes no content, so in `<$x>[t]` the `[t]`
+is prose, stray `]` and all. A `(` that never closes (`<$x(a>`) is no
+seat either, but `$x(` then reads as an interpolation call that never
+closes, which is an `ERROR` here as it is a parse error there.
 - @strong[Unterminated `/* ... */` doesn't produce an `ERROR`.] The real
-parser (`document.rs::skip_block_comment`) hard-errors on a missing
+parser hard-errors on a missing
 `*/` -- silently swallowing the rest of the document is a much
 worse failure mode for a comment than for e.g. a code span. Here an
 unmatched `/*` just fails to lex as `block_comment` and falls back
@@ -86,56 +110,48 @@ plus the leftover 2 dashes falling back to `punctuation` inside a
 `paragraph`) -- discovered while adding `titled_thematic_break`
 (`---[ Title ]---`, which shares its dash-run token with the plain
 break), but present before that addition too. Not an `ERROR`, just a
-shape mismatch: the real parser (`document.rs::is_thematic_break`)
+shape mismatch: the real parser
 correctly accepts any run of 3+. See
 `more_than_three_dashes_are_only_partially_consumed_by_thematic_break`
-below for the pinned exact shape.
-- @strong[A bare `list(...)` occupying the @em[whole] `(args)`/`{value}`
-| doesn't parse as `call`, unlike the same call under a named key
-| (`a: list(...)`, which works fine).] `@id(list(a, b))` and
-`::meta{list(a, b)}` both land in an `ERROR` even with `$.call`
-added as an alternative to `args_group`/`value_group`'s shared
-`value` rule -- tried and reverted, since it changed nothing:
-whatever conflicts an identifier-then-`(` at that exact position
-with, it isn't decided by `value`'s own alternatives. Not
-root-caused. `tomet-parser` accepts it (`value.rs::try_parse_call`
-runs before `parse_value_at`'s map/scalar fallback); the DSL/list
-retirement (`[a, b]` -> `list(...)`) is what exposed this, since
-`[a, b]` in that same bare position used to reach the now-removed
-`$.seq` alternative just fine.
+below for the pinned exact shape. The same goes for the closing run
+of the `|` form of a titled break (`---` / `| Title` / `---`).
+- @strong[Two `|`-form titled breaks that share a `---` pair up differently.]
+In `---`/`| a`/`---`/`| b`/`---`, both "(a) is the title, then a
+paragraph `| b`" and "a plain break, a paragraph `| a`, then (b) is
+the title" are valid readings, and the grammar picks the second;
+`tomet-parser` reads left to right and takes the first (a `---` that
+closes a break never opens the next one). Not an `ERROR`. Pinned by
+`consecutive_pipe_form_breaks_pair_up_the_other_way_round`.
 
-`scanner.c` (see its own module doc) resolves what used to be listed
-here as a known limitation: a bare, colon-less, identifier-shaped
-scalar directly inside `(...)`/`{...}` (e.g. a bare tag like `@foo(yaml)`,
-or `{required}`) now parses as a clean `scalar` instead of an `ERROR`.
+`scanner.c` (see its own module doc) makes a bare, colon-less,
+identifier-shaped scalar directly inside `(...)`/`{...}` (e.g. a bare
+tag like `@foo(yaml)`, or `{required}`) parse as a clean `scalar`
+instead of an `ERROR`. It also owns the head of a type seat, tried before
+`scalar` wherever a value stands.
 
-`_value_scalar`'s regex (see its own comment in `grammar.js`) resolves
-another former limitation: a `key: list(...)` map entry (e.g.
-`tags: list(a, b)`) used to get GLR-merged with a second, spurious
-top-level reading of the same text, wrapping the whole map in an
-`ERROR` -- not just when that entry was last in the map with no
-trailing comma (the case originally found), but for an earlier,
-non-last `key: list(...)` entry too. Root cause: the regex never
-excluded space/tab from its character class, so it could match a lone
-leading space (between `:` and the value) as a complete one-character
-token in its own right, and tree-sitter's lexer took that real, if
-useless, token match over skipping the space as `extras` first --
-same class of bug `SCALAR`/`LIST_MARKER_GAP` already existed to route
-around, just never applied to this token too.
+`_value_scalar`'s regex (see its own comment in `grammar.js`) keeps a
+`key: (...)` tuple entry (e.g. `tags: (a, b)`) from being GLR-merged
+with a second, spurious top-level reading of the same text, which
+would wrap the whole tuple in an `ERROR` -- not just when that entry is
+last with no trailing comma, but for an earlier, non-last entry too.
+The regex excludes space/tab from its character class: otherwise it
+could match a lone leading space (between `:` and the value) as a
+complete one-character token in its own right, and tree-sitter's lexer
+would take that real, if useless, token match over skipping the space
+as `extras` first -- the same class of bug `SCALAR`/`LIST_MARKER_GAP`
+exist to route around.
 
-`conflicts: [$.map, $.children]` (both declared with no `prec.right`
-of their own, unlike an earlier revision) resolves another former
-limitation: a bare newline right before a `map`/`children`-holding
-group's `}`/`)`, with nothing else after it, used to be genuinely
-ambiguous with only one token of lookahead ("is this newline the
-start of another entry, or the group's own trailing gap?") and always
-guessed "another entry" -- a dead end whenever nothing valid actually
-followed. GLR now tries both and keeps whichever one doesn't dead-end.
-Also fixed `-`-vs-`punctuation` the same class of way: `punctuation`'s
-`-` (see its own comment in `grammar.js`) is now the exact same shared
-token as the list markers', rather than a second, competing
-definition that always won tree-sitter's lexer-level tie regardless
-of what (if anything) validly followed.
+`conflicts: [$._tuple_items, $._entry_sep, $.map, $.children]` resolves
+another ambiguity: a bare newline right before a group's `}`/`)`, with
+nothing else after it, is genuinely ambiguous with only one token of
+lookahead ("is this newline the start of another entry, or the group's
+own trailing gap?"), and always guessing "another entry" is a dead end
+whenever nothing valid actually follows. GLR tries both and keeps
+whichever one doesn't dead-end. `-` vs `punctuation` is handled the
+same class of way: `punctuation`'s `-` (see its own comment in `grammar.js`)
+is the exact same shared token as the list markers', not a second, competing
+definition that would always win tree-sitter's lexer-level tie
+regardless of what (if anything) validly followed.
 
 Verified against real content: `cargo test` in this crate parses
 `tests/fixtures/readme.tmt` and `tests/fixtures/examples/image.meta.tmt` and checks that

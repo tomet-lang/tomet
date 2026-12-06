@@ -2,9 +2,12 @@
 //! a top-level tuple whose entries all have names is written as bare `key: value`
 //! lines (no enclosing parentheses); any other tuple is `( ... )`, with `key: value`
 //! for a named entry and the value alone for an unnamed one.
+//!
+//! Map keys are spelled via [`tomet_spelling::write_cotomet_key`] so literal keys
+//! containing `.` (such as `"a.tmt"`) are quoted instead of expanding as bare dotted paths.
 
-use tomet_ast::{Tuple, Value};
-use tomet_spelling::{write_key, write_scalar};
+use tomet_ast::{Tuple, TupleEntry, Value};
+use tomet_spelling::{write_cotomet_key, write_scalar};
 
 pub fn print_value(value: &Value) -> String {
     let mut out = String::new();
@@ -89,23 +92,27 @@ fn write_block_plain_text(block: &tomet_ast::Block, out: &mut String) {
     }
 }
 
+fn write_entry(entry: &TupleEntry, out: &mut String) {
+    match entry.key() {
+        Some(tomet_ast::EntryKey::Name(name)) => {
+            write_cotomet_key(name, out);
+            out.push_str(": ");
+        }
+        Some(tomet_ast::EntryKey::TypeSeat(seat)) => {
+            out.push_str(&seat.to_string());
+            out.push_str(": ");
+        }
+        None => {}
+    }
+    write_value(entry.value(), out, false);
+}
+
 fn write_args(tuple: &Tuple, out: &mut String) {
     for (i, entry) in tuple.entries().enumerate() {
         if i > 0 {
             out.push_str(", ");
         }
-        match entry.key() {
-            Some(tomet_ast::EntryKey::Name(name)) => {
-                write_key(name, out);
-                out.push_str(": ");
-            }
-            Some(tomet_ast::EntryKey::TypeSeat(seat)) => {
-                out.push_str(&seat.to_string());
-                out.push_str(": ");
-            }
-            None => {}
-        }
-        write_value(entry.value(), out, false);
+        write_entry(entry, out);
     }
 }
 
@@ -116,17 +123,6 @@ fn write_top_level_lines(tuple: &Tuple, out: &mut String) {
         if i > 0 {
             out.push('\n');
         }
-        match entry.key() {
-            Some(tomet_ast::EntryKey::Name(name)) => {
-                write_key(name, out);
-                out.push_str(": ");
-            }
-            Some(tomet_ast::EntryKey::TypeSeat(seat)) => {
-                out.push_str(&seat.to_string());
-                out.push_str(": ");
-            }
-            None => {}
-        }
-        write_value(entry.value(), out, false);
+        write_entry(entry, out);
     }
 }

@@ -1,22 +1,27 @@
 ::kind(api)
 ::meta(
   crate:        tomet-position
-  dependencies: list()
-  dependents:   list(cotomet, cotomet-eval, tomet-ast-parser, tomet-cli, tomet-cst-parser, tomet-extract, tomet-lowering, tomet-lsp, tomet-validator, tomet-validator-core)
+  dependencies: ()
+  dependents:   (cotomet, cotomet-eval, tomet-ast-parser, tomet-cache, tomet-cli, tomet-extract, tomet-lowering, tomet-validator, tomet-validator-core, tomet-workspace)
 )
 
 =[ tomet-position ]
 
 ==[ About ]
 
-Mapping between byte offsets and 1-based line/column positions ([`LineIndex`], [`LineCol`]).
+Mapping between byte offsets and 1-based line/column positions (\[`LineIndex`\], \[`LineCol`\]).
 
 ==[ Overview & Design ]
 
-- ("On-Demand Position Resolution") Spans and syntax trees carry only byte offsets; lines and columns are a view
-of the source text, built on demand when needed for diagnostics or editor positions.
-- ("Binary Search Lookup") Building [`LineIndex`] requires a single pass over source newlines; querying
-line and column performs a fast binary search over line starts.
+- ("On-Demand Position Resolution")
+
+| Spans and syntax trees carry only byte offsets; lines and columns are a view
+| of the source text, built on demand when needed for diagnostics or editor positions.
+
+- ("Binary Search Lookup")
+
+| Building \[`LineIndex`\] requires a single pass over source newlines; querying
+| line and column performs a fast binary search over line starts.
 
 ==[ Structs ]
 

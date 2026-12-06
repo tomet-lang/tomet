@@ -1,8 +1,8 @@
 ::kind(api)
 ::meta(
   crate:        tomet-extract
-  dependencies: list(tomet-ast, tomet-ast-parser, tomet-cst, tomet-position, tomet-span, tomet-tree)
-  dependents:   list()
+  dependencies: (tomet-ast, tomet-ast-parser, tomet-position, tomet-span, tomet-tree)
+  dependents:   ()
 )
 
 =[ tomet-extract ]
@@ -20,7 +20,7 @@ Code comments often refer to specifications, architectural rules, or invariants:
 This crate extracts contiguous comment blocks from source code across multiple
 programming languages (Rust, Python, JavaScript/TypeScript, Java, C/C++, Go,
 Shell, etc.), strips comment prefixes while mapping every byte offset back to the original file,
-and parses the extracted text into Tomet AST [`tomet_ast::File`]s.
+and parses the extracted text into Tomet AST \[`tomet_ast::File`\]s.
 
 By preserving original source locations, links and rule references inside comments
 can be checked by tools like `tomet check-links` or `twrit` with exact line and
@@ -72,8 +72,8 @@ Where one line of an extracted comment block came from.
 
 Records where each line of an extracted comment block sits in the source file.
 
-Everything is a byte offset: a [`Span`] from parsing `text` points into
-`text`, [`map_span`](Self::map_span) turns it into a span of the original
+Everything is a byte offset: a \[`Span`\] from parsing `text` points into
+`text`, \[`map_span`\](Self::map_span) turns it into a span of the original
 file, and the caller resolves a line and column from the file with a
 `tomet_position::LineIndex` when it has to show one.
 

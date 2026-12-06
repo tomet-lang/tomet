@@ -12,6 +12,11 @@
 //! - (Nesting Limit)
 //!   -| Past [`tomet_cst::MAX_DEPTH`] levels the CST keeps the text flat in a `TOO_DEEP` node,
 //!    | and lowering refuses it with an error.
+//! - (Cotomet Scopes & Dotted Keys)
+//!   -| In cotomet value/data-file mode ([`lower_value`], [`lower_data_file`]), `SCOPE` nodes
+//!    | (`name { ... }`) and bare dotted keys (`a.b: v`) expand into hierarchical `Tuple`s,
+//!    | merging reopened scopes/parent paths and refusing duplicate leaf bindings or
+//!    | value-vs-scope conflicts.
 //! - (Nexus Primary Group)
 //!   -| Lowering refuses a nexus (`@name`, a `::name` declaration, a `::name` connect) without a
 //!    | primary group, `(args)` or `[content]`, at the nexus, before it reads any group: a
@@ -36,6 +41,7 @@ pub mod lower;
 pub mod value;
 
 pub use error::{Error, Result};
+pub use lower::error_node::lower_error;
 pub use lower::{is_declaration, lower_declaration, lower_file};
 pub use value::{lower_data_file, lower_value};
 

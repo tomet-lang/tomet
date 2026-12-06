@@ -1,0 +1,54 @@
+::kind(api)
+::meta(
+  crate:        tomet-eval
+  dependencies: (tomet-ast, tomet-ast-parser, tomet-declaration, tomet-expr, tomet-query, tomet-scalar, tomet-semantics, tomet-span, tomet-transform, tomet-tree, tomet-type)
+  dependents:   (cotomet-eval, tomet-load, tomet-standalone, tomet-tests, tomet-workspace)
+)
+
+=[ tomet-eval ]
+
+==[ tomet-eval ]
+
+Expression evaluation and document-level resolution for the `{$ ... }`
+expressions of a Tomet document (\[`InterpExpr`\]), following
+`tmtroot/spec/expressions/`.
+
+Uses `tomet-expr` (Layer 3) for the semantic model, types, and scopes,
+`tomet-query` (Layer 6) for deterministic `#id` lookup and collection
+filtering/sorting, and `tomet-transform` (Layer 6) for AST rewriting.
+
+==[ Structs ]
+
+===[ struct Engine ]
+
+The default expression evaluator backed by `tomet-eval`.
+
+==[ Functions ]
+
+===[ fn resolve_expressions ]
+
+Replaces every `{$ ... }` in `doc` with what it stands for.
+
+===[ fn resolve_expressions_where ]
+
+\[`resolve_expressions`\] for the `{$ ... }` that `selected` picks.
+
+===[ fn instantiate_blueprint ]
+
+Instantiates a blueprint `doc`, filling its type seats from `source` and resolving expressions.
+
+===[ fn apply_blueprint ]
+
+Applies `blueprint` to an existing `doc`.
+
+===[ fn evaluate_type ]
+
+Evaluates what a type seat (`<$list(string, length: 6)>`) holds using the full evaluator.
+
+===[ fn evaluate ]
+
+Evaluates `expr` in `cx`.
+
+===[ fn evaluate_data ]
+
+Evaluates `expr` in `cx`, requiring the result to have a data representation.

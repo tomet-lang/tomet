@@ -1,8 +1,8 @@
 ::kind(api)
 ::meta(
   crate:        tomet-stats
-  dependencies: list(tomet-address, tomet-ast, tomet-ast-parser, tomet-semantics, tomet-tree)
-  dependents:   list(tomet, tomet-cli)
+  dependencies: (tomet-address, tomet-ast, tomet-ast-parser, tomet-semantics, tomet-tree)
+  dependents:   (tomet, tomet-cli)
 )
 
 =[ tomet-stats ]
@@ -11,7 +11,7 @@ Pure in-memory measurement and statistics for Tomet documents.
 
 This crate calculates document metrics (prose characters, words,
 elements, headings, and internal links) directly from a parsed
-[`File`] AST. It performs no disk I/O, filesystem access, or database
+\[`File`\] AST. It performs no disk I/O, filesystem access, or database
 queries, making it suitable for WebAssembly, mobile apps, and parallel
 processing pipelines.
 
@@ -23,7 +23,7 @@ bodies (`Inline::Raw`) are data, not prose, and are not counted.
 - ("Characters with whitespace") Same reader-visible prose text, including
 whitespace characters.
 - (Words) Reader-visible prose text split by Unicode whitespace.
-- (Elements) Counts by sigil (`@name`, `${...}`, `^...`, `- ...`) and by element name.
+- (Elements) Counts by sigil (`@name`, `{$ ... }`, `^...`, `- ...`) and by element name.
 - (Links) Structural internal document links (`file`, `dir`, `embed`,
 `tm`, `ref`). External web URLs and same-document `#id` links are not
 counted as workspace document links.

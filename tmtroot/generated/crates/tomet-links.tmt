@@ -1,8 +1,8 @@
 ::kind(api)
 ::meta(
   crate:        tomet-links
-  dependencies: list(tomet-address, tomet-ast, tomet-ast-parser, tomet-config, tomet-indexer, tomet-semantics, tomet-span, tomet-tree)
-  dependents:   list(tomet, tomet-cli, tomet-js, tomet-load)
+  dependencies: (tomet-address, tomet-ast, tomet-ast-parser, tomet-config, tomet-indexer, tomet-semantics, tomet-span, tomet-tree)
+  dependents:   (tomet, tomet-cli, tomet-load)
 )
 
 =[ tomet-links ]
@@ -15,9 +15,9 @@ broken-link detection with a SQLite-backed mtime cache.
 ==[ Features ]
 
 - ("`cache` (on by default)")
-  - The SQLite incremental cache ([`LinkCache`], [`default_cache_path`]) and the
-vault-wide check built on it ([`check_vault`]). Switch it off with
-`default-features = false` to use [`VaultLinkIndex`] and [`collect_links`] with
+  - The SQLite incremental cache (\[`LinkCache`\], \[`default_cache_path`\]) and the
+vault-wide check built on it (\[`check_vault`\]). Switch it off with
+`default-features = false` to use \[`VaultLinkIndex`\] and \[`collect_links`\] with
 no SQLite in the build -- a host that links its own `libsqlite3` cannot also
 link this crate's (Cargo allows one copy of a native library per build).
 

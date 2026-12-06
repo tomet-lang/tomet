@@ -1,0 +1,2 @@
+book { title: "a" }
+book.title: "b"

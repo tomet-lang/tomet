@@ -26,6 +26,12 @@
   ")"
 ] @punctuation.bracket
 
+; `name { ... }` / `"a/b" { ... }`, a colon-less namespace scope
+(scope
+  name: (name) @type)
+(scope
+  name: (quoted_name) @type)
+
 ; `::name(args){data}`, a declaration about the file: coloured like an element
 ; in a document, since the tomet grammar does the same for `::name`.
 (declaration "::" @tag)

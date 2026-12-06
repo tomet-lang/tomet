@@ -1,36 +1,72 @@
 ::kind(api)
 ::meta(
   crate:        tomet-type
-  dependencies: list()
-  dependents:   list(tomet-convert-standalone, tomet-declaration, tomet-expr, tomet-field-utils, tomet-semantics, tomet-semantics-core, tomet-style, tomet-validator-core, tomet-vault)
+  dependencies: (tomet-scalar)
+  dependents:   (tomet-declaration, tomet-eval, tomet-expr, tomet-id, tomet-printer, tomet-semantics, tomet-semantics-core, tomet-spelling, tomet-standalone, tomet-transform, tomet-validator-blueprint, tomet-validator-core, tomet-vault)
 )
 
 =[ tomet-type ]
 
 ==[ tomet-type ]
 
-The types a value can be declared as, and how text is held to them.
+The types a value can be declared as, the arguments they take, and how text
+is held to them.
 
 ==[ Architecture & Responsibilities ]
 
-- ("One vocabulary") A `type:` is written in the settings' `meta` fields, in `::vars`, and in
-a vocabulary's arguments. They all name a [`Type`] here, so a name that
-one place accepts is a name every place accepts.
-- ("A pure base-layer crate") This crate is in the base layer (`crates/tomet-base-*`) and depends on
-nothing in the workspace. A type does not know what an element is, what
-an AST node is, or which vocabulary declared it.
-- ("What is held to a type") [`Type::holds_text`] asks whether a string is in the form the type gives
-text, for the types that have one.
+- ("One vocabulary")
+
+| A `type:` is written in the settings' `meta` fields, in `::var`, and in
+| a vocabulary's arguments. They all name a \[`Type`\] here, so a name that
+| one place accepts is a name every place accepts.
+
+- ("A pure base-layer crate")
+
+| This crate is in the base layer (`crates/tomet-base-*`) and depends on
+| nothing in the workspace. A type does not know what an element is, what
+| an AST node is, or which vocabulary declared it.
+
+- ("A type carries its arguments")
+
+| A \[`Type`\] is a \[`Kind`\] and the arguments that kind takes: a `nanoid`
+| has a `length` and a `prefix`, a `list` an item type and a `length`,
+| every type a `default` and `overwrite`. What a kind takes is part of the kind, so a
+| combination that makes no sense (a `string` with a `prefix`) cannot be
+| held.
+
+- ("Built from structure", "not sliced from text")
+
+| \[`Type::build`\] is the one constructor. It takes a name and the
+| arguments as \[`Arg`\]s -- whatever read them (a document's data, the
+| settings, an expression) has turned them into those -- and holds them
+| to every rule: which arguments a kind takes, how many, of what sort,
+| which kinds admit `default: auto`. The text form (`list(string, length: 6)`)
+| is a small parser over the same constructor and the \[`Display`\](std::fmt::Display)
+| that writes it back; there is no other reader of it.
+
+- ("`auto` is a fact about a kind", "not a draw")
+
+| `default: auto` is allowed for the kinds that can make a value up --
+| an id (`uuid`, `nanoid`) or the moment (`datetime`, `date`), see
+| \[`Kind::auto`\] and \[`AutoFill`\] -- and refused for the rest. This crate
+| says whether it applies and of which sort; it holds no random source
+| and no clock, so whoever fills the value in owns both.
+
+- ("What is held to a type")
+
+| \[`Type::holds_text`\] asks whether a string is in the form the type gives
+| text, for the types that have one.
 
 ==[ Module datetime ]
 
 What text reads as a date, or a date and a time.
 
-The one definition of what a `datetime` field holds. The evaluator reads a
-field with it, `tomet check` checks a field with it, and `tomet format`
-decides with it what to rewrite as RFC 3339. It gives the parts and
-nothing else -- no clock type -- so a crate that only needs to know
-whether text reads as a datetime does not carry one.
+The one definition of what a `datetime` field holds, and of the calendar
+date a `date` field holds (\[`is_date`\]). The evaluator reads a field with
+it, `tomet check` checks a field with it, and `tomet format` decides with
+it what to rewrite as RFC 3339. It gives the parts and nothing else -- no
+clock type -- so a crate that only needs to know whether text reads as a
+datetime does not carry one.
 
 ===[ Structs ]
 
@@ -56,20 +92,30 @@ as UTC, which is what a bare date has always been.
 
 `None` for anything else, including a day the month does not have.
 
+====[ fn is_date ]
+
+Whether `text` is a calendar date and nothing else: `YYYY-MM-DD`, with a
+month of 1 to 12 and a day the month has. Surrounding whitespace is not
+part of it. A date with a time after it is a datetime
+(\[`parse_datetime_parts`\]), not a date.
+
 ====[ fn parse_offset_seconds ]
 
 Reads a UTC offset written `+09:00`, `-05:30` or `Z`, as seconds east of
 UTC. `None` for anything else.
 
-==[ Enums ]
+====[ fn to_rfc3339 ]
 
-===[ enum Type ]
+A date, or a date and a time, written as RFC 3339: `T` between the date and the time, the
+seconds spelled out, and an offset.
 
-A type a value can be declared as.
+- What the text gives is kept as it is: its own offset (`Z`, `+09:00`) and its fraction.
+- What it lacks is supplied: midnight for a bare date, `:00` seconds, and `default_offset`
 
-===[ enum TypeError ]
+(`Z` when `None`) for a missing offset.
 
-A `type:` that does not name a type.
+`None` when the text is not a datetime (\[`parse_datetime_parts`\]), or when `default_offset` is
+given and is not an offset (\[`parse_offset_seconds`\]).
 
 ==[ Functions ]
 

@@ -15,6 +15,7 @@ mod limits;
 mod lists;
 mod nexus;
 mod paragraphs;
+mod scope;
 mod sections;
 mod slots;
 mod thematic;

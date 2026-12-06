@@ -6,7 +6,8 @@
 //!
 //! - Top-level serde support is provided by `serde_cotomet`: [`from_str`] and
 //!   [`to_string`] read and write Rust types as cotomet.
-//! - [`parse_file`] reads standalone `.ctmt` data files into a [`File`].
+//! - [`parse_file`] reads standalone `.ctmt` data files (declarations, `key: value` entries,
+//!   `name { ... }` scopes, and bare dotted keys expanded into nested `Tuple`s) into a [`File`].
 //! - [`eval`] evaluates `{$ macro... }` and `{$ var... }` expressions in `.ctmt`
 //!   files when the optional `eval` feature is enabled.
 
@@ -25,7 +26,7 @@ pub use tomet_ast_parser::{Error, Result, parse_value};
 pub use cotomet_eval as eval;
 
 /// Parse a standalone cotomet file (`.ctmt`): declarations, then
-/// `key: value` entries.
+/// `key: value` entries and `name { ... }` scopes (with bare dotted-key expansion).
 ///
 /// Unquoted `$` expressions and type seats (`<$type>`) are rejected (this reader reads data only).
 pub fn parse_file(src: &str) -> Result<File> {
@@ -331,5 +332,130 @@ mod tests {
                 .as_deref(),
             Some("<$string>")
         );
+    }
+
+    #[test]
+    fn scopes_and_dotted_keys_parse_identically_in_parse_file_and_parse_value() {
+        let src = r#"book {
+  title: "tomet-shelf docs"
+  lang:  en
+}
+ui.markers {
+  enable: true
+  custom: (a.b: 1)
+}
+ui.hero_chips: (
+  (status, label: "Status")
+)
+"a/b" {
+  "c.tmt": 42
+}
+empty {}
+"#;
+        let file = parse_file(src).unwrap();
+        let val = parse_value(src).unwrap();
+        assert_eq!(file.body, val);
+
+        let Value::Tuple(root) = &file.body else {
+            panic!("expected tuple");
+        };
+        assert_eq!(root.get("empty"), Some(&Value::Tuple(Tuple::new())));
+        let Some(Value::Tuple(ab)) = root.get("a/b") else {
+            panic!("expected quoted scope");
+        };
+        assert_eq!(ab.get("c.tmt"), Some(&Value::Scalar(Scalar::Int(42))));
+        let Some(Value::Tuple(ui)) = root.get("ui") else {
+            panic!("expected merged ui scope");
+        };
+        let Some(Value::Tuple(markers)) = ui.get("markers") else {
+            panic!("expected markers scope");
+        };
+        assert_eq!(
+            markers
+                .get("custom")
+                .and_then(|v| match v {
+                    Value::Tuple(t) => t.get("a"),
+                    _ => None,
+                })
+                .and_then(|v| match v {
+                    Value::Tuple(t) => t.get("b"),
+                    _ => None,
+                }),
+            Some(&Value::Scalar(Scalar::Int(1)))
+        );
+    }
+
+    #[test]
+    fn expressions_and_type_seats_inside_scopes_are_rejected_in_data_only_mode() {
+        for (src, msg_part, line, col) in [
+            (
+                "::kind(shelf)\nbook {\n  title: $(var.title)\n}\n",
+                "an expression",
+                3,
+                10,
+            ),
+            (
+                "::kind(shelf)\nbook {\n  expr: {$ 1 + 2 }\n}\n",
+                "an expression",
+                3,
+                9,
+            ),
+            (
+                "::kind(shelf)\nui.markers {\n  date: <$date>\n}\n",
+                "a type seat",
+                3,
+                9,
+            ),
+            (
+                "::kind(shelf)\nbook {\n  <$string>: 1\n}\n",
+                "a type seat",
+                3,
+                3,
+            ),
+        ] {
+            let err = parse_file(src).expect_err(src);
+            assert!(err.message.contains(msg_part), "{src:?}: {}", err.message);
+            assert_eq!((err.line, err.column), (line, col), "{src:?}: {err:?}");
+            assert!(
+                parse_file_with_expressions(src).is_ok(),
+                "{src:?} should parse in expression mode"
+            );
+        }
+    }
+
+    #[test]
+    fn scope_errors_and_conflicts_in_cotomet_parse_file() {
+        for (src, msg_part, line, col) in [
+            (
+                "book { title: \"a\" }\nbook.title: \"b\"\n",
+                "duplicate key `book.title`",
+                2,
+                1,
+            ),
+            (
+                "book: \"foo\"\nbook { title: \"a\" }\n",
+                "cannot open `book` as a scope",
+                2,
+                1,
+            ),
+            ("a.b: 1\na.b.c: 2\n", "cannot open `a.b` as a scope", 2, 1),
+            ("book: { title: \"a\" }\n", "`{` cannot start a value", 1, 7),
+            (
+                "custom: (book { title: \"a\" })\n",
+                "not allowed inside `(...)`",
+                1,
+                15,
+            ),
+            (
+                "book {\n  title: \"a\"\n",
+                "unterminated '{', expected '}'",
+                1,
+                6,
+            ),
+        ] {
+            let err = parse_file(src).expect_err(src);
+            assert!(err.message.contains(msg_part), "{src:?}: {}", err.message);
+            assert_eq!((err.line, err.column), (line, col), "{src:?}: {err:?}");
+        }
     }
 }
