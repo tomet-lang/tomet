@@ -142,7 +142,9 @@ pub fn format_cache_entry(entry: &CacheEntry) -> String {
     if let Some(meta) = &entry.meta {
         entries.push(("meta".to_string(), meta.clone()));
     }
-    let body = serde_cotomet::print_value(&Value::Tuple(Tuple::from_named(entries)));
+    let pure = tomet_ast::cotomet::Value::try_from(Value::Tuple(Tuple::from_named(entries)))
+        .expect("cache entry contains only cotomet data");
+    let body = serde_cotomet::print_value(&pure);
     format!("::kind(cache)\n\n{body}\n")
 }
 

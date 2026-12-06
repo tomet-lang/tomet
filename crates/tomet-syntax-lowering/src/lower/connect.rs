@@ -9,9 +9,9 @@
 //! exactly as `(k: a)` and `(k: b)` clash at `k`.
 
 use super::form::require_primary_group;
-use super::groups::lower_groups;
+use super::groups::lower_groups_with;
 use super::{name_of, range_of, unsupported};
-use crate::element::Groups;
+use crate::element::{DataPolicy, Groups};
 use crate::error::Result;
 use crate::value::err;
 use tomet_ast::{Connect, Entry, Tuple, TupleEntry, Value};
@@ -46,7 +46,7 @@ pub(super) fn refuse_single_colon(node: &SyntaxNode) -> Result<()> {
 }
 
 /// `::name(args){value}[content]`.
-pub(super) fn lower_connect(node: &SyntaxNode) -> Result<Connect> {
+pub(super) fn lower_connect(node: &SyntaxNode, policy: DataPolicy) -> Result<Connect> {
     let (start, _) = range_of(node);
     let name = name_of(node).map_err(|_| unsupported("a connect without a name"))?;
     if node.children().any(|n| n.kind() == K::ID_GROUP) {
@@ -61,7 +61,7 @@ pub(super) fn lower_connect(node: &SyntaxNode) -> Result<Connect> {
         .map(|n| n.text().to_string())
         .unwrap_or_default();
     require_primary_group(node, &format!("::{written}"), start)?;
-    let read = lower_groups(node)?;
+    let read = lower_groups_with(node, policy)?;
     let end = node
         .children()
         .map(|n| range_of(&n).1)
@@ -82,11 +82,15 @@ pub(super) fn is_merge_connect(node: &SyntaxNode) -> bool {
 }
 
 /// Merges the groups of a nameless `::` connect into `read`, as the AST parser does.
-pub(super) fn merge_connect(node: &SyntaxNode, read: &mut Groups) -> Result<()> {
+pub(super) fn merge_connect(
+    node: &SyntaxNode,
+    read: &mut Groups,
+    policy: DataPolicy,
+) -> Result<()> {
     for child in node.children() {
         match child.kind() {
             K::ARGS => {
-                let args = crate::element::lower_paren_value(&child)?;
+                let args = crate::element::lower_paren_value(&child, false, policy)?;
                 read.data.args = Some(match read.data.args.take() {
                     None => args,
                     Some(first) => merge_tuples(
@@ -102,7 +106,7 @@ pub(super) fn merge_connect(node: &SyntaxNode, read: &mut Groups) -> Result<()> 
                 read.args_writers.push(child);
             }
             K::VALUE_DATA => {
-                let value = crate::element::lower_value_group(&child)?;
+                let value = crate::element::lower_value_group(&child, policy)?;
                 merge_value_group(read, value, &child)?;
             }
             K::CONTENT => {
@@ -166,7 +170,11 @@ fn merge_value_group(
 /// sugars stand for these two connects (see the design in
 /// `tmtroot/dev/design/nexus-brackets-and-singular-declarations.tmt`). Whether `node` was one
 /// of them, and so read into `read` instead of being a connect of its own.
-pub(super) fn desugar_connect(node: &SyntaxNode, read: &mut Groups) -> Result<bool> {
+pub(super) fn desugar_connect(
+    node: &SyntaxNode,
+    read: &mut Groups,
+    policy: DataPolicy,
+) -> Result<bool> {
     let written = node
         .children()
         .find(|n| n.kind() == K::NAME)
@@ -175,7 +183,7 @@ pub(super) fn desugar_connect(node: &SyntaxNode, read: &mut Groups) -> Result<bo
     if written != "id" && written != "meta" {
         return Ok(false);
     }
-    let connect = lower_connect(node)?;
+    let connect = lower_connect(node, policy)?;
     let (at, _) = range_of(node);
     if connect.content.is_some() || connect.data.value.is_some() {
         return Err(err(

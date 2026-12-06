@@ -15,11 +15,13 @@ and AST lowering (\[`tomet_lowering`\]).
 ==[ Architecture & Responsibilities ]
 
 - ("Standard Parsing Facade")
-  - Provides text-to-AST entry points: \[`parse_file`\], \[`parse_value`\], \[`parse_data_file`\].
-  - Bridges lossless CST parsing and typed AST representations.
-  - \[`parse_value`\] and \[`parse_data_file`\] both lower cotomet `name { ... }` scopes
-and bare dotted keys (`a.b: v`) into nested `Tuple`s while leaving `.tmt` markup
-(\[`parse_file`\]) keys unsplit.
+  - Provides text-to-AST entry points: \[`parse_file`\], \[`parse_value`\], \[`parse_data_file`\],
+\[`parse_cotomet_file`\], \[`parse_cotomet_value`\], \[`parse_data_file_or_value`\], and
+\[`parse_cotomet_file_or_value`\].
+  - Bridges lossless CST parsing and typed AST representations in a single pass.
+  - \[`parse_value`\] and \[`parse_data_file`\] (as well as their pure cotomet counterparts)
+both lower cotomet `name { ... }` scopes and bare dotted keys (`a.b: v`) into nested
+`Tuple`s while leaving `.tmt` markup (\[`parse_file`\]) keys unsplit.
 - ("Nexus Errors")
   - Every entry point refuses a nexus (`@name`, a `::name` declaration, a `::name` connect)
 that has no primary group, `(args)` or `[content]`, with an error at the nexus: `@name`,
@@ -51,9 +53,31 @@ to \[`parse_data_file`\].
 
 ===[ fn parse_data_file ]
 
-Parse an entire source string as a standalone cotomet data file (`.ctmt`):
+Parse an entire source string as a standalone cotomet data file (`.ctmt`),
+allowing expressions and type seats:
 optional `::declaration` header at the top, followed by `key: value` entries
 and `name { ... }` scopes (with bare dotted-key expansion).
+
+===[ fn parse_cotomet_file ]
+
+Parse an entire source string as a pure cotomet data file (`.ctmt`),
+rejecting expressions, type seats (in value or key position), holes, and block content.
+
+===[ fn parse_cotomet_value ]
+
+Parse an entire source string as a single pure cotomet value.
+
+===[ fn parse_data_file_or_value ]
+
+Parse a cotomet data file or standalone value in a single pass:
+optional `::declaration` header followed by `key: value` / `name { ... }` entries
+or a lone value (allowing expressions and type seats in the body).
+
+===[ fn parse_cotomet_file_or_value ]
+
+Parse a pure cotomet data file or standalone value in a single pass:
+optional `::declaration` header followed by `key: value` / `name { ... }` entries
+or a lone value (rejecting expressions, type seats, holes, and block content).
 
 ===[ fn parse_interpolation ]
 

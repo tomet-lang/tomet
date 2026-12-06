@@ -4,6 +4,8 @@
 //! [`Inline`], [`Element`], [`ElementView`], [`BodyView`], [`Declaration`], [`Interpolation`],
 //! [`Hole`], [`TypeSeat`], [`ListItem`], [`Value`], [`Tuple`], [`TupleEntry`], [`Span`](tomet_span::Span)).
 //! A [`Value`] holds a [`Scalar`](tomet_scalar::Scalar) for scalar data. [`PlainValue`] is a [`Value`] as data and nothing else.
+//! [`cotomet`] defines the pure 4-variant cotomet data model (`Scalar`, `Tuple`, `Call`, `Element`),
+//! excluding Tomet-only `Interp`, `Hole`, `TypeSeat`, `Blocks`, and type-seat keys at the type level.
 //!
 //! =[ Design Policy ]
 //!
@@ -68,6 +70,7 @@
 
 #![allow(clippy::large_enum_variant)]
 
+pub mod cotomet;
 mod document;
 mod interpolation;
 mod nexus;

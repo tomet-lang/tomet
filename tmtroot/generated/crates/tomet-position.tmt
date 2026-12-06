@@ -2,7 +2,7 @@
 ::meta(
   crate:        tomet-position
   dependencies: ()
-  dependents:   (cotomet, cotomet-eval, tomet-ast-parser, tomet-cache, tomet-cli, tomet-extract, tomet-lowering, tomet-validator, tomet-validator-core, tomet-workspace)
+  dependents:   (cotomet-eval, tomet-ast-parser, tomet-cache, tomet-cli, tomet-extract, tomet-lowering, tomet-validator, tomet-validator-core, tomet-workspace)
 )
 
 =[ tomet-position ]

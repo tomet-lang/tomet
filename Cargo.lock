@@ -241,7 +241,6 @@ dependencies = [
  "serde_cotomet",
  "tomet-ast",
  "tomet-ast-parser",
- "tomet-position",
  "tomet-scalar",
  "tomet-span",
 ]

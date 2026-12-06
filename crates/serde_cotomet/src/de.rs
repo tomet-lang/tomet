@@ -1,5 +1,5 @@
 use serde::de::{self, Deserialize, IntoDeserializer, Visitor};
-use tomet_ast::Value;
+use tomet_ast::cotomet::{Tuple, Value};
 use tomet_scalar::Scalar;
 
 use crate::error::{Error, Result, Segment};
@@ -87,9 +87,17 @@ impl<'de> de::Deserializer<'de> for ValueDeserializer {
                         index: 0,
                     })
                 } else {
+                    let mut position = 0usize;
                     let entries: Vec<(String, Value)> = tuple
-                        .keyed()
-                        .map(|(key, value)| (key.into_owned(), value.clone()))
+                        .into_entries()
+                        .map(|entry| match entry.into_parts() {
+                            (Some(name), value) => (name, value),
+                            (None, value) => {
+                                let key = position.to_string();
+                                position += 1;
+                                (key, value)
+                            }
+                        })
                         .collect();
                     visitor.visit_map(MapAccess {
                         iter: entries.into_iter(),
@@ -101,18 +109,9 @@ impl<'de> de::Deserializer<'de> for ValueDeserializer {
                 "call syntax `{name}(...)` has no serde equivalent (got {} arg(s))",
                 args.len()
             ))),
-            Value::Hole(_) => Err(Error::msg("a hole (`?...`) has no serde equivalent")),
-            Value::Interp(_) => Err(Error::msg(
-                "an interpolation (`$(...)`) has no serde equivalent",
-            )),
-            Value::TypeSeat(_) => Err(Error::msg("a type seat (`<$...>`) has no serde equivalent")),
             Value::Element(el) => Err(Error::msg(format!(
                 "an embedded element (`@{}(...)`) has no serde equivalent",
-                el.name.to_string()
-            ))),
-            Value::Blocks(blocks) => Err(Error::msg(format!(
-                "block content (`[...]`, {} block(s)) has no serde equivalent",
-                blocks.len()
+                el.name
             ))),
         }
     }
@@ -160,10 +159,19 @@ impl<'de> de::Deserializer<'de> for ValueDeserializer {
     fn deserialize_struct<V: Visitor<'de>>(
         self,
         _name: &'static str,
-        _fields: &'static [&'static str],
+        fields: &'static [&'static str],
         visitor: V,
     ) -> Result<V::Value> {
-        self.deserialize_map(visitor)
+        match self.0 {
+            Value::Tuple(tuple) => {
+                let entries = bind_struct_entries(tuple, fields)?;
+                visitor.visit_map(MapAccess {
+                    iter: entries.into_iter(),
+                    value: None,
+                })
+            }
+            other => ValueDeserializer(other).deserialize_any(visitor),
+        }
     }
 
     fn deserialize_enum<V: Visitor<'de>>(
@@ -174,12 +182,10 @@ impl<'de> de::Deserializer<'de> for ValueDeserializer {
     ) -> Result<V::Value> {
         match self.0 {
             Value::Scalar(Scalar::Text(s)) => visitor.visit_enum(s.into_deserializer()),
-            Value::Tuple(tuple) if tuple.len() == 1 && tuple.has_no_unnamed() => {
-                let (variant, value) = tuple.into_named().next().unwrap();
-                visitor.visit_enum(EnumAccess { variant, value })
-            }
+            Value::Call(variant, args) => visitor.visit_enum(EnumAccess { variant, args }),
             other => Err(Error::msg(format!(
-                "expected a string or single-entry map for an enum, got {other:?}"
+                "expected a variant name or call `Variant(...)` for an enum, got {}",
+                describe_value(&other)
             ))),
         }
     }
@@ -210,9 +216,28 @@ impl<'de> de::Deserializer<'de> for ValueDeserializer {
 
     deserialize_float!(deserialize_f32 deserialize_f64);
 
+    fn deserialize_newtype_struct<V: Visitor<'de>>(
+        self,
+        _name: &'static str,
+        visitor: V,
+    ) -> Result<V::Value> {
+        visitor.visit_newtype_struct(self)
+    }
+
+    fn deserialize_bytes<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value> {
+        self.deserialize_seq(visitor)
+    }
+
+    fn deserialize_byte_buf<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value> {
+        self.deserialize_seq(visitor)
+    }
+
+    fn deserialize_ignored_any<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value> {
+        visitor.visit_unit()
+    }
+
     serde::forward_to_deserialize_any! {
-        bool char bytes byte_buf unit unit_struct newtype_struct
-        identifier ignored_any
+        bool char unit unit_struct identifier
     }
 }
 
@@ -274,9 +299,55 @@ impl<'de> de::MapAccess<'de> for MapAccess {
     }
 }
 
+/// Binds positional (unnamed) entries in `tuple` to `fields[0..positional_count]`
+/// and appends named entries, rejecting excess positional entries and
+/// named entries that collide with an already-bound positional field.
+fn bind_struct_entries(
+    tuple: Tuple,
+    fields: &'static [&'static str],
+) -> Result<Vec<(String, Value)>> {
+    let positional_count = tuple.unnamed().count();
+    if positional_count > fields.len() {
+        return Err(Error::msg(format!(
+            "too many positional fields: expected at most {}, got {}",
+            fields.len(),
+            positional_count
+        )));
+    }
+    let positional_fields = &fields[..positional_count];
+    let mut out = Vec::with_capacity(tuple.len());
+    let mut pos = 0usize;
+    for entry in tuple.into_entries() {
+        match entry.into_parts() {
+            (None, value) => {
+                out.push((fields[pos].to_string(), value));
+                pos += 1;
+            }
+            (Some(key), value) => {
+                if positional_fields.contains(&key.as_str()) {
+                    return Err(Error::msg(format!(
+                        "duplicate field `{key}`: already set by positional argument"
+                    )));
+                }
+                out.push((key, value));
+            }
+        }
+    }
+    Ok(out)
+}
+
+fn describe_value(v: &Value) -> String {
+    match v {
+        Value::Scalar(s) => s.describe(),
+        Value::Tuple(_) => "a tuple `(...)`".to_string(),
+        Value::Call(name, _) => format!("call syntax `{name}(...)`"),
+        Value::Element(el) => format!("an element `@{}(...)`", el.name),
+    }
+}
+
 struct EnumAccess {
     variant: String,
-    value: Value,
+    args: Tuple,
 }
 
 impl<'de> de::EnumAccess<'de> for EnumAccess {
@@ -293,38 +364,80 @@ impl<'de> de::EnumAccess<'de> for EnumAccess {
             v,
             VariantAccess {
                 variant: self.variant,
-                value: self.value,
+                args: self.args,
             },
         ))
     }
 }
 
-/// The payload of an externally tagged variant, written as the one-entry map
-/// `{ Variant: payload }`, so its errors are under that key.
+/// The payload of a `Call`-encoded enum variant (`Variant(...)`), so its
+/// errors are reported under `Segment::Key(variant)`.
 struct VariantAccess {
     variant: String,
-    value: Value,
+    args: Tuple,
 }
 
 impl<'de> de::VariantAccess<'de> for VariantAccess {
     type Error = Error;
+
     fn unit_variant(self) -> Result<()> {
-        Ok(())
+        if self.args.is_empty() {
+            Ok(())
+        } else {
+            Err(Error::msg(format!(
+                "expected no arguments for unit variant, got {} arg(s)",
+                self.args.len()
+            ))
+            .within(Segment::Key(self.variant)))
+        }
     }
+
     fn newtype_variant_seed<T: de::DeserializeSeed<'de>>(self, seed: T) -> Result<T::Value> {
-        seed.deserialize(ValueDeserializer(self.value))
+        if !self.args.has_no_named() {
+            return Err(Error::msg(
+                "expected 1 positional argument for newtype variant, got named argument(s)",
+            )
+            .within(Segment::Key(self.variant)));
+        }
+        if self.args.len() != 1 {
+            return Err(Error::msg(format!(
+                "expected 1 positional argument for newtype variant, got {}",
+                self.args.len()
+            ))
+            .within(Segment::Key(self.variant)));
+        }
+        let value = self.args.into_unnamed().next().unwrap();
+        seed.deserialize(ValueDeserializer(value))
             .map_err(|e| e.within(Segment::Key(self.variant)))
     }
+
     fn tuple_variant<V: Visitor<'de>>(self, _len: usize, visitor: V) -> Result<V::Value> {
-        de::Deserializer::deserialize_seq(ValueDeserializer(self.value), visitor)
+        if let Some((key, _)) = self.args.named().next() {
+            return Err(Error::msg(format!(
+                "expected positional arguments for tuple variant, got named argument `{key}`"
+            ))
+            .within(Segment::Key(self.variant)));
+        }
+        visitor
+            .visit_seq(SeqAccess {
+                iter: self.args.into_unnamed().collect::<Vec<_>>().into_iter(),
+                index: 0,
+            })
             .map_err(|e| e.within(Segment::Key(self.variant)))
     }
+
     fn struct_variant<V: Visitor<'de>>(
         self,
-        _fields: &'static [&'static str],
+        fields: &'static [&'static str],
         visitor: V,
     ) -> Result<V::Value> {
-        de::Deserializer::deserialize_map(ValueDeserializer(self.value), visitor)
+        let entries = bind_struct_entries(self.args, fields)
+            .map_err(|e| e.within(Segment::Key(self.variant.clone())))?;
+        visitor
+            .visit_map(MapAccess {
+                iter: entries.into_iter(),
+                value: None,
+            })
             .map_err(|e| e.within(Segment::Key(self.variant)))
     }
 }

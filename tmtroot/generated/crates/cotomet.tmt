@@ -1,7 +1,7 @@
 ::kind(api)
 ::meta(
   crate:        cotomet
-  dependencies: (cotomet-eval, serde_cotomet, tomet-ast, tomet-ast-parser, tomet-position, tomet-scalar, tomet-span)
+  dependencies: (cotomet-eval, serde_cotomet, tomet-ast, tomet-ast-parser, tomet-scalar, tomet-span)
   dependents:   (tomet-cli, tomet-tests)
 )
 
@@ -13,13 +13,19 @@ The data language dual to tomet (`tmt` / `ctmt`): a lightweight, expressive
 syntax for values, maps and sequences. This is the crate to depend on when
 using cotomet from Rust.
 
-- Top-level serde support is provided by `serde_cotomet`: \[`from_str`\] and
+- Top-level serde support is provided by `serde_cotomet`: \[`from_str`\],
 
-\[`to_string`\] read and write Rust types as cotomet.
+\[`from_str_with_header`\], and \[`to_string`\] read and write Rust types as cotomet.
 
 - `parse_file` reads standalone `.ctmt` data files (declarations, `key: value` entries,
 
-`name { ... }` scopes, and bare dotted keys expanded into nested `Tuple`s) into a \[`File`\].
+`name { ... }` scopes, and bare dotted keys expanded into nested `Tuple`s) into a
+pure 4-variant \[`File`\] (`Scalar`, `Tuple`, `Call`, `Element`), rejecting expressions
+(`$...`), type seats (`<$...>`), holes (`<?...>`), and block content (`[...]`).
+
+- `parse_file_with_expressions` reads `.ctmt` files into \[`tomet_ast::File<tomet_ast::Value>`\]
+
+for expression evaluation, formatting, or blueprint validation.
 
 - `eval` evaluates `{$ macro... }` and `{$ var... }` expressions in `.ctmt`
 
@@ -38,13 +44,27 @@ files when the optional `eval` feature is enabled.
 Parse a standalone cotomet file (`.ctmt`): declarations, then
 `key: value` entries and `name { ... }` scopes (with bare dotted-key expansion).
 
-Unquoted `$` expressions and type seats (`<$type>`) are rejected (this reader reads data only).
+Unquoted `$` expressions, type seats (`<$type>`), holes (`<?...>`), and block
+content (`[...]`) are rejected at their source position (this reader reads data only).
+
+===[ fn parse_value ]
+
+Parse an entire source string as a single pure cotomet \[`Value`\]
+(supporting `name { ... }` scopes and bare dotted-key expansion).
+
+Rejects expressions, type seats, holes, and block content.
 
 ===[ fn parse_file_with_expressions ]
 
 Parse a standalone cotomet file (`.ctmt`) allowing unquoted `{$ ... }` expressions
-(e.g. for expression evaluation or formatting).
+and type seats (`<$type>`) (e.g. for expression evaluation, formatting, or blueprints).
+
+===[ fn parse_value_with_expressions ]
+
+Parse an entire source string as a \[`tomet_ast::Value`\] allowing expressions and type seats.
 
 ==[ Type Aliases ]
 
 ===[ type File ]
+
+A parsed standalone cotomet data file (`.ctmt`) whose body holds pure cotomet \[`Value`\]s.

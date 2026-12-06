@@ -22,7 +22,7 @@
 use self::code_block::lower_code_block;
 use self::error_node::lower_error;
 use self::form::{lower_block_form, require_primary_group};
-use self::groups::lower_groups;
+use self::groups::lower_groups_with;
 use self::list::lower_list;
 use self::paragraph::lower_paragraph;
 use self::section::lower_section;
@@ -177,6 +177,14 @@ pub fn is_declaration(node: &SyntaxNode) -> bool {
 /// `::name(args){value}[content]#(id)`. A dotted name is namespaced, as an element's is:
 /// `::catasto.upstream(...)` is the attribute `upstream` of the namespace `catasto`.
 pub fn lower_declaration(node: &SyntaxNode) -> Result<Declaration> {
+    lower_declaration_with(node, crate::element::DataPolicy::AllowAll)
+}
+
+/// Lowers a `::name(...)` declaration enforcing `policy` on its `(args)` and `{value}`.
+pub(crate) fn lower_declaration_with(
+    node: &SyntaxNode,
+    policy: crate::element::DataPolicy,
+) -> Result<Declaration> {
     let sigil = node
         .children()
         .find(|n| n.kind() == K::SIGIL)
@@ -191,7 +199,7 @@ pub fn lower_declaration(node: &SyntaxNode) -> Result<Declaration> {
         ));
     }
     require_primary_group(node, &sigil.text().to_string(), start)?;
-    let read = lower_groups(node)?;
+    let read = lower_groups_with(node, policy)?;
     let end = node
         .children()
         .map(|n| range_of(&n).1)

@@ -3,8 +3,9 @@
 //! Reading one form's head and its groups into an element, a hole or a type seat; the primary
 //! group a nexus stands on is checked here, before any group is read.
 
-use super::groups::lower_groups;
+use super::groups::{lower_groups, lower_groups_with};
 use super::{is_declaration, name_of, range_of, unsupported};
+use crate::element::DataPolicy;
 use crate::error::Result;
 use crate::value::err;
 use tomet_ast::{Block, Element, Hole, Inline, Name, Placement, TypeSeat, Value};
@@ -28,6 +29,10 @@ pub(super) fn lower_block_form(node: &SyntaxNode) -> Result<Block> {
 }
 
 pub(crate) fn lower_element(node: &SyntaxNode) -> Result<Element> {
+    lower_element_with(node, DataPolicy::AllowAll)
+}
+
+pub(crate) fn lower_element_with(node: &SyntaxNode, policy: DataPolicy) -> Result<Element> {
     let sigil = node
         .children()
         .find(|n| n.kind() == K::SIGIL)
@@ -39,7 +44,7 @@ pub(crate) fn lower_element(node: &SyntaxNode) -> Result<Element> {
     let name = name_of(&sigil)?;
     // Before any group is read: a nameless `::(...)` would otherwise merge into the args.
     require_primary_group(node, &sigil.text().to_string(), sigil_start)?;
-    let read = lower_groups(node)?;
+    let read = lower_groups_with(node, policy)?;
     // The element ends with its last group; the white space and comments the
     // node also holds are not part of it.
     let end = node

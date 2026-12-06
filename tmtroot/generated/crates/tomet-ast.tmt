@@ -13,6 +13,8 @@ Shared AST and `Value` data models for the Tomet toolchain (\[`File`\], \[`Block
 \[`Inline`\], \[`Element`\], \[`ElementView`\], \[`BodyView`\], \[`Declaration`\], \[`Interpolation`\],
 \[`Hole`\], \[`TypeSeat`\], \[`ListItem`\], \[`Value`\], \[`Tuple`\], \[`TupleEntry`\], \[`Span`\](tomet_span::Span)).
 A \[`Value`\] holds a \[`Scalar`\](tomet_scalar::Scalar) for scalar data. \[`PlainValue`\] is a \[`Value`\] as data and nothing else.
+\[`cotomet`\] defines the pure 4-variant cotomet data model (`Scalar`, `Tuple`, `Call`, `Element`),
+excluding Tomet-only `Interp`, `Hole`, `TypeSeat`, `Blocks`, and type-seat keys at the type level.
 
 ==[ Design Policy ]
 
@@ -85,3 +87,59 @@ A \[`Value`\] holds a \[`Scalar`\](tomet_scalar::Scalar) for scalar data. \[`Pla
 | \[`Span`\](tomet_span::Span) implements a custom `PartialEq` that always returns `true` so that structural
 | equality comparisons (`assert_eq!(doc1, doc2)`) ignore source positions. Use
 | \[`Span::exact_eq()`\](tomet_span::Span::exact_eq) when exact source position comparisons are required.
+
+==[ Module cotomet ]
+
+Pure cotomet data model: \[`Value`\], \[`Tuple`\], and \[`TupleEntry`\].
+
+Unlike \[`crate::Value`\], which also holds Tomet-only AST constructs
+(`Interp`, `Hole`, `TypeSeat`, `Blocks`) and \[`EntryKey::TypeSeat`\](crate::EntryKey::TypeSeat),
+a cotomet \[`Value`\] has only the four pure data forms: \[`Value::Scalar`\],
+\[`Value::Tuple`\], \[`Value::Call`\], and \[`Value::Element`\]. Keys in a
+\[`Tuple`\] are plain optional strings (`Option<String>`).
+
+===[ Wire ]
+
+Every type derives `Serialize` and `Deserialize` (and `JsonSchema` under the
+`schema` feature) for lossless AST-wire round-tripping, and projects to
+\[`PlainValue`\] via \[`Value::to_plain`\] / \[`Tuple::to_plain`\].
+
+===[ Structs ]
+
+====[ struct TupleEntry ]
+
+One entry of a cotomet \[`Tuple`\]: a \[`Value`\], with an optional name (`Option<String>`).
+
+An entry with no key (`None`) is positional; its effective key is its
+decimal index among the unnamed entries of its tuple.
+
+====[ struct Tuple ]
+
+An ordered run of \[`TupleEntry`\] items, each with an optional `String` key.
+
+Enforces the same key invariants as \[`crate::Tuple`\]:
+
+- An entry named with the canonical decimal position it would receive as an
+
+unnamed entry (`"0"`, `"1"`, ...) is normalized to an unnamed entry.
+
+- No key (named or positional) may appear twice.
+
+====[ struct NotData ]
+
+Error returned when converting a \[`crate::Value`\] or \[`crate::Tuple`\] into
+pure cotomet data fails because it contains a Tomet-only construct.
+
+===[ Enums ]
+
+====[ enum Value ]
+
+A pure cotomet data value.
+
+Only the four data forms can be constructed: scalars, tuples, uninterpreted
+calls, and embedded `@name(...)` elements. Tomet-only constructs
+(`Interp`, `Hole`, `TypeSeat`, `Blocks`) are excluded at the type level.
+
+====[ enum NotDataReason ]
+
+Why a \[`crate::Value`\] is not pure cotomet data.

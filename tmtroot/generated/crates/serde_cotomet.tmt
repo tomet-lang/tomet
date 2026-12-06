@@ -13,22 +13,40 @@ Serde support for cotomet: read a cotomet document into a Rust type and write a
 Rust type out as one. The language itself is `cotomet`; depend on
 `cotomet` instead unless you are a crate below it.
 
-Input documents may use cotomet scopes (`book { ... }`, `ui.markers { ... }`) and bare
-dotted keys (`ui.markers.enable: true`), which expand into nested maps before
-deserialization. When writing values out, \[`to_string`\] / \[`print_value`\] quote literal
-keys containing `.` (such as `"a.tmt"`) so `to_string` -> `from_str` round-trips
+\[`Value`\] is the pure 4-variant \[`tomet_ast::cotomet::Value`\] (`Scalar`, `Tuple`,
+`Call`, `Element`). Parsing via \[`from_str`\] and \[`from_str_with_header`\] runs in
+a single pass through \[`tomet_ast_parser::parse_cotomet_file_or_value`\], accepting
+full `.ctmt` documents (optional leading `::declaration` headers, `name { ... }`
+scopes, and bare dotted keys) as well as standalone values.
+
+- @strong[Maps & Scopes]: `book { ... }`, `ui.markers { ... }`, and bare dotted keys
+
+(`ui.markers.enable: true`) expand into nested tuples before deserialization.
+When writing values out, \[`to_string`\] / \[`print_value`\] quote literal keys
+containing `.` (such as `"a.tmt"`) so `to_string` -> `from_str` round-trips
 without unintended path expansion, while numeric keys (`1.0`) stay bare.
+
+- @strong[Structs]: deserialize from tuples with positional (unnamed) entries bound to
+
+fields in declaration order followed by named entries (`(status, label: "Status")`).
+
+- @strong[Enums]: unit variants map to bare text (`Point`), while newtype, tuple, and
+
+struct variants map to `Call` values (`Blur(5)`, `Rgb(255, 128, 0)`,
+`Icon(flame, color: "#f97316")`).
 
 ==[ Key Functions ]
 
-- (from_str) Parse a cotomet data document into a Rust type via Serde.
+- (from_str) Parse a cotomet data document or standalone value into a Rust type via Serde.
+- (from_str_with_header) Parse a cotomet data document into its leading `::declaration` headers and deserialized body.
 - (to_string) Render a Rust type into cotomet data text via Serde.
 - (from_value) Convert a \[`Value`\] into a Rust type via Serde deserializer.
 - (to_value) Convert a Rust type into a \[`Value`\] via Serde serializer.
 
 ==[ Errors ]
 
-\[`Error::Syntax`\] is text that is not cotomet, with a line and column.
+\[`Error::Syntax`\] is text that is not cotomet (or contains non-data Tomet syntax
+such as `$expr`, `<$type>`, `<?...>`, or `[...]`), with a line and column.
 \[`Error::Data`\] is a value that does not fit the Rust type, with the path
 from the document root to that value, written the way the document spells
 it: `bookmarks[1].path: invalid type: integer `1`, expected a string`. A
@@ -62,10 +80,11 @@ One step from a map or sequence down to a value inside it.
 
 ==[ Module print ]
 
-Renders a `Value` back into cotomet data text:
+Renders a \[`Value`\] back into cotomet data text:
 a top-level tuple whose entries all have names is written as bare `key: value`
 lines (no enclosing parentheses); any other tuple is `( ... )`, with `key: value`
-for a named entry and the value alone for an unnamed one.
+for a named entry and the value alone for an unnamed one. Calls render as
+`name( ... )` and embedded elements as `@name` or `@name( ... )`.
 
 Map keys are spelled via \[`tomet_spelling::write_cotomet_key`\] so literal keys
 containing `.` (such as `"a.tmt"`) are quoted instead of expanding as bare dotted paths.
@@ -92,7 +111,17 @@ containing `.` (such as `"a.tmt"`) are quoted instead of expanding as bare dotte
 
 ===[ fn from_str ]
 
-Parse a cotomet data document into `T` via Serde.
+Parse a cotomet data document or standalone value into `T` via Serde.
+
+Accepts `.ctmt` files with optional leading `::declaration` headers,
+`name { ... }` scopes, and bare dotted keys (ignoring any leading header
+declarations), as well as standalone cotomet values. Use
+\[`from_str_with_header`\] to inspect the leading declarations too.
+
+===[ fn from_str_with_header ]
+
+Parse a cotomet data document or standalone value into its leading
+`::declaration` headers and deserialized body `T` via Serde.
 
 ===[ fn to_string ]
 

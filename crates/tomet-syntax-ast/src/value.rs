@@ -279,7 +279,7 @@ impl<V> Default for Tuple<V> {
 }
 
 /// The decimal a position is written as, if `name` is one: no sign, no leading zero.
-fn as_position(name: &str) -> Option<usize> {
+pub(crate) fn as_position(name: &str) -> Option<usize> {
     let canonical = name == "0" || (!name.starts_with('0') && !name.is_empty());
     if canonical && name.bytes().all(|b| b.is_ascii_digit()) {
         name.parse().ok()

@@ -186,3 +186,28 @@ fn error_line_and_column_are_accurate_after_declarations_for_conflicts_and_synta
         assert_eq!((err.line, err.column), (line, col), "{src:?}: {err:?}");
     }
 }
+
+#[test]
+fn single_pass_data_file_handles_double_colon_inside_multiline_strings_and_scopes() {
+    let src = "::kind(shelf)\nmulti: \"line 1\n::not_a_decl(1)\nline 3\"\n";
+    let file = parse_data_file(src).unwrap();
+    assert_eq!(file.header.len(), 1);
+    let Value::Tuple(root) = &file.body else {
+        panic!("expected tuple");
+    };
+    assert_eq!(
+        root.get("multi"),
+        Some(&Value::Scalar(Scalar::Text(
+            "line 1\n::not_a_decl(1)\nline 3".into()
+        )))
+    );
+
+    let in_scope = "::kind(shelf)\nbook {\n  ::meta(a: 1)\n}\n";
+    let err = parse_data_file(in_scope).unwrap_err();
+    assert!(
+        err.message.contains("expected 'key: value' entry"),
+        "{}",
+        err.message
+    );
+    assert_eq!((err.line, err.column), (3, 3));
+}

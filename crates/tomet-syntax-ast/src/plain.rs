@@ -171,26 +171,30 @@ impl TryFrom<&Value> for PlainValue {
     }
 }
 
-fn not_plain(reason: NotPlainReason, path: &[String]) -> NotPlain {
+pub(crate) fn not_plain(reason: NotPlainReason, path: &[String]) -> NotPlain {
     NotPlain {
         reason,
         path: path.to_vec(),
     }
 }
 
+pub(crate) fn scalar_to_plain(scalar: &Scalar, path: &[String]) -> Result<PlainValue, NotPlain> {
+    Ok(match scalar {
+        Scalar::None => PlainValue::Null,
+        Scalar::Auto => return Err(not_plain(NotPlainReason::Auto, path)),
+        Scalar::Bool(b) => PlainValue::Bool(*b),
+        Scalar::Int(i) => PlainValue::Int(*i),
+        Scalar::Float(_) | Scalar::Number(_) => match scalar.as_number() {
+            Some(f) if f.is_finite() => PlainValue::Float(f),
+            _ => return Err(not_plain(NotPlainReason::NotFinite, path)),
+        },
+        Scalar::Text(text) => PlainValue::Text(text.clone()),
+    })
+}
+
 fn value(v: &Value, path: &mut Vec<String>) -> Result<PlainValue, NotPlain> {
     Ok(match v {
-        Value::Scalar(scalar) => match scalar {
-            Scalar::None => PlainValue::Null,
-            Scalar::Auto => return Err(not_plain(NotPlainReason::Auto, path)),
-            Scalar::Bool(b) => PlainValue::Bool(*b),
-            Scalar::Int(i) => PlainValue::Int(*i),
-            Scalar::Float(_) | Scalar::Number(_) => match scalar.as_number() {
-                Some(f) if f.is_finite() => PlainValue::Float(f),
-                _ => return Err(not_plain(NotPlainReason::NotFinite, path)),
-            },
-            Scalar::Text(text) => PlainValue::Text(text.clone()),
-        },
+        Value::Scalar(scalar) => scalar_to_plain(scalar, path)?,
         Value::Tuple(t) => tuple(t, path)?,
         Value::Call(..) => return Err(not_plain(NotPlainReason::Call, path)),
         Value::Interp(_) => return Err(not_plain(NotPlainReason::Interp, path)),

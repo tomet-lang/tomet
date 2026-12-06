@@ -1,12 +1,15 @@
-//! Renders a `Value` back into cotomet data text:
+//! Renders a [`Value`] back into cotomet data text:
 //! a top-level tuple whose entries all have names is written as bare `key: value`
 //! lines (no enclosing parentheses); any other tuple is `( ... )`, with `key: value`
-//! for a named entry and the value alone for an unnamed one.
+//! for a named entry and the value alone for an unnamed one. Calls render as
+//! `name( ... )` and embedded elements as `@name` or `@name( ... )`.
 //!
 //! Map keys are spelled via [`tomet_spelling::write_cotomet_key`] so literal keys
 //! containing `.` (such as `"a.tmt"`) are quoted instead of expanding as bare dotted paths.
 
-use tomet_ast::{Tuple, TupleEntry, Value};
+use std::fmt::Write as _;
+
+use tomet_ast::cotomet::{Tuple, TupleEntry, Value};
 use tomet_spelling::{write_cotomet_key, write_scalar};
 
 pub fn print_value(value: &Value) -> String {
@@ -37,72 +40,23 @@ fn write_value(value: &Value, out: &mut String, top_level: bool) {
             write_args(args, out);
             out.push(')');
         }
-        Value::Interp(interp) => {
-            out.push_str(&interp.to_string());
-        }
-        Value::Hole(hole) => {
-            out.push_str("<?");
-            if let Some(matcher) = &hole.matcher {
-                out.push_str(&matcher.to_string());
-            }
-            if let Some(args) = &hole.data.args {
-                out.push('(');
-                write_args(args, out);
-                out.push(')');
-            }
-            out.push('>');
-        }
-        Value::TypeSeat(seat) => {
-            out.push_str(&seat.to_string());
-        }
         Value::Element(el) => {
-            out.push_str(&format!("@{}", el.name));
+            let _ = write!(out, "@{}", el.name);
             if let Some(args) = &el.data.args {
                 out.push('(');
-                write_args(args, out);
+                if let Ok(pure_args) = Tuple::try_from(args.clone()) {
+                    write_args(&pure_args, out);
+                }
                 out.push(')');
             }
-        }
-        Value::Blocks(blocks) => {
-            out.push('[');
-            for (i, block) in blocks.iter().enumerate() {
-                if i > 0 {
-                    out.push(' ');
-                }
-                write_block_plain_text(block, out);
-            }
-            out.push(']');
-        }
-    }
-}
-
-fn write_block_plain_text(block: &tomet_ast::Block, out: &mut String) {
-    use tomet_ast::{Block, Inline};
-    let Block::Paragraph(p) = block else {
-        return;
-    };
-    for inline in &p.content {
-        match inline {
-            Inline::Text(t) => out.push_str(&t.value),
-            Inline::Raw(r) => out.push_str(&r.value),
-            Inline::SoftBreak(_) => out.push(' '),
-            Inline::LineBreak(_) => out.push('\n'),
-            Inline::Element(_) | Inline::Interp(_) | Inline::Hole(_) | Inline::TypeSeat(_) => {}
         }
     }
 }
 
 fn write_entry(entry: &TupleEntry, out: &mut String) {
-    match entry.key() {
-        Some(tomet_ast::EntryKey::Name(name)) => {
-            write_cotomet_key(name, out);
-            out.push_str(": ");
-        }
-        Some(tomet_ast::EntryKey::TypeSeat(seat)) => {
-            out.push_str(&seat.to_string());
-            out.push_str(": ");
-        }
-        None => {}
+    if let Some(name) = entry.key() {
+        write_cotomet_key(name, out);
+        out.push_str(": ");
     }
     write_value(entry.value(), out, false);
 }

@@ -135,7 +135,20 @@ impl<'a, 't> CstParser<'a, 't> {
         self.depth -= 1;
     }
 
+    pub(super) fn parse_data_file_root(&mut self) {
+        self.parse_entries_loop(K::ROOT, EntryContext::Scope, true);
+    }
+
     pub(super) fn parse_entries_inside(&mut self, close: SyntaxKind, ctx: EntryContext) {
+        self.parse_entries_loop(close, ctx, false);
+    }
+
+    fn parse_entries_loop(
+        &mut self,
+        close: SyntaxKind,
+        ctx: EntryContext,
+        allow_declarations: bool,
+    ) {
         while let Some(k) = self.current_kind() {
             if k == close {
                 self.bump();
@@ -143,9 +156,29 @@ impl<'a, 't> CstParser<'a, 't> {
             }
             if k.is_trivia() || k == K::COMMA {
                 self.bump();
+            } else if allow_declarations
+                && k == K::COLON
+                && self.at_line_start()
+                && self.try_parse_root_declaration()
+            {
+                // Parsed as a root `BLOCK_FORM` declaration (with optional trailing `ERROR`).
             } else {
                 self.parse_entry(close, ctx);
             }
+        }
+    }
+
+    fn try_parse_root_declaration(&mut self) -> bool {
+        if self.is_block_form_at(self.pos) {
+            self.parse_block_form();
+            true
+        } else if self.is_double_colon_sigil_at(self.pos)
+            && self.groups_follow(self.pos + 2 + self.name_tokens_at(self.pos + 2))
+        {
+            self.parse_declaration_with_stray_text();
+            true
+        } else {
+            false
         }
     }
 

@@ -227,7 +227,10 @@ fn the_arguments_of_a_type_seat_are_structured_entries() {
 #[test]
 fn type_seat_in_map_key_position_is_parsed_as_map_entry() {
     let root = crate::parse_cst_value("<$string>: <$int>\n");
-    let entries: Vec<_> = root.children().filter(|n| n.kind() == K::MAP_ENTRY).collect();
+    let entries: Vec<_> = root
+        .children()
+        .filter(|n| n.kind() == K::MAP_ENTRY)
+        .collect();
     assert_eq!(entries.len(), 1);
     let key_slot = entries[0].children().next().unwrap();
     assert_eq!(key_slot.kind(), K::SLOT);

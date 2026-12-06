@@ -22,10 +22,12 @@ Given an identical CST, it produces identical AST output.
   - Past \[`tomet_cst::MAX_DEPTH`\] levels the CST keeps the text flat in a `TOO_DEEP` node,
 and lowering refuses it with an error.
 - ("Cotomet Scopes & Dotted Keys")
-  - In cotomet value/data-file mode (\[`lower_value`\], \[`lower_data_file`\]), `SCOPE` nodes
-(`name { ... }`) and bare dotted keys (`a.b: v`) expand into hierarchical `Tuple`s,
-merging reopened scopes/parent paths and refusing duplicate leaf bindings or
-value-vs-scope conflicts.
+  - In cotomet value/data-file mode (\[`lower_value`\], \[`lower_cotomet_value`\],
+\[`lower_data_file`\], \[`lower_cotomet_file`\]), `SCOPE` nodes (`name { ... }`) and bare
+dotted keys (`a.b: v`) expand into hierarchical `Tuple`s, merging reopened scopes/parent
+paths and refusing duplicate leaf bindings or value-vs-scope conflicts. \[`lower_data_file`\]
+also lowers leading `::name(...)` header declarations directly in a single pass from
+`parse_cst_data_file`.
 - ("Nexus Primary Group")
   - Lowering refuses a nexus (`@name`, a `::name` declaration, a `::name` connect) without a
 primary group, `(args)` or `[content]`, at the nexus, before it reads any group: a
@@ -140,7 +142,8 @@ Whether `node` is a `::name(...)` block declaration.
 
 ==[ Module value ]
 
-Lowering for `Value` and `File`: folds CST nodes into AST \[`Value`\] or \[`File`\].
+Lowering for `Value` and `File`: folds CST nodes into AST \[`Value`\],
+pure cotomet \[`cotomet::Value`\](tomet_ast::cotomet::Value), or \[`File`\].
 
 ===[ Functions ]
 
@@ -148,22 +151,31 @@ Lowering for `Value` and `File`: folds CST nodes into AST \[`Value`\] or \[`File
 
 Lowers a CST root from `parse_cst_value` into an AST \[`Value`\].
 
+====[ fn lower_cotomet_value ]
+
+Lowers a CST root from `parse_cst_value` into a pure 4-variant cotomet \[`cotomet::Value`\].
+
+Rejects expressions, type seats (in value or key position), holes, and block content
+with exact CST byte offsets.
+
 ====[ fn lower_data_file ]
 
-Lowers a CST root from `parse_cst_value` into a data \[`File<Value>`\].
+Lowers a CST root from `parse_cst_data_file` into a data \[`File<Value>`\]
+(allowing expressions and type seats in the body).
 
-====[ fn shift_spans ]
+====[ fn lower_data_file_or_value ]
 
-Shifts spans of all tuples, interpolations, and type seats in `value` by `delta`.
+Lowers a CST root from `parse_cst_data_file` into a \[`File<Value>`\], accepting
+optional leading `::declaration` headers followed by keyed entries/scopes or a lone value.
 
-====[ fn find_interp_in_value ]
+====[ fn lower_cotomet_file ]
 
-Finds the byte offset of the first interpolation in `v`, if any.
+Lowers a CST root from `parse_cst_data_file` into a pure cotomet \[`File<cotomet::Value>`\].
 
-====[ fn find_interp_in_tuple ]
+Rejects expressions, type seats (in value or key position), holes, and block content
+with exact source line and column.
 
-Finds the byte offset of the first interpolation in `t`, if any.
+====[ fn lower_cotomet_file_or_value ]
 
-====[ fn find_interp_in_group ]
-
-Finds the byte offset of the first interpolation in `g`, if any.
+Lowers a CST root from `parse_cst_data_file` into a pure cotomet \[`File<cotomet::Value>`\],
+accepting optional leading `::declaration` headers followed by keyed entries/scopes or a lone value.

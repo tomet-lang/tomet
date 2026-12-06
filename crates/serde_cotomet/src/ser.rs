@@ -1,5 +1,5 @@
 use serde::ser::{self, Serialize};
-use tomet_ast::{Tuple, Value};
+use tomet_ast::cotomet::{Tuple, TupleEntry, Value};
 use tomet_scalar::Scalar;
 
 use crate::error::{Error, Result};
@@ -116,10 +116,10 @@ impl ser::Serializer for ValueSerializer {
         variant: &'static str,
         value: &T,
     ) -> Result<Value> {
-        Ok(Value::Tuple(Tuple::from_named(vec![(
+        Ok(Value::Call(
             variant.to_string(),
-            value.serialize(ValueSerializer)?,
-        )])))
+            Tuple::from_unnamed([value.serialize(ValueSerializer)?]),
+        ))
     }
     fn serialize_seq(self, len: Option<usize>) -> Result<SeqSerializer> {
         Ok(SeqSerializer {
@@ -170,10 +170,10 @@ impl ser::Serializer for ValueSerializer {
         _name: &'static str,
         _variant_index: u32,
         variant: &'static str,
-        _len: usize,
+        len: usize,
     ) -> Result<MapSerializer> {
         Ok(MapSerializer {
-            entries: Vec::new(),
+            entries: Vec::with_capacity(len),
             next_key: None,
             variant: Some(variant.to_string()),
         })
@@ -186,10 +186,10 @@ pub struct SeqSerializer {
 }
 
 fn finish_seq(s: SeqSerializer) -> Result<Value> {
-    let seq = Value::Tuple(Tuple::from_unnamed(s.items));
+    let tuple = Tuple::from_unnamed(s.items);
     match s.variant {
-        Some(variant) => Ok(Value::Tuple(Tuple::from_named(vec![(variant, seq)]))),
-        None => Ok(seq),
+        Some(variant) => Ok(Value::Call(variant, tuple)),
+        None => Ok(Value::Tuple(tuple)),
     }
 }
 
@@ -248,10 +248,15 @@ pub struct MapSerializer {
 }
 
 fn finish_map(s: MapSerializer) -> Result<Value> {
-    let map = Value::Tuple(Tuple::from_named(s.entries));
+    let tuple = Tuple::try_from_entries(
+        s.entries
+            .into_iter()
+            .map(|(key, value)| TupleEntry::named(key, value)),
+    )
+    .map_err(|e| Error::msg(e.to_string()))?;
     match s.variant {
-        Some(variant) => Ok(Value::Tuple(Tuple::from_named(vec![(variant, map)]))),
-        None => Ok(map),
+        Some(variant) => Ok(Value::Call(variant, tuple)),
+        None => Ok(Value::Tuple(tuple)),
     }
 }
 

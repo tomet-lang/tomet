@@ -14,10 +14,11 @@
 //! - (Zero AST Dependency)
 //!   -| `tomet-cst-parser` knows only the concrete syntax tree and lexical structure,
 //!    | having zero dependency on AST representations or semantic lowering.
-//! - (Cotomet Scopes)
-//!   -| [`parse_cst_value`] parses colon-less `name { ... }` blocks as `SCOPE` nodes in
-//!    | cotomet roots and inside nested scopes, while keeping `(...)` value contexts and
-//!    | `.tmt` markup (`parse_cst`) free of `SCOPE` nodes.
+//! - (Cotomet Scopes & Data Files)
+//!   -| [`parse_cst_value`] and [`parse_cst_data_file`] parse colon-less `name { ... }` blocks as
+//!    | `SCOPE` nodes in cotomet roots and inside nested scopes, while keeping `(...)` value
+//!    | contexts and `.tmt` markup (`parse_cst`) free of `SCOPE` nodes. [`parse_cst_data_file`]
+//!    | also parses root `::name(...)` declarations (`BLOCK_FORM`) in a single pass.
 //!
 //! =[ Nexus Grammar ]
 //!
@@ -71,7 +72,7 @@ pub mod cst;
 pub mod inline;
 pub(crate) mod tail;
 
-pub use cst::{MAX_DEPTH, parse_cst, parse_cst_value};
+pub use cst::{MAX_DEPTH, parse_cst, parse_cst_data_file, parse_cst_value};
 
 #[cfg(test)]
 mod tests;

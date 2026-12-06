@@ -24,10 +24,11 @@
 //! `MAP_ENTRY` (`key: value`) or a `SEQ_ITEM`, and nested groups are
 //! `CONTENT` (a value written `[ ... ]` is blocks, as in the AST
 //! parser; there is no list literal) or `ARGS` -- a bare `(a, b)` or `(k: v)` is a tuple,
-//! and `name(a, b)` a call. In cotomet roots (`parse_cst_value`), colon-less
-//! `name { ... }` blocks are parsed as `SCOPE` nodes that may nest and hold
+//! and `name(a, b)` a call. In cotomet roots (`parse_cst_value`, `parse_cst_data_file`),
+//! colon-less `name { ... }` blocks are parsed as `SCOPE` nodes that may nest and hold
 //! `MAP_ENTRY` and inner `SCOPE` children (while `(...)` value contexts refuse
-//! `{ ... }` scopes as `ERROR` nodes).
+//! `{ ... }` scopes as `ERROR` nodes). `parse_cst_data_file` additionally parses
+//! root-level `::name(...)` declarations in the same single pass.
 //! `CONTENT` recurses into the same block grammar `ROOT`/`SECTION` use
 //! (`SECTION`, `LIST`, `BLOCK_FORM`, `CODE_BLOCK`, `THEMATIC_BREAK`,
 //! `PARAGRAPH`), bounded by the group's own closing `]` instead of EOF or
@@ -106,6 +107,23 @@ pub fn parse_cst_value(src: &str) -> SyntaxNode {
     parser.builder.start_node(K::ROOT.into());
     // No closer: `ROOT` is never a token, so the entries run to the end.
     parser.parse_entries_inside(K::ROOT, value::EntryContext::Scope);
+    parser.builder.finish_node();
+    SyntaxNode::new_root(parser.builder.finish())
+}
+
+/// Parse `src` as a standalone cotomet data file (`.ctmt`) in a single pass.
+///
+/// Parses optional `::name(...)` declarations at line start under `ROOT` alongside
+/// `key: value` entries, `name { ... }` scopes, and bare values (`SEQ_ITEM`).
+///
+/// Guaranteed Invariant: `parse_cst_data_file(src).text().to_string() == src`.
+pub fn parse_cst_data_file(src: &str) -> SyntaxNode {
+    let tokens = tokenize(src);
+    let mut parser = CstParser::new(src, &tokens);
+    parser.in_value_root = true;
+    parser.builder.start_node(K::ROOT.into());
+    // No closer: `ROOT` is never a token, so declarations and entries run to the end.
+    parser.parse_data_file_root();
     parser.builder.finish_node();
     SyntaxNode::new_root(parser.builder.finish())
 }

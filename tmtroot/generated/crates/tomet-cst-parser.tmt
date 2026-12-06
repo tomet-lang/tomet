@@ -23,10 +23,11 @@ lossless.
 - ("Zero AST Dependency")
   - `tomet-cst-parser` knows only the concrete syntax tree and lexical structure,
 having zero dependency on AST representations or semantic lowering.
-- ("Cotomet Scopes")
-  - \[`parse_cst_value`\] parses colon-less `name { ... }` blocks as `SCOPE` nodes in
-cotomet roots and inside nested scopes, while keeping `(...)` value contexts and
-`.tmt` markup (`parse_cst`) free of `SCOPE` nodes.
+- ("Cotomet Scopes & Data Files")
+  - \[`parse_cst_value`\] and \[`parse_cst_data_file`\] parse colon-less `name { ... }` blocks as
+`SCOPE` nodes in cotomet roots and inside nested scopes, while keeping `(...)` value
+contexts and `.tmt` markup (`parse_cst`) free of `SCOPE` nodes. \[`parse_cst_data_file`\]
+also parses root `::name(...)` declarations (`BLOCK_FORM`) in a single pass.
 
 ==[ Nexus Grammar ]
 
@@ -104,10 +105,11 @@ is a `SIGIL` and its `ARGS`. Inside `ARGS`/`VALUE_DATA` an entry is a
 `MAP_ENTRY` (`key: value`) or a `SEQ_ITEM`, and nested groups are
 `CONTENT` (a value written `[ ... ]` is blocks, as in the AST
 parser; there is no list literal) or `ARGS` -- a bare `(a, b)` or `(k: v)` is a tuple,
-and `name(a, b)` a call. In cotomet roots (`parse_cst_value`), colon-less
-`name { ... }` blocks are parsed as `SCOPE` nodes that may nest and hold
+and `name(a, b)` a call. In cotomet roots (`parse_cst_value`, `parse_cst_data_file`),
+colon-less `name { ... }` blocks are parsed as `SCOPE` nodes that may nest and hold
 `MAP_ENTRY` and inner `SCOPE` children (while `(...)` value contexts refuse
-`{ ... }` scopes as `ERROR` nodes).
+`{ ... }` scopes as `ERROR` nodes). `parse_cst_data_file` additionally parses
+root-level `::name(...)` declarations in the same single pass.
 `CONTENT` recurses into the same block grammar `ROOT`/`SECTION` use
 (`SECTION`, `LIST`, `BLOCK_FORM`, `CODE_BLOCK`, `THEMATIC_BREAK`,
 `PARAGRAPH`), bounded by the group's own closing `]` instead of EOF or
@@ -150,6 +152,15 @@ Guaranteed Invariant: `parse_cst(src).text().to_string() == src`.
 \[`parse_cst`\] for a source that is one value, as \[`parse_cst_value`\] reads
 it: the entries of its map and `name { ... }` scopes (or its one value)
 under a `ROOT`, with the forms, `[content]` and `|` runs they embed as nodes.
+
+====[ fn parse_cst_data_file ]
+
+Parse `src` as a standalone cotomet data file (`.ctmt`) in a single pass.
+
+Parses optional `::name(...)` declarations at line start under `ROOT` alongside
+`key: value` entries, `name { ... }` scopes, and bare values (`SEQ_ITEM`).
+
+Guaranteed Invariant: `parse_cst_data_file(src).text().to_string() == src`.
 
 ===[ Constants ]
 

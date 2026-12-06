@@ -110,5 +110,16 @@ fn scope_nesting_respects_max_depth_and_stays_lossless() {
         });
         assert!(lossless, "scope x{n} must be lossless");
         assert!(has_too_deep, "scope x{n} must emit TOO_DEEP");
+
+        let df_src = format!("::kind(test)\n{}", scope_shape(n));
+        let (df_lossless, df_has_too_deep) = on_small_stack(move || {
+            let root = crate::parse_cst_data_file(&df_src);
+            (
+                root.text().to_string() == df_src,
+                root.descendants().any(|d| d.kind() == K::TOO_DEEP),
+            )
+        });
+        assert!(df_lossless, "data file scope x{n} must be lossless");
+        assert!(df_has_too_deep, "data file scope x{n} must emit TOO_DEEP");
     }
 }

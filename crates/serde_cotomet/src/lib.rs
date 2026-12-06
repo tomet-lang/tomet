@@ -4,22 +4,35 @@
 //! Rust type out as one. The language itself is `cotomet`; depend on
 //! `cotomet` instead unless you are a crate below it.
 //!
-//! Input documents may use cotomet scopes (`book { ... }`, `ui.markers { ... }`) and bare
-//! dotted keys (`ui.markers.enable: true`), which expand into nested maps before
-//! deserialization. When writing values out, [`to_string`] / [`print_value`] quote literal
-//! keys containing `.` (such as `"a.tmt"`) so `to_string` -> `from_str` round-trips
-//! without unintended path expansion, while numeric keys (`1.0`) stay bare.
+//! [`Value`] is the pure 4-variant [`tomet_ast::cotomet::Value`] (`Scalar`, `Tuple`,
+//! `Call`, `Element`). Parsing via [`from_str`] and [`from_str_with_header`] runs in
+//! a single pass through [`tomet_ast_parser::parse_cotomet_file_or_value`], accepting
+//! full `.ctmt` documents (optional leading `::declaration` headers, `name { ... }`
+//! scopes, and bare dotted keys) as well as standalone values.
+//!
+//! - **Maps & Scopes**: `book { ... }`, `ui.markers { ... }`, and bare dotted keys
+//!   (`ui.markers.enable: true`) expand into nested tuples before deserialization.
+//!   When writing values out, [`to_string`] / [`print_value`] quote literal keys
+//!   containing `.` (such as `"a.tmt"`) so `to_string` -> `from_str` round-trips
+//!   without unintended path expansion, while numeric keys (`1.0`) stay bare.
+//! - **Structs**: deserialize from tuples with positional (unnamed) entries bound to
+//!   fields in declaration order followed by named entries (`(status, label: "Status")`).
+//! - **Enums**: unit variants map to bare text (`Point`), while newtype, tuple, and
+//!   struct variants map to `Call` values (`Blur(5)`, `Rgb(255, 128, 0)`,
+//!   `Icon(flame, color: "#f97316")`).
 //!
 //! =[ Key Functions ]
 //!
-//! - (from_str) Parse a cotomet data document into a Rust type via Serde.
+//! - (from_str) Parse a cotomet data document or standalone value into a Rust type via Serde.
+//! - (from_str_with_header) Parse a cotomet data document into its leading `::declaration` headers and deserialized body.
 //! - (to_string) Render a Rust type into cotomet data text via Serde.
 //! - (from_value) Convert a [`Value`] into a Rust type via Serde deserializer.
 //! - (to_value) Convert a Rust type into a [`Value`] via Serde serializer.
 //!
 //! =[ Errors ]
 //!
-//! [`Error::Syntax`] is text that is not cotomet, with a line and column.
+//! [`Error::Syntax`] is text that is not cotomet (or contains non-data Tomet syntax
+//! such as `$expr`, `<$type>`, `<?...>`, or `[...]`), with a line and column.
 //! [`Error::Data`] is a value that does not fit the Rust type, with the path
 //! from the document root to that value, written the way the document spells
 //! it: `bookmarks[1].path: invalid type: integer `1`, expected a string`. A
@@ -38,11 +51,27 @@ pub use de::from_value;
 pub use error::{Error, Result, Segment};
 pub use print::print_value;
 pub use ser::to_value;
-pub use tomet_ast::Value;
+pub use tomet_ast::cotomet::Value;
 
-/// Parse a cotomet data document into `T` via Serde.
+/// Parse a cotomet data document or standalone value into `T` via Serde.
+///
+/// Accepts `.ctmt` files with optional leading `::declaration` headers,
+/// `name { ... }` scopes, and bare dotted keys (ignoring any leading header
+/// declarations), as well as standalone cotomet values. Use
+/// [`from_str_with_header`] to inspect the leading declarations too.
 pub fn from_str<T: for<'de> serde::Deserialize<'de>>(src: &str) -> Result<T> {
-    de::from_value(tomet_ast_parser::parse_value(src)?)
+    let file = tomet_ast_parser::parse_cotomet_file_or_value(src)?;
+    de::from_value(file.body)
+}
+
+/// Parse a cotomet data document or standalone value into its leading
+/// `::declaration` headers and deserialized body `T` via Serde.
+pub fn from_str_with_header<T: for<'de> serde::Deserialize<'de>>(
+    src: &str,
+) -> Result<(Vec<tomet_ast::Declaration>, T)> {
+    let file = tomet_ast_parser::parse_cotomet_file_or_value(src)?;
+    let value = de::from_value(file.body)?;
+    Ok((file.header, value))
 }
 
 /// Render `T` into cotomet data text via Serde.
@@ -162,7 +191,9 @@ mod tests {
     fn call_syntax_has_no_serde_equivalent() {
         let err = de::from_value::<i32>(Value::Call(
             "enum".into(),
-            tomet_ast::Tuple::from_unnamed(vec![Value::Scalar(Scalar::Text("card".into()))]),
+            tomet_ast::cotomet::Tuple::from_unnamed(vec![Value::Scalar(Scalar::Text(
+                "card".into(),
+            ))]),
         ))
         .unwrap_err();
         let msg = err.to_string();
@@ -171,7 +202,7 @@ mod tests {
 
     #[test]
     fn deserialize_seq_and_tuple_take_unnamed_entries() {
-        use tomet_ast::{Tuple, TupleEntry};
+        use tomet_ast::cotomet::{Tuple, TupleEntry};
         let mixed = Value::Tuple(Tuple::from_entries(vec![
             TupleEntry::unnamed(Value::Scalar(Scalar::Int(10))),
             TupleEntry::named("a", Value::Scalar(Scalar::Text("x".into()))),
@@ -184,15 +215,32 @@ mod tests {
     }
 
     #[test]
-    fn deserialize_map_and_struct_take_named_entries() {
+    fn deserialize_map_takes_named_entries_and_struct_binds_positional_and_named() {
         use std::collections::BTreeMap;
-        use tomet_ast::{Tuple, TupleEntry};
-        let mixed = Value::Tuple(Tuple::from_entries(vec![
+        use tomet_ast::cotomet::{Tuple, TupleEntry};
+
+        let mixed_for_map = Value::Tuple(Tuple::from_entries(vec![
             TupleEntry::unnamed(Value::Scalar(Scalar::Int(10))),
             TupleEntry::named("label", Value::Scalar(Scalar::Text("Inbox".into()))),
             TupleEntry::named("path", Value::Scalar(Scalar::Text("notes/inbox".into()))),
         ]));
-        let bm: Bookmark = from_value(mixed.clone()).expect("struct takes named entries");
+        let map: BTreeMap<String, String> =
+            from_value(mixed_for_map.clone()).expect("map takes named entries");
+        assert_eq!(map.len(), 2);
+        assert_eq!(map.get("label").map(String::as_str), Some("Inbox"));
+        assert_eq!(map.get("path").map(String::as_str), Some("notes/inbox"));
+
+        // For a struct, positional entry 0 binds `label`, so also naming `label` is a duplicate.
+        let err = from_value::<Bookmark>(mixed_for_map)
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("duplicate field `label`"), "{err}");
+
+        let mixed_for_struct = Value::Tuple(Tuple::from_entries(vec![
+            TupleEntry::unnamed(Value::Scalar(Scalar::Text("Inbox".into()))),
+            TupleEntry::named("path", Value::Scalar(Scalar::Text("notes/inbox".into()))),
+        ]));
+        let bm: Bookmark = from_value(mixed_for_struct).expect("struct binds positional + named");
         assert_eq!(
             bm,
             Bookmark {
@@ -200,16 +248,12 @@ mod tests {
                 path: "notes/inbox".into(),
             }
         );
-        let map: BTreeMap<String, String> = from_value(mixed).expect("map takes named entries");
-        assert_eq!(map.len(), 2);
-        assert_eq!(map.get("label").map(String::as_str), Some("Inbox"));
-        assert_eq!(map.get("path").map(String::as_str), Some("notes/inbox"));
     }
 
     #[test]
     fn empty_tuple_deserializes_into_vec_and_into_map() {
         use std::collections::BTreeMap;
-        use tomet_ast::Tuple;
+        use tomet_ast::cotomet::Tuple;
         let empty = Value::Tuple(Tuple::new());
         let vec: Vec<i32> = from_value(empty.clone()).expect("empty tuple into Vec");
         assert!(vec.is_empty());
@@ -223,7 +267,7 @@ mod tests {
 
     #[test]
     fn deserialize_any_dispatches_by_shape() {
-        use tomet_ast::{Tuple, TupleEntry};
+        use tomet_ast::cotomet::{Tuple, TupleEntry};
 
         #[derive(Debug, PartialEq)]
         enum AnyShape {
@@ -742,7 +786,7 @@ ui.hero_chips: (
         struct Wrapper {
             effect: Effect,
         }
-        let err = failure::<Wrapper>("effect: (Blur: big)");
+        let err = failure::<Wrapper>("effect: Blur(big)");
         assert!(err.starts_with("effect.Blur: "), "{err}");
     }
 
@@ -767,5 +811,585 @@ ui.hero_chips: (
     fn a_syntax_error_keeps_its_position_and_has_no_path() {
         let err = from_str::<Settings>("a: 1\nb: \"x").unwrap_err();
         assert!(matches!(err, Error::Syntax(ref e) if e.line == 2), "{err}");
+    }
+
+    #[test]
+    fn enum_round_trips_all_four_variant_kinds() {
+        #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+        enum Shape {
+            Point,
+            Radius(u32),
+            Rgb(u8, u8, u8),
+            Icon { icon: String, color: String },
+            Pair((i32, i32)),
+            Boxed(Bookmark),
+            EmptyTuple(),
+            EmptyStruct {},
+        }
+
+        #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+        struct Holder {
+            shape: Shape,
+        }
+
+        let cases = [
+            (Shape::Point, "Point"),
+            (Shape::Radius(5), "Radius(5)"),
+            (Shape::Rgb(255, 128, 0), "Rgb(255, 128, 0)"),
+            (
+                Shape::Icon {
+                    icon: "flame".into(),
+                    color: "#f97316".into(),
+                },
+                "Icon(icon: flame, color: #f97316)",
+            ),
+            (Shape::Pair((1, 2)), "Pair((1, 2))"),
+            (
+                Shape::Boxed(Bookmark {
+                    label: "Inbox".into(),
+                    path: "notes/inbox".into(),
+                }),
+                "Boxed((label: Inbox, path: notes/inbox))",
+            ),
+            (Shape::EmptyTuple(), "EmptyTuple()"),
+            (Shape::EmptyStruct {}, "EmptyStruct()"),
+        ];
+
+        for (variant, expected_text) in cases {
+            let text = to_string(&variant).unwrap();
+            assert_eq!(text, expected_text);
+            assert_eq!(from_str::<Shape>(&text).unwrap(), variant);
+
+            let wrapped = Holder {
+                shape: variant.clone(),
+            };
+            let wrapped_text = to_string(&wrapped).unwrap();
+            assert_eq!(wrapped_text, format!("shape: {expected_text}"));
+            assert_eq!(from_str::<Holder>(&wrapped_text).unwrap(), wrapped);
+        }
+
+        // Empty-arg Call `Point()` also deserializes to the unit variant `Shape::Point`.
+        assert_eq!(from_str::<Shape>("Point()").unwrap(), Shape::Point);
+    }
+
+    #[test]
+    fn struct_deserializes_from_positional_mixed_and_named_tuples() {
+        #[derive(Debug, PartialEq, Deserialize)]
+        struct HeroChip {
+            field: String,
+            label: Option<String>,
+            format: Option<String>,
+        }
+
+        #[derive(Debug, PartialEq, Deserialize)]
+        struct Wrapper {
+            chips: Vec<HeroChip>,
+        }
+
+        let src = r#"
+chips: (
+  (status, label: "Status")
+  (updated, format: "YYYY-MM-DD")
+  (author, "Author", "plain")
+  (field: tags, label: "Tags")
+)
+"#;
+        let parsed: Wrapper = from_str(src).unwrap();
+        assert_eq!(
+            parsed.chips,
+            vec![
+                HeroChip {
+                    field: "status".into(),
+                    label: Some("Status".into()),
+                    format: None,
+                },
+                HeroChip {
+                    field: "updated".into(),
+                    label: None,
+                    format: Some("YYYY-MM-DD".into()),
+                },
+                HeroChip {
+                    field: "author".into(),
+                    label: Some("Author".into()),
+                    format: Some("plain".into()),
+                },
+                HeroChip {
+                    field: "tags".into(),
+                    label: Some("Tags".into()),
+                    format: None,
+                },
+            ]
+        );
+
+        // Standalone mixed tuple at top level (with or without outer parens).
+        assert_eq!(
+            from_str::<HeroChip>("(status, label: \"Status\")").unwrap(),
+            HeroChip {
+                field: "status".into(),
+                label: Some("Status".into()),
+                format: None,
+            }
+        );
+        assert_eq!(
+            from_str::<HeroChip>("status, label: \"Status\"").unwrap(),
+            HeroChip {
+                field: "status".into(),
+                label: Some("Status".into()),
+                format: None,
+            }
+        );
+    }
+
+    #[test]
+    fn struct_variant_supports_positional_and_named_args() {
+        #[derive(Debug, PartialEq, Deserialize)]
+        enum Marker {
+            Icon {
+                icon: String,
+                color: String,
+                size: Option<u32>,
+            },
+        }
+
+        assert_eq!(
+            from_str::<Marker>(r##"Icon(flame, color: "#f97316")"##).unwrap(),
+            Marker::Icon {
+                icon: "flame".into(),
+                color: "#f97316".into(),
+                size: None,
+            }
+        );
+        assert_eq!(
+            from_str::<Marker>(r##"Icon(flame, "#f97316", 16)"##).unwrap(),
+            Marker::Icon {
+                icon: "flame".into(),
+                color: "#f97316".into(),
+                size: Some(16),
+            }
+        );
+        assert_eq!(
+            from_str::<Marker>(r##"Icon(icon: flame, color: "#f97316")"##).unwrap(),
+            Marker::Icon {
+                icon: "flame".into(),
+                color: "#f97316".into(),
+                size: None,
+            }
+        );
+    }
+
+    #[test]
+    fn struct_and_enum_error_cases() {
+        #[derive(Debug, Deserialize)]
+        #[allow(dead_code)]
+        struct Pair {
+            first: u32,
+            second: String,
+        }
+
+        #[derive(Debug, Deserialize)]
+        #[allow(dead_code)]
+        enum Effect {
+            Unit,
+            Blur(u32),
+            Rgb(u8, u8, u8),
+            Icon { icon: String, color: String },
+        }
+
+        #[derive(Debug, Deserialize)]
+        #[allow(dead_code)]
+        struct Boxed {
+            pair: Option<Pair>,
+            effect: Option<Effect>,
+        }
+
+        // Excess positional arguments on struct and struct variant.
+        let err = failure::<Pair>("(1, two, three)");
+        assert!(
+            err.contains("too many positional fields: expected at most 2, got 3"),
+            "{err}"
+        );
+        let err = failure::<Boxed>(r##"effect: Icon(flame, "#fff", extra)"##);
+        assert!(err.starts_with("effect.Icon: "), "{err}");
+        assert!(
+            err.contains("too many positional fields: expected at most 2, got 3"),
+            "{err}"
+        );
+
+        // Positional vs named duplicate field on struct and struct variant.
+        let err = failure::<Pair>("(1, first: 2, second: ok)");
+        assert!(
+            err.contains("duplicate field `first`: already set by positional argument"),
+            "{err}"
+        );
+        let err = failure::<Boxed>(r##"effect: Icon(flame, icon: bolt, color: "#fff")"##);
+        assert!(err.starts_with("effect.Icon: "), "{err}");
+        assert!(
+            err.contains("duplicate field `icon`: already set by positional argument"),
+            "{err}"
+        );
+
+        // Old `(Variant: payload)` syntax is completely rejected for enums.
+        let err = failure::<Effect>("(Blur: 5)");
+        assert!(
+            err.contains("expected a variant name or call `Variant(...)`"),
+            "{err}"
+        );
+        let err = failure::<Boxed>("effect: (Blur: big)");
+        assert!(err.starts_with("effect: "), "{err}");
+        assert!(
+            err.contains("expected a variant name or call `Variant(...)`"),
+            "{err}"
+        );
+
+        // Named argument in tuple variant is rejected.
+        let err = failure::<Boxed>("effect: Rgb(255, g: 128, b: 0)");
+        assert!(err.starts_with("effect.Rgb: "), "{err}");
+        assert!(
+            err.contains("expected positional arguments for tuple variant, got named argument `g`"),
+            "{err}"
+        );
+        let err = failure::<Effect>("Rgb(r: 255, g: 128, b: 0)");
+        assert!(err.starts_with("Rgb: "), "{err}");
+
+        // Unit variant with arguments is rejected.
+        let err = failure::<Boxed>("effect: Unit(1)");
+        assert!(err.starts_with("effect.Unit: "), "{err}");
+        assert!(
+            err.contains("expected no arguments for unit variant, got 1 arg(s)"),
+            "{err}"
+        );
+
+        // Newtype variant requires exactly 1 positional argument.
+        let err = failure::<Boxed>("effect: Blur()");
+        assert!(err.starts_with("effect.Blur: "), "{err}");
+        assert!(err.contains("expected 1 positional argument"), "{err}");
+        let err = failure::<Boxed>("effect: Blur(1, 2)");
+        assert!(err.starts_with("effect.Blur: "), "{err}");
+        assert!(err.contains("expected 1 positional argument"), "{err}");
+        let err = failure::<Boxed>("effect: Blur(radius: 5)");
+        assert!(err.starts_with("effect.Blur: "), "{err}");
+        assert!(err.contains("named argument"), "{err}");
+
+        // Error path preserves field name for positional field, index for tuple variant, field for struct variant.
+        let err = failure::<Boxed>("pair: (not_a_num, ok)");
+        assert!(err.starts_with("pair.first: "), "{err}");
+        let err = failure::<Boxed>("effect: Rgb(255, bad, 0)");
+        assert!(err.starts_with("effect.Rgb[1]: "), "{err}");
+        let err = failure::<Boxed>("effect: Icon(flame, color: (1))");
+        assert!(err.starts_with("effect.Icon.color: "), "{err}");
+
+        // Tomet-only non-data syntax is rejected as a syntax error.
+        for non_data in [
+            "pair: $macro.x()",
+            "pair: <$int>",
+            "pair: <?matcher>",
+            "pair: [block]",
+        ] {
+            assert!(
+                matches!(from_str::<Boxed>(non_data), Err(Error::Syntax(_))),
+                "{non_data}"
+            );
+        }
+    }
+
+    #[test]
+    fn from_str_and_from_str_with_header_handle_declarations() {
+        #[derive(Debug, PartialEq, Deserialize)]
+        struct Doc {
+            title: String,
+        }
+
+        let src = r#"
+::kind(shelf, version: "0.1.0")
+::use(base)
+
+title: "My Shelf"
+"#;
+        assert_eq!(
+            from_str::<Doc>(src).unwrap(),
+            Doc {
+                title: "My Shelf".into()
+            }
+        );
+
+        let (header, doc) = from_str_with_header::<Doc>(src).unwrap();
+        assert_eq!(
+            doc,
+            Doc {
+                title: "My Shelf".into()
+            }
+        );
+        assert_eq!(header.len(), 2);
+        assert_eq!(header[0].name.name, "kind");
+        let kind_args = header[0].data.args.as_ref().unwrap();
+        assert_eq!(
+            kind_args.nth_unnamed(0),
+            Some(&tomet_ast::Value::Scalar(Scalar::Text("shelf".into())))
+        );
+        assert_eq!(
+            kind_args.get("version"),
+            Some(&tomet_ast::Value::Scalar(Scalar::Text("0.1.0".into())))
+        );
+        assert_eq!(header[1].name.name, "use");
+
+        // Header + lone scalar/enum body.
+        let (header_scalar, num) = from_str_with_header::<i32>("::kind(num)\n42\n").unwrap();
+        assert_eq!(header_scalar.len(), 1);
+        assert_eq!(num, 42);
+
+        // Header-only document deserializes empty body.
+        #[derive(Debug, PartialEq, Deserialize)]
+        struct Opt {
+            a: Option<String>,
+        }
+        let (header_only, opt) = from_str_with_header::<Opt>("::kind(shelf)\n").unwrap();
+        assert_eq!(header_only.len(), 1);
+        assert_eq!(opt, Opt { a: None });
+
+        // Headerless document returns empty declarations.
+        let (empty_header, doc_plain) = from_str_with_header::<Doc>("title: Plain\n").unwrap();
+        assert!(empty_header.is_empty());
+        assert_eq!(
+            doc_plain,
+            Doc {
+                title: "Plain".into()
+            }
+        );
+    }
+
+    #[test]
+    fn deserializes_full_shelf_ctmt_with_header_scopes_mixed_chips_and_call_enums() {
+        use std::collections::BTreeMap;
+
+        #[derive(Debug, PartialEq, Serialize, Deserialize)]
+        struct ShelfConfig {
+            book: BookConfig,
+            build: BuildConfig,
+            ui: UiConfig,
+        }
+
+        #[derive(Debug, PartialEq, Serialize, Deserialize)]
+        struct BookConfig {
+            title: String,
+            lang: String,
+            dest: String,
+        }
+
+        #[derive(Debug, PartialEq, Serialize, Deserialize)]
+        struct BuildConfig {
+            base: String,
+            kinds: Vec<String>,
+            routing: Routing,
+        }
+
+        #[derive(Debug, PartialEq, Serialize, Deserialize)]
+        enum Routing {
+            Id,
+            Path,
+            Custom(String),
+        }
+
+        #[derive(Debug, PartialEq, Serialize, Deserialize)]
+        struct UiConfig {
+            markers: MarkersConfig,
+            hero_chips: Vec<HeroChip>,
+        }
+
+        #[derive(Debug, PartialEq, Serialize, Deserialize)]
+        struct MarkersConfig {
+            enable: bool,
+            strikethrough: bool,
+            custom: BTreeMap<String, MarkerDef>,
+        }
+
+        #[derive(Debug, PartialEq, Serialize, Deserialize)]
+        enum MarkerDef {
+            Icon { icon: String, color: String },
+            Emoji(String),
+        }
+
+        #[derive(Debug, PartialEq, Serialize, Deserialize)]
+        struct HeroChip {
+            field: String,
+            label: Option<String>,
+            format: Option<String>,
+        }
+
+        let src = r##"
+::kind(shelf, version: "0.1.0")
+
+book {
+  title: "tomet-shelf docs"
+  lang:  en
+  dest:  dist
+}
+
+build {
+  base:    "/tomet-shelf"
+  kinds:   ("*", "!config", "!blueprint", "!vocabulary")
+  routing: Id
+}
+
+ui.markers {
+  enable:        true
+  strikethrough: true
+  custom: (
+    fire: Icon(flame, color: "#f97316")
+    star: Emoji("★")
+  )
+}
+
+ui.hero_chips: (
+  (status, label: "Status")
+  (updated, format: "YYYY-MM-DD")
+  (author, label: "Author")
+)
+"##;
+
+        let expected = ShelfConfig {
+            book: BookConfig {
+                title: "tomet-shelf docs".into(),
+                lang: "en".into(),
+                dest: "dist".into(),
+            },
+            build: BuildConfig {
+                base: "/tomet-shelf".into(),
+                kinds: vec![
+                    "*".into(),
+                    "!config".into(),
+                    "!blueprint".into(),
+                    "!vocabulary".into(),
+                ],
+                routing: Routing::Id,
+            },
+            ui: UiConfig {
+                markers: MarkersConfig {
+                    enable: true,
+                    strikethrough: true,
+                    custom: BTreeMap::from([
+                        (
+                            "fire".into(),
+                            MarkerDef::Icon {
+                                icon: "flame".into(),
+                                color: "#f97316".into(),
+                            },
+                        ),
+                        ("star".into(), MarkerDef::Emoji("★".into())),
+                    ]),
+                },
+                hero_chips: vec![
+                    HeroChip {
+                        field: "status".into(),
+                        label: Some("Status".into()),
+                        format: None,
+                    },
+                    HeroChip {
+                        field: "updated".into(),
+                        label: None,
+                        format: Some("YYYY-MM-DD".into()),
+                    },
+                    HeroChip {
+                        field: "author".into(),
+                        label: Some("Author".into()),
+                        format: None,
+                    },
+                ],
+            },
+        };
+
+        let (header, parsed) = from_str_with_header::<ShelfConfig>(src).unwrap();
+        assert_eq!(header.len(), 1);
+        assert_eq!(header[0].name.name, "kind");
+        assert_eq!(parsed, expected);
+        assert_eq!(from_str::<ShelfConfig>(src).unwrap(), expected);
+
+        let printed = to_string(&parsed).unwrap();
+        let round_tripped: ShelfConfig = from_str(&printed).unwrap();
+        assert_eq!(round_tripped, expected);
+    }
+
+    #[test]
+    fn newtype_structs_and_ignored_unknown_fields_deserialize() {
+        #[derive(Debug, PartialEq, Serialize, Deserialize)]
+        struct Revision(String);
+
+        #[derive(Debug, PartialEq, Serialize, Deserialize)]
+        enum Mode {
+            Auto,
+            Manual(u32),
+        }
+
+        #[derive(Debug, PartialEq, Serialize, Deserialize)]
+        struct ModeBox(Mode);
+
+        #[derive(Debug, PartialEq, Serialize, Deserialize)]
+        struct Chip {
+            field: String,
+            label: Option<String>,
+        }
+
+        #[derive(Debug, PartialEq, Serialize, Deserialize)]
+        struct ChipBox(Chip);
+
+        assert_eq!(
+            from_str::<Revision>("1.10").unwrap(),
+            Revision("1.10".into())
+        );
+        assert_eq!(
+            from_str::<ModeBox>("Manual(7)").unwrap(),
+            ModeBox(Mode::Manual(7))
+        );
+        assert_eq!(
+            from_str::<ChipBox>(r#"(status, label: "Status")"#).unwrap(),
+            ChipBox(Chip {
+                field: "status".into(),
+                label: Some("Status".into()),
+            })
+        );
+
+        #[derive(Debug, PartialEq, Deserialize)]
+        struct Partial {
+            title: String,
+        }
+
+        let src = r#"
+title: "Hello"
+extra_call: Icon(flame)
+extra_element: @icon(flame)
+extra_auto: auto
+"#;
+        assert_eq!(
+            from_str::<Partial>(src).unwrap(),
+            Partial {
+                title: "Hello".into()
+            }
+        );
+
+        // An embedded element in a typed position still reports an error.
+        let err = from_str::<Partial>("title: @icon(flame)").unwrap_err();
+        assert!(
+            err.to_string().contains("an embedded element"),
+            "unexpected error: {err}"
+        );
+    }
+
+    #[test]
+    fn duplicate_map_keys_during_serialization_return_error() {
+        struct DupMap;
+        impl Serialize for DupMap {
+            fn serialize<S: serde::Serializer>(
+                &self,
+                s: S,
+            ) -> std::result::Result<S::Ok, S::Error> {
+                use serde::ser::SerializeMap;
+                let mut map = s.serialize_map(Some(2))?;
+                map.serialize_entry("a", &1)?;
+                map.serialize_entry("a", &2)?;
+                map.end()
+            }
+        }
+
+        let err = to_string(&DupMap).unwrap_err();
+        assert!(err.to_string().contains("duplicate key `a`"), "{err}");
     }
 }

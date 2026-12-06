@@ -1,9 +1,12 @@
 //! Lowering refuses a nexus -- `@name`, a `::name` declaration or connect -- that has no primary group, `(args)`
 //! or `[content]`, at the offset where the nexus begins; the tree it reads is the CST's, whole.
 
-use crate::{Error, lower_data_file, lower_declaration, lower_file, lower_value};
+use crate::{
+    Error, lower_cotomet_file, lower_cotomet_file_or_value, lower_cotomet_value, lower_data_file,
+    lower_data_file_or_value, lower_declaration, lower_file, lower_value,
+};
 use tomet_ast::{Block, Tuple, Value};
-use tomet_cst_parser::{parse_cst, parse_cst_value};
+use tomet_cst_parser::{parse_cst, parse_cst_data_file, parse_cst_value};
 
 fn file(src: &str) -> Result<tomet_ast::File, Error> {
     lower_file(&parse_cst(src))
@@ -772,48 +775,124 @@ fn cotomet_rejects_invalid_braces_unclosed_scopes_and_bare_values_in_scope() {
 }
 
 #[test]
-fn shift_spans_shifts_values_inside_lowered_scopes() {
-    let body = "book {\n  expr: $(var.x)\n  seat: <$int>\n  <$string>: 1\n}\n";
-    let root = parse_cst_value(body);
-    let mut file = lower_data_file(&root, body).unwrap();
-    let delta = 17usize;
-    crate::value::shift_spans(&mut file.body, delta);
+fn single_pass_data_file_preserves_exact_spans_past_header_declarations() {
+    let src = "::kind(blueprint)\nbook {\n  expr: $(var.x)\n  seat: <$int>\n  <$string>: 1\n}\n";
+    let root = parse_cst_data_file(src);
+    let file = lower_data_file(&root, src).unwrap();
+    assert_eq!(file.header.len(), 1);
 
     let Value::Tuple(top) = &file.body else {
         panic!("expected tuple");
     };
-    assert_eq!(
-        top.span(),
-        Some(tomet_span::Span::new(delta, delta + body.len()))
+    let body_start = src.find("book").unwrap();
+    assert!(
+        top.span()
+            .unwrap()
+            .exact_eq(&tomet_span::Span::new(body_start, src.len() - 1))
     );
     let Some(Value::Tuple(book)) = top.get("book") else {
         panic!("expected book tuple");
     };
-    assert_eq!(
-        book.span(),
-        Some(tomet_span::Span::new(5 + delta, body.len() - 1 + delta))
+    let brace_start = src.find('{').unwrap();
+    assert!(
+        book.span()
+            .unwrap()
+            .exact_eq(&tomet_span::Span::new(brace_start, src.len() - 1))
     );
     let Some(Value::Interp(interp)) = book.get("expr") else {
         panic!("expected interp");
     };
-    let expr_start = body.find("$(var.x)").unwrap();
-    assert_eq!(interp.span.start, expr_start + delta);
-    assert_eq!(interp.expr.span.start, expr_start + 2 + delta);
+    let expr_start = src.find("$(var.x)").unwrap();
+    assert_eq!(interp.span.start, expr_start);
+    assert_eq!(interp.expr.span.start, expr_start + 2);
 
     let Some(Value::TypeSeat(seat)) = book.get("seat") else {
         panic!("expected type seat");
     };
-    let seat_start = body.find("<$int>").unwrap();
-    assert_eq!(seat.span.start, seat_start + delta);
-    assert_eq!(seat.expr.span.start, seat_start + 2 + delta);
+    let seat_start = src.find("<$int>").unwrap();
+    assert_eq!(seat.span.start, seat_start);
+    assert_eq!(seat.expr.span.start, seat_start + 2);
 
     let key_seat = book
         .entries()
         .find_map(|e| e.type_seat_key())
         .expect("type seat key");
-    let key_start = body.find("<$string>").unwrap();
-    assert_eq!(key_seat.span.start, key_start + delta);
-    assert_eq!(key_seat.expr.span.start, key_start + 2 + delta);
+    let key_start = src.find("<$string>").unwrap();
+    assert_eq!(key_seat.span.start, key_start);
+    assert_eq!(key_seat.expr.span.start, key_start + 2);
+}
+
+#[test]
+fn cotomet_lowering_rejects_all_four_non_data_constructs_with_exact_offsets() {
+    for (src, msg_part, expected_offset) in [
+        ("a: $(var.x)\n", "an expression", 3),
+        ("a: {$ 1 + 2 }\n", "an expression", 3),
+        ("a: $f(1)\n", "an expression", 3),
+        ("a: <$int>\n", "a type seat", 3),
+        ("<$string>: 1\n", "a type seat", 0),
+        ("a: <?matcher>\n", "a hole", 3),
+        ("a: <?>\n", "a hole", 3),
+        ("a: <?m>[hi]\n", "a hole", 3),
+        ("a: [hello]\n", "block content", 3),
+        ("a: []\n", "block content", 3),
+        ("a: | pipe\n", "block content", 3),
+        ("::meta(a: <$int>)\n", "a type seat", 10),
+        ("::meta(a: <?m>)\n", "a hole", 10),
+        ("::meta(a: [])\n", "block content", 10),
+        ("::meta() { k: <?m> }\n", "a hole", 14),
+        ("a: @e() { k: <?m> }\n", "a hole", 13),
+        ("::meta(a: $(x))\n", "a declaration takes no expression", 10),
+    ] {
+        let root = parse_cst_data_file(src);
+        let err = lower_cotomet_file(&root, src).expect_err(src);
+        assert!(
+            err.message.contains(msg_part),
+            "{src:?}: got {:?}",
+            err.message
+        );
+        assert_eq!(err.offset, expected_offset, "{src:?}: {err:?}");
+    }
+
+    for (src, msg_part, expected_offset) in [
+        ("$(var.x)", "an expression", 0),
+        ("<$int>", "a type seat", 0),
+        ("<?m>", "a hole", 0),
+        ("[]", "block content", 0),
+        ("(<$string>: 1)", "a type seat", 1),
+    ] {
+        let root = parse_cst_value(src);
+        let err = lower_cotomet_value(&root).expect_err(src);
+        assert!(
+            err.message.contains(msg_part),
+            "{src:?}: got {:?}",
+            err.message
+        );
+        assert_eq!(err.offset, expected_offset, "{src:?}: {err:?}");
+    }
+}
+
+#[test]
+fn lower_file_or_value_handles_headers_and_lone_values() {
+    let f1 =
+        lower_cotomet_file_or_value(&parse_cst_data_file("::kind(x)\n42\n"), "::kind(x)\n42\n")
+            .unwrap();
+    assert_eq!(f1.header.len(), 1);
+    assert_eq!(f1.body.as_i64(), Some(42));
+
+    let f2 = lower_data_file_or_value(
+        &parse_cst_data_file("::kind(x)\nBlur(5)\n"),
+        "::kind(x)\nBlur(5)\n",
+    )
+    .unwrap();
+    assert_eq!(f2.header.len(), 1);
+    assert!(matches!(f2.body, Value::Call(ref n, _) if n == "Blur"));
+
+    let err = lower_cotomet_file_or_value(
+        &parse_cst_data_file("a: 1\n::kind(x)\n"),
+        "a: 1\n::kind(x)\n",
+    )
+    .unwrap_err();
+    assert!(err.message.contains("top of the file"), "{err}");
 }
 
 #[test]

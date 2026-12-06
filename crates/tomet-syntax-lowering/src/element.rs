@@ -7,15 +7,48 @@
 use crate::error::{Error, Result};
 use crate::interp::unescape;
 use crate::lower::error_node::lower_error;
-use crate::lower::form::{LoweredSlot, lower_element, lower_slot, slot_of};
+use crate::lower::form::{LoweredSlot, lower_element_with, lower_slot, slot_of};
 use crate::lower::groups::{lower_content, lower_embedded};
+use tomet_ast::cotomet::NotDataReason;
 use tomet_ast::{
-    Block, Connect, Data, Entry, EntryKey, Group, Id, Placement, Tuple, TupleEntry, Value,
+    Block, Connect, Data, Declaration, Entry, EntryKey, Group, Id, Placement, Tuple, TupleEntry,
+    Value,
 };
 use tomet_cst::{
     AstNode, CstSlot, CstSlotMark, SyntaxElement, SyntaxKind as K, SyntaxNode, SyntaxToken,
 };
 use tomet_tree::ElementExt;
+
+/// Controls which AST value forms are admitted while lowering `(args)`,
+/// `{value}`, and cotomet roots/scopes.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum DataPolicy {
+    /// Admit all AST value variants (`Interp`, `Hole`, `TypeSeat`, `Blocks`).
+    AllowAll,
+    /// Admit type seats, holes, and blocks, but forbid `$` expressions in declarations.
+    NoInterpInDecl,
+    /// Admit only the 4 pure cotomet data variants (`Scalar`, `Tuple`, `Call`, `Element`).
+    PureData { in_declaration: bool },
+}
+
+impl DataPolicy {
+    fn interp_error(self) -> Option<&'static str> {
+        match self {
+            DataPolicy::AllowAll => None,
+            DataPolicy::NoInterpInDecl
+            | DataPolicy::PureData {
+                in_declaration: true,
+            } => Some("a declaration takes no expression"),
+            DataPolicy::PureData {
+                in_declaration: false,
+            } => Some(NotDataReason::Interp.describe()),
+        }
+    }
+
+    fn rejects_non_data(self) -> bool {
+        matches!(self, DataPolicy::PureData { .. })
+    }
+}
 
 pub(crate) fn duplicate_key_error(pos: usize, key: &str) -> Error {
     err(pos, format!("duplicate key `{key}`"))
@@ -48,11 +81,11 @@ pub(crate) struct Groups {
 ///
 /// An empty `()` is `Tuple::new()`.
 /// A single positional value `(x)` is a tuple with one unnamed entry (no unboxing).
-pub(crate) fn lower_paren_value(node: &SyntaxNode) -> Result<Tuple> {
-    lower_paren_value_with(node, false)
-}
-
-fn lower_paren_value_with(node: &SyntaxNode, expand_dotted: bool) -> Result<Tuple> {
+pub(crate) fn lower_paren_value(
+    node: &SyntaxNode,
+    expand_dotted: bool,
+    policy: DataPolicy,
+) -> Result<Tuple> {
     let closed = node.children_with_tokens().any(|e| e.kind() == K::R_PAREN)
         || (node.children().any(|c| c.kind() == K::ERROR)
             && node.text().to_string().trim_end().ends_with(')'));
@@ -72,7 +105,7 @@ fn lower_paren_value_with(node: &SyntaxNode, expand_dotted: bool) -> Result<Tupl
         }
     }
 
-    let entries = lower_tuple_entries_with(node, false, true, false, false, expand_dotted)?;
+    let entries = lower_tuple_entries_with(node, false, true, false, false, expand_dotted, policy)?;
 
     if !closed {
         return Err(err(usize::from(node.text_range().end()), "expected ')'"));
@@ -192,7 +225,7 @@ pub(crate) fn lower_hash_id(node: &SyntaxNode) -> Result<Id> {
 }
 
 /// Lowers a `{...}` value group (`VALUE_DATA`) into a [`Group`].
-pub(crate) fn lower_value_group(node: &SyntaxNode) -> Result<Group> {
+pub(crate) fn lower_value_group(node: &SyntaxNode, policy: DataPolicy) -> Result<Group> {
     let closed = node.children_with_tokens().any(|e| e.kind() == K::R_BRACE);
 
     let mut entries = Vec::new();
@@ -203,10 +236,11 @@ pub(crate) fn lower_value_group(node: &SyntaxNode) -> Result<Group> {
         match child.kind() {
             K::ERROR => return Err(lower_error(child)),
             K::MAP_ENTRY => {
-                let (key, value, offset) = lower_map_entry(child, false)?;
-                let key = match key {
-                    Some(EntryKey::Name(key)) => key,
-                    Some(EntryKey::TypeSeat(_)) => {
+                let (path, value, offset) = lower_map_entry_path(child, false, false, policy)?;
+                let key = match path {
+                    Some(EntryPath::Single(EntryKey::Name(key))) => key,
+                    Some(EntryPath::Segments(segs)) => segs.join("."),
+                    Some(EntryPath::Single(EntryKey::TypeSeat(_))) => {
                         return Err(err(
                             offset,
                             "a type seat cannot be a key in a '{...}' group; \
@@ -251,10 +285,21 @@ pub(crate) fn lower_value_group(node: &SyntaxNode) -> Result<Group> {
                             let pos = usize::from(t.text_range().start());
                             return Err(err(pos, "expected a value"));
                         }
+                        if is_interpolation(&n)
+                            && let Some(msg) = policy.interp_error()
+                        {
+                            return Err(err(usize::from(n.text_range().start()), msg));
+                        }
                         let block = is_block_placed_in_group(&n);
-                        let (value, _) = lower_embedded(&n)?;
+                        let (value, _) = lower_embedded(&n, policy)?;
                         let entry = match value {
                             Value::Hole(mut hole) => {
+                                if policy.rejects_non_data() {
+                                    return Err(err(
+                                        hole.span.start,
+                                        NotDataReason::Hole.describe(),
+                                    ));
+                                }
                                 if block {
                                     hole.placement = Placement::Block;
                                 }
@@ -269,9 +314,13 @@ pub(crate) fn lower_value_group(node: &SyntaxNode) -> Result<Group> {
                             Value::TypeSeat(seat) => {
                                 return Err(err(
                                     seat.span.start,
-                                    "a '{...}' group holds 'key: value' entries or elements, \
-                                     not a type seat; write it as the value of a key \
-                                     (`key: <$type>`) or in '(args)'",
+                                    if policy.rejects_non_data() {
+                                        NotDataReason::TypeSeat.describe()
+                                    } else {
+                                        "a '{...}' group holds 'key: value' entries or elements, \
+                                         not a type seat; write it as the value of a key \
+                                         (`key: <$type>`) or in '(args)'"
+                                    },
                                 ));
                             }
                             _ => unreachable!("lower_embedded of an element node"),
@@ -307,32 +356,104 @@ pub(crate) fn lower_value_group(node: &SyntaxNode) -> Result<Group> {
 ///
 /// Supports cotomet `name { ... }` scopes and bare dotted-key expansion.
 pub(crate) fn lower_value(root: &SyntaxNode) -> Result<Value> {
+    lower_value_with_policy(root, DataPolicy::AllowAll)
+}
+
+pub(crate) fn lower_value_with_policy(root: &SyntaxNode, policy: DataPolicy) -> Result<Value> {
     let has_entries = root
         .children()
         .any(|c| matches!(c.kind(), K::MAP_ENTRY | K::SEQ_ITEM | K::SCOPE | K::ERROR));
     if !has_entries {
-        return Ok(Value::Tuple(Tuple::new().with_span(span_of(root))));
+        return Ok(Value::Tuple(Tuple::new()));
     }
 
-    let tuple = lower_tuple_entries_with(root, false, true, false, true, true)?;
+    let tuple = lower_tuple_entries_with(root, false, true, false, true, true, policy)?;
     if tuple.len() == 1 && tuple.has_no_named() {
         return Ok(tuple.into_entries().next().unwrap().into_value());
     }
     Ok(Value::Tuple(tuple))
 }
 
-/// Lowers a root value node from `parse_cst_value` into a tuple [`Value`], requiring named
-/// entries and scopes only.
-pub(crate) fn lower_file_body(root: &SyntaxNode) -> Result<Value> {
-    let has_entries = root
-        .children()
-        .any(|c| matches!(c.kind(), K::MAP_ENTRY | K::SEQ_ITEM | K::SCOPE | K::ERROR));
-    if !has_entries {
-        return Ok(Value::Tuple(Tuple::new().with_span(span_of(root))));
+/// Lowers a CST root from `parse_cst_data_file` into `(header, body)`.
+///
+/// Enforces declaration placement at the top of the file, checks entry
+/// separators, expands cotomet `name { ... }` scopes and bare dotted keys,
+/// and applies `policy` to every value and declaration group.
+pub(crate) fn lower_root_entries(
+    root: &SyntaxNode,
+    keyed_only: bool,
+    policy: DataPolicy,
+) -> Result<(Vec<Declaration>, Value)> {
+    let decl_policy = match policy {
+        DataPolicy::PureData { .. } => DataPolicy::PureData {
+            in_declaration: true,
+        },
+        DataPolicy::AllowAll | DataPolicy::NoInterpInDecl => DataPolicy::NoInterpInDecl,
+    };
+
+    let mut header = Vec::new();
+    let mut builder = ScopeBuilder::new();
+    let mut path_prefix = Vec::new();
+    let mut seen_body = false;
+    let mut prev_body_node: Option<SyntaxNode> = None;
+    let mut first_body_start: Option<usize> = None;
+    let mut last_body_end = 0usize;
+
+    for child in root.children() {
+        match child.kind() {
+            K::BLOCK_FORM if crate::lower::is_declaration(&child) => {
+                if seen_body {
+                    return Err(err(
+                        usize::from(child.text_range().start()),
+                        "a declaration belongs at the top of the file",
+                    ));
+                }
+                header.push(crate::lower::lower_declaration_with(&child, decl_policy)?);
+            }
+            K::ERROR => {
+                return Err(lower_error(&child));
+            }
+            K::MAP_ENTRY | K::SEQ_ITEM | K::SCOPE => {
+                if let Some(prev) = &prev_body_node {
+                    check_entry_separator(prev, &child)?;
+                }
+                let range = child.text_range();
+                first_body_start.get_or_insert_with(|| usize::from(range.start()));
+                last_body_end = usize::from(range.end());
+                seen_body = true;
+                lower_entry_node(
+                    &child,
+                    &mut builder,
+                    &mut path_prefix,
+                    keyed_only,
+                    true,
+                    false,
+                    true,
+                    true,
+                    policy,
+                )?;
+                prev_body_node = Some(child);
+            }
+            _ => {}
+        }
     }
 
-    let entries = lower_tuple_entries_with(root, true, true, false, true, true)?;
-    Ok(Value::Tuple(entries))
+    if !seen_body {
+        return Ok((header, Value::Tuple(Tuple::new())));
+    }
+
+    let body_span = if header.is_empty() {
+        span_of(root)
+    } else {
+        tomet_span::Span::new(first_body_start.unwrap(), last_body_end)
+    };
+    let tuple = builder.finish(Some(body_span));
+    let body = if !keyed_only && tuple.len() == 1 && tuple.has_no_named() {
+        tuple.into_entries().next().unwrap().into_value()
+    } else {
+        Value::Tuple(tuple)
+    };
+    Ok((header, body))
 }
 
 /// Key path of a `MAP_ENTRY` or `SCOPE` before insertion into a [`ScopeBuilder`].
@@ -563,6 +684,7 @@ fn lower_tuple_entries_with(
     raw_scalars: bool,
     allow_scopes: bool,
     expand_dotted: bool,
+    policy: DataPolicy,
 ) -> Result<Tuple> {
     let mut builder = ScopeBuilder::new();
     let mut path_prefix = Vec::new();
@@ -575,6 +697,7 @@ fn lower_tuple_entries_with(
         raw_scalars,
         allow_scopes,
         expand_dotted,
+        policy,
     )?;
     Ok(builder.finish(Some(span_of(node))))
 }
@@ -589,6 +712,7 @@ fn lower_entries_into(
     raw_scalars: bool,
     allow_scopes: bool,
     expand_dotted: bool,
+    policy: DataPolicy,
 ) -> Result<()> {
     let entry_children: Vec<SyntaxNode> = node
         .children()
@@ -596,108 +720,137 @@ fn lower_entries_into(
         .collect();
 
     for (i, child) in entry_children.iter().enumerate() {
-        match child.kind() {
-            K::ERROR => {
-                if child.children_with_tokens().any(|e| e.kind() == K::COMMENT)
-                    && node.text().to_string().trim_end().ends_with(')')
-                {
-                    continue;
-                }
-                return Err(lower_error(child));
+        if child.kind() == K::ERROR {
+            if child.children_with_tokens().any(|e| e.kind() == K::COMMENT)
+                && node.text().to_string().trim_end().ends_with(')')
+            {
+                continue;
             }
-            K::MAP_ENTRY => {
-                let (path, value, offset) =
-                    lower_map_entry_path(child, raw_scalars, expand_dotted)?;
-                builder.insert_path(path_prefix, path, value, offset, keyed_only)?;
-            }
-            K::SEQ_ITEM => {
-                let offset = usize::from(child.text_range().start());
-                let val = lower_single_value_from_children(
-                    child.children_with_tokens(),
-                    raw_scalars,
-                    expand_dotted,
-                    offset,
-                )?;
-                builder.insert_unnamed(val, offset, keyed_only)?;
-            }
-            K::SCOPE => {
-                if !allow_scopes {
-                    return Err(crate::lower::unsupported("scope outside scope context"));
-                }
-                let (path, offset) = lower_scope_head(child)?;
-                let closed = child.children_with_tokens().any(|e| e.kind() == K::R_BRACE);
-                let brace_span = if closed {
-                    scope_brace_span(child)
-                } else {
-                    None
-                };
-                let saved_len = path_prefix.len();
-                let target = match path {
-                    EntryPath::Single(EntryKey::Name(name)) => {
-                        let next = builder.open_scope(&name, path_prefix, offset, brace_span)?;
-                        path_prefix.push(name);
-                        next
-                    }
-                    EntryPath::Single(EntryKey::TypeSeat(_)) => {
-                        unreachable!("scopes never have type-seat heads")
-                    }
-                    EntryPath::Segments(segs) => {
-                        let mut cur = &mut *builder;
-                        let last_idx = segs.len() - 1;
-                        for (idx, seg) in segs.into_iter().enumerate() {
-                            let span = if idx == last_idx { brace_span } else { None };
-                            cur = cur.open_scope(&seg, path_prefix, offset, span)?;
-                            path_prefix.push(seg);
-                        }
-                        cur
-                    }
-                };
-                let res = lower_entries_into(
-                    child,
-                    target,
-                    path_prefix,
-                    true,
-                    require_separator,
-                    raw_scalars,
-                    true,
-                    true,
-                );
-                path_prefix.truncate(saved_len);
-                res?;
-                if !closed {
-                    let brace_pos = child
-                        .children_with_tokens()
-                        .find(|e| e.kind() == K::L_BRACE)
-                        .map_or(offset, |e| usize::from(e.text_range().start()));
-                    return Err(err(brace_pos, "unterminated '{', expected '}'"));
-                }
-            }
-            _ => {}
+            return Err(lower_error(child));
         }
 
+        lower_entry_node(
+            child,
+            builder,
+            path_prefix,
+            keyed_only,
+            require_separator,
+            raw_scalars,
+            allow_scopes,
+            expand_dotted,
+            policy,
+        )?;
+
         if require_separator && i + 1 < entry_children.len() {
-            let next_child = &entry_children[i + 1];
-            let mut has_sep = false;
-            let mut cur = child.last_token().and_then(|t| t.next_token());
-            let next_start = next_child
-                .first_token()
-                .map(|t| usize::from(t.text_range().start()))
-                .unwrap();
-            while let Some(t) = cur {
-                if usize::from(t.text_range().start()) >= next_start {
-                    break;
-                }
-                if t.kind() == K::COMMA || t.kind() == K::NEWLINE {
-                    has_sep = true;
-                    break;
-                }
-                cur = t.next_token();
+            check_entry_separator(child, &entry_children[i + 1])?;
+        }
+    }
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn lower_entry_node(
+    child: &SyntaxNode,
+    builder: &mut ScopeBuilder,
+    path_prefix: &mut Vec<String>,
+    keyed_only: bool,
+    require_separator: bool,
+    raw_scalars: bool,
+    allow_scopes: bool,
+    expand_dotted: bool,
+    policy: DataPolicy,
+) -> Result<()> {
+    match child.kind() {
+        K::MAP_ENTRY => {
+            let (path, value, offset) =
+                lower_map_entry_path(child, raw_scalars, expand_dotted, policy)?;
+            builder.insert_path(path_prefix, path, value, offset, keyed_only)?;
+        }
+        K::SEQ_ITEM => {
+            let offset = usize::from(child.text_range().start());
+            let val = lower_single_value_from_children(
+                child.children_with_tokens(),
+                raw_scalars,
+                expand_dotted,
+                offset,
+                policy,
+            )?;
+            builder.insert_unnamed(val, offset, keyed_only)?;
+        }
+        K::SCOPE => {
+            if !allow_scopes {
+                return Err(crate::lower::unsupported("scope outside scope context"));
             }
-            if !has_sep {
-                let pos = usize::from(next_child.text_range().start());
-                return Err(err(pos, "expected ',' or a newline between entries"));
+            let (path, offset) = lower_scope_head(child)?;
+            let closed = child.children_with_tokens().any(|e| e.kind() == K::R_BRACE);
+            let brace_span = if closed {
+                scope_brace_span(child)
+            } else {
+                None
+            };
+            let saved_len = path_prefix.len();
+            let target = match path {
+                EntryPath::Single(EntryKey::Name(name)) => {
+                    let next = builder.open_scope(&name, path_prefix, offset, brace_span)?;
+                    path_prefix.push(name);
+                    next
+                }
+                EntryPath::Single(EntryKey::TypeSeat(_)) => {
+                    unreachable!("scopes never have type-seat heads")
+                }
+                EntryPath::Segments(segs) => {
+                    let mut cur = &mut *builder;
+                    let last_idx = segs.len() - 1;
+                    for (idx, seg) in segs.into_iter().enumerate() {
+                        let span = if idx == last_idx { brace_span } else { None };
+                        cur = cur.open_scope(&seg, path_prefix, offset, span)?;
+                        path_prefix.push(seg);
+                    }
+                    cur
+                }
+            };
+            let res = lower_entries_into(
+                child,
+                target,
+                path_prefix,
+                true,
+                require_separator,
+                raw_scalars,
+                true,
+                true,
+                policy,
+            );
+            path_prefix.truncate(saved_len);
+            res?;
+            if !closed {
+                let brace_pos = child
+                    .children_with_tokens()
+                    .find(|e| e.kind() == K::L_BRACE)
+                    .map_or(offset, |e| usize::from(e.text_range().start()));
+                return Err(err(brace_pos, "unterminated '{', expected '}'"));
             }
         }
+        _ => {}
+    }
+    Ok(())
+}
+
+fn check_entry_separator(prev: &SyntaxNode, next: &SyntaxNode) -> Result<()> {
+    let mut has_sep = false;
+    let mut cur = prev.last_token().and_then(|t| t.next_token());
+    let next_start = usize::from(next.text_range().start());
+    while let Some(t) = cur {
+        if usize::from(t.text_range().start()) >= next_start {
+            break;
+        }
+        if t.kind() == K::COMMA || t.kind() == K::NEWLINE {
+            has_sep = true;
+            break;
+        }
+        cur = t.next_token();
+    }
+    if !has_sep {
+        return Err(err(next_start, "expected ',' or a newline between entries"));
     }
     Ok(())
 }
@@ -745,7 +898,8 @@ pub(crate) fn lower_map_entry(
     node: &SyntaxNode,
     raw_scalars: bool,
 ) -> Result<(Option<EntryKey>, Value, usize)> {
-    let (path, value, offset) = lower_map_entry_path(node, raw_scalars, false)?;
+    let (path, value, offset) =
+        lower_map_entry_path(node, raw_scalars, false, DataPolicy::AllowAll)?;
     let key = path.map(|p| match p {
         EntryPath::Single(k) => k,
         EntryPath::Segments(segs) => EntryKey::Name(segs.join(".")),
@@ -758,6 +912,7 @@ fn lower_map_entry_path(
     node: &SyntaxNode,
     raw_scalars: bool,
     expand_dotted: bool,
+    policy: DataPolicy,
 ) -> Result<(Option<EntryPath>, Value, usize)> {
     let start = usize::from(node.text_range().start());
     let colon = node.children_with_tokens().find(|e| e.kind() == K::COLON);
@@ -767,6 +922,7 @@ fn lower_map_entry_path(
             raw_scalars,
             expand_dotted,
             start,
+            policy,
         )?;
         return Ok((None, val, start));
     };
@@ -823,6 +979,12 @@ fn lower_map_entry_path(
     let key = if let Some(slot_node) = slot_before_colon
         && CstSlot::cast(slot_node.clone()).is_some_and(|s| s.mark() == CstSlotMark::TypeSeat)
     {
+        if policy.rejects_non_data() {
+            return Err(err(
+                usize::from(slot_node.text_range().start()),
+                NotDataReason::TypeSeatKey.describe(),
+            ));
+        }
         Some(EntryPath::Single(EntryKey::TypeSeat(
             crate::interp::lower_type_seat(&slot_node)?,
         )))
@@ -872,8 +1034,52 @@ fn lower_map_entry_path(
         raw_scalars,
         expand_dotted,
         fallback_offset,
+        policy,
     )?;
     Ok((key, value, start))
+}
+
+fn check_non_data_node(n: &SyntaxNode, policy: DataPolicy) -> Result<()> {
+    match n.kind() {
+        K::CONTENT if policy.rejects_non_data() => Err(err(
+            usize::from(n.text_range().start()),
+            NotDataReason::Blocks.describe(),
+        )),
+        K::INTERP_EXPR => {
+            if let Some(msg) = policy.interp_error() {
+                return Err(err(usize::from(n.text_range().start()), msg));
+            }
+            Ok(())
+        }
+        K::INLINE_FORM | K::BLOCK_FORM => {
+            if is_interpolation(n) {
+                if let Some(msg) = policy.interp_error() {
+                    return Err(err(usize::from(n.text_range().start()), msg));
+                }
+            } else if policy.rejects_non_data()
+                && let Some(slot) = slot_of(n)
+            {
+                let cst = CstSlot::cast(slot.clone()).expect("a SLOT node");
+                match cst.mark() {
+                    CstSlotMark::Hole => {
+                        return Err(err(
+                            usize::from(slot.text_range().start()),
+                            NotDataReason::Hole.describe(),
+                        ));
+                    }
+                    CstSlotMark::TypeSeat => {
+                        return Err(err(
+                            usize::from(slot.text_range().start()),
+                            NotDataReason::TypeSeat.describe(),
+                        ));
+                    }
+                    CstSlotMark::NameTag => {}
+                }
+            }
+            Ok(())
+        }
+        _ => Ok(()),
+    }
 }
 
 /// Lowers a run of syntax elements representing a single value.
@@ -882,6 +1088,7 @@ fn lower_single_value_from_children(
     raw_scalars: bool,
     expand_dotted: bool,
     fallback_offset: usize,
+    policy: DataPolicy,
 ) -> Result<Value> {
     let elements: Vec<SyntaxElement> = elements.into_iter().collect();
     let mut non_trivia_indices: Vec<usize> = Vec::new();
@@ -914,7 +1121,7 @@ fn lower_single_value_from_children(
                 let name = name_token.text();
                 let args_node = args_elem.as_node().unwrap();
                 let raw_args = name == "string";
-                let mut args = lower_call_args(args_node, raw_args, expand_dotted)?;
+                let mut args = lower_call_args(args_node, raw_args, expand_dotted, policy)?;
                 let start = usize::from(name_token.text_range().start());
                 let end = usize::from(args_elem.text_range().end());
                 args.set_span(tomet_span::Span::new(start, end));
@@ -950,6 +1157,9 @@ fn lower_single_value_from_children(
                     "an expression cannot be a key",
                 ));
             }
+            if let Some(n) = first.as_node() {
+                check_non_data_node(n, policy)?;
+            }
             return Err(err(pos, "expected ',' or a newline between entries"));
         }
     }
@@ -959,26 +1169,33 @@ fn lower_single_value_from_children(
         match elem {
             SyntaxElement::Node(n) => match n.kind() {
                 K::ERROR => return Err(lower_error(n)),
-                K::CONTENT => return Ok(Value::Blocks(lower_content(n)?)),
+                K::CONTENT => {
+                    check_non_data_node(n, policy)?;
+                    return Ok(Value::Blocks(lower_content(n)?));
+                }
                 K::SLOT => {
                     return Ok(Value::Scalar(tomet_scalar::Scalar::Text(
                         n.text().to_string(),
                     )));
                 }
                 K::INLINE_FORM | K::BLOCK_FORM => {
+                    check_non_data_node(n, policy)?;
                     return if is_interpolation(n) {
                         Ok(Value::Interp(crate::interp::lower_interpolation(n)?))
                     } else if let Some(slot) = slot_of(n) {
                         lower_slot(&slot).map(LoweredSlot::into_value)
                     } else {
-                        Ok(Value::Element(Box::new(lower_element(n)?)))
+                        Ok(Value::Element(Box::new(lower_element_with(n, policy)?)))
                     };
                 }
-                K::INTERP_EXPR => return Ok(Value::Interp(crate::interp::lower_interpolation(n)?)),
+                K::INTERP_EXPR => {
+                    check_non_data_node(n, policy)?;
+                    return Ok(Value::Interp(crate::interp::lower_interpolation(n)?));
+                }
                 // A bare `(a, b)` or `(a, k: v)` is a tuple: a value has no infix
                 // arithmetic, so no parenthesis here can group anything.
                 K::ARGS => {
-                    return Ok(Value::Tuple(lower_paren_value_with(n, expand_dotted)?));
+                    return Ok(Value::Tuple(lower_paren_value(n, expand_dotted, policy)?));
                 }
                 _ => {}
             },
@@ -1044,7 +1261,12 @@ fn lower_single_value_from_children(
 }
 
 /// Lowers call arguments inside an `ARGS` node `(...)`.
-fn lower_call_args(args_node: &SyntaxNode, raw_args: bool, expand_dotted: bool) -> Result<Tuple> {
+fn lower_call_args(
+    args_node: &SyntaxNode,
+    raw_args: bool,
+    expand_dotted: bool,
+    policy: DataPolicy,
+) -> Result<Tuple> {
     let closed = args_node
         .children_with_tokens()
         .any(|e| e.kind() == K::R_PAREN);
@@ -1055,7 +1277,15 @@ fn lower_call_args(args_node: &SyntaxNode, raw_args: bool, expand_dotted: bool) 
         ));
     }
 
-    lower_tuple_entries_with(args_node, false, true, raw_args, false, expand_dotted)
+    lower_tuple_entries_with(
+        args_node,
+        false,
+        true,
+        raw_args,
+        false,
+        expand_dotted,
+        policy,
+    )
 }
 
 /// Unescapes a `"..."` string literal.
