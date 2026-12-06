@@ -8,9 +8,11 @@
 //!   their entries (or their top-level seat) are marked `optional: true` (or have a `default`),
 //!   or the attribute declaration is empty (`::attr()`).
 //! - **Body and nested maps** (`MapSchema`): fixed named keys (`key: ...`) are required unless
-//!   their value schema is a [`SeatSpec`] with `optional: true` or a `default`. Dynamic keys
-//!   (`<$type>: <schema>`) accept any key matching `<$type>` that is not already a fixed key.
-//!   Maps without a dynamic key are closed: unrecognized keys produce [`Diagnostic::UnknownKey`].
+//!   their value schema is optional — either a [`SeatSpec`] with `optional: true` or a
+//!   `default`, or a [`TupleSchema`] whose entries are all optional
+//!   ([`TupleSchema::is_all_optional`], including empty `()`). Dynamic keys (`<$type>: <schema>`)
+//!   accept any key matching `<$type>` that is not already a fixed key. Maps without a dynamic key
+//!   are closed: unrecognized keys produce [`Diagnostic::UnknownKey`].
 
 use std::fmt;
 
@@ -114,7 +116,8 @@ impl TupleSchema {
 
     /// Returns `(min_positional, max_positional)` for fixed/mixed tuples.
     ///
-    /// Trailing positional items marked optional (or carrying a `default`) may be omitted.
+    /// Trailing optional positional items (marked `optional: true`, carrying a `default`,
+    /// or all-optional tuples) may be omitted.
     pub fn positional_arity(&self) -> (usize, usize) {
         let max = self.positional.len();
         let min = self
@@ -139,11 +142,17 @@ pub enum ValueSchema {
     LiteralCall { head: String, args: Tuple },
 }
 
+/// Returns `true` when a value schema may be omitted from a parent map or trailing positional slot.
 pub(crate) fn value_schema_is_optional(schema: &ValueSchema) -> bool {
-    matches!(
-        schema,
-        ValueSchema::Seat(spec) if spec.optional || spec.default.is_some()
-    )
+    match schema {
+        ValueSchema::Seat(spec) => {
+            spec.optional
+                || spec.default.is_some()
+                || matches!(&spec.ty, SeatType::Tuple(tuple) if tuple.is_all_optional())
+        }
+        ValueSchema::Tuple(tuple) => tuple.is_all_optional(),
+        ValueSchema::Literal(_) | ValueSchema::LiteralCall { .. } => false,
+    }
 }
 
 impl fmt::Display for ValueSchema {
@@ -241,7 +250,10 @@ pub fn validate_ctmt_against_schema(
     // 1. Validate custom header attributes.
     let mut doc_attrs: Vec<(String, Value, Span)> = Vec::new();
     for decl in &doc.header {
-        if !matches!(classify_declaration_lenient(decl), ElementKind::Declaration(_)) {
+        if !matches!(
+            classify_declaration_lenient(decl),
+            ElementKind::Declaration(_)
+        ) {
             let val = declaration_value(decl);
             doc_attrs.push((decl.name.to_string(), val, decl.span));
         }
@@ -338,11 +350,7 @@ fn extract_ctmt_schema_with_errors(
             _ => {
                 let raw_val = declaration_value(decl);
                 let schema = extract_value_schema(&raw_val, decl.span, errors);
-                let optional = match &schema {
-                    ValueSchema::Seat(spec) => spec.optional || spec.default.is_some(),
-                    ValueSchema::Tuple(tuple) => tuple.is_all_optional(),
-                    _ => false,
-                };
+                let optional = value_schema_is_optional(&schema);
                 header_attrs.push(HeaderAttrSchema {
                     name: decl.name.to_string(),
                     value: schema,
@@ -477,11 +485,7 @@ fn extract_map_schema(tuple: &Tuple, span: Span, errors: &mut Vec<Diagnostic>) -
     tuple_schema.named
 }
 
-fn check_map_schema_bindings(
-    map: &MapSchema,
-    bindings: &Bindings,
-    errors: &mut Vec<Diagnostic>,
-) {
+fn check_map_schema_bindings(map: &MapSchema, bindings: &Bindings, errors: &mut Vec<Diagnostic>) {
     for (_, entry) in &map.fixed {
         check_value_schema_bindings(&entry.schema, bindings, errors);
     }
@@ -653,7 +657,15 @@ fn validate_map_entries(
                 bindings,
                 errors,
             );
-            validate_value(doc_val, val_schema, &child_path, kind, span, bindings, errors);
+            validate_value(
+                doc_val,
+                val_schema,
+                &child_path,
+                kind,
+                span,
+                bindings,
+                errors,
+            );
         } else {
             errors.push(Diagnostic::UnknownKey {
                 key: child_path,
@@ -1580,5 +1592,286 @@ entry: <$enum(
             Diagnostic::UnknownConstructor { name, unbound_namespace: None, .. }
             if name == "catasto.missing_named"
         ));
+    }
+
+    #[test]
+    fn optional_nested_tuples_allow_omitting_nested_sections_and_empty_body() {
+        let bp = parse_ctmt(
+            r#"::kind(blueprint)
+::blueprint(site-config)
+::flag()
+::extra(infobox: (enable: <$bool(optional: true)>))
+
+ui: (
+  infobox: (
+    enable: <$bool(optional: true)>
+    title: <$string(default: "Note")>
+  )
+  strings: (
+    read_more: <$string(optional: true)>
+    back: <$string(optional: true)>
+  )
+  markers: (
+    enable: <$bool(optional: true)>
+    custom: (
+      <$string(optional: true)>: <$string>
+    )
+  )
+)
+empty_section: ()
+"#,
+        );
+        let schema = extract_ctmt_blueprint_schema(&bp).expect("schema");
+        assert!(schema.header_attrs[0].optional);
+        assert!(schema.header_attrs[1].optional);
+        assert!(schema.body.fixed[0].1.optional); // ui
+        assert!(schema.body.fixed[1].1.optional); // empty_section
+        assert!(schema.body.is_all_optional());
+
+        let bindings = Bindings::default();
+        let empty_body = parse_ctmt("::kind(site-config)\n");
+        assert!(
+            validate_ctmt_against_blueprint(&empty_body, &bp, &bindings).is_empty(),
+            "empty body should satisfy all-optional nested tuples"
+        );
+
+        let partial = parse_ctmt(
+            r#"::kind(site-config)
+
+ui: (
+  infobox: ()
+  markers: (
+    enable: true
+    custom: (
+      star: "*"
+    )
+  )
+)
+"#,
+        );
+        let errs = validate_ctmt_against_blueprint(&partial, &bp, &bindings);
+        assert!(errs.is_empty(), "{errs:?}");
+
+        let dotted = parse_ctmt(
+            r#"::kind(site-config)
+
+ui.infobox.enable: false
+ui.strings.read_more: "More"
+empty_section: ()
+"#,
+        );
+        let errs = validate_ctmt_against_blueprint(&dotted, &bp, &bindings);
+        assert!(errs.is_empty(), "{errs:?}");
+    }
+
+    #[test]
+    fn optional_nested_tuples_still_validate_contents_when_present() {
+        let bp = parse_ctmt(
+            r#"::kind(blueprint)
+::blueprint(site-config)
+
+ui: (
+  infobox: (
+    enable: <$bool(optional: true)>
+  )
+  strings: (
+    back: <$string(optional: true)>
+  )
+  markers: (
+    custom: (
+      <$string(optional: true)>: (
+        symbol: <$string>
+        label: <$string(optional: true)>
+      )
+    )
+  )
+)
+empty_section: ()
+"#,
+        );
+        let bindings = Bindings::default();
+
+        let bad = parse_ctmt(
+            r#"::kind(site-config)
+
+ui: (
+  infobox: (
+    enable: "yes"
+    typo: true
+  )
+  strings: 42
+  markers: (
+    custom: (
+      star: (
+        label: "Star"
+      )
+    )
+  )
+)
+empty_section: ("unexpected")
+"#,
+        );
+        let errs = validate_ctmt_against_blueprint(&bad, &bp, &bindings);
+        assert_eq!(errs.len(), 5, "{errs:?}");
+        assert!(matches!(
+            &errs[0],
+            Diagnostic::InvalidBlueprintValue { path, .. } if path == "ui.infobox.enable"
+        ));
+        assert!(matches!(
+            &errs[1],
+            Diagnostic::UnknownKey { key, .. } if key == "ui.infobox.typo"
+        ));
+        assert!(matches!(
+            &errs[2],
+            Diagnostic::InvalidBlueprintValue { path, .. } if path == "ui.strings"
+        ));
+        assert!(matches!(
+            &errs[3],
+            Diagnostic::MissingRequiredKey { key, .. } if key == "ui.markers.custom.star.symbol"
+        ));
+        assert!(matches!(
+            &errs[4],
+            Diagnostic::InvalidBlueprintValue { path, .. } if path == "empty_section"
+        ));
+    }
+
+    #[test]
+    fn nested_tuple_with_required_key_reports_missing_required_key_when_omitted() {
+        let bp = parse_ctmt(
+            r#"::kind(blueprint)
+::blueprint(site-config)
+
+ui: (
+  infobox: (
+    enable: <$bool(optional: true)>
+  )
+  theme: (
+    name: <$string>
+    accent: <$string(optional: true)>
+  )
+)
+plugins: (
+  registry: (
+    <$string>: <$string>
+  )
+)
+lists: (
+  tags: (<$string>)
+)
+"#,
+        );
+        let bindings = Bindings::default();
+
+        let empty_body = parse_ctmt("::kind(site-config)\n");
+        let errs = validate_ctmt_against_blueprint(&empty_body, &bp, &bindings);
+        assert_eq!(errs.len(), 3, "{errs:?}");
+        assert!(matches!(
+            &errs[0],
+            Diagnostic::MissingRequiredKey { key, .. } if key == "ui"
+        ));
+        assert!(matches!(
+            &errs[1],
+            Diagnostic::MissingRequiredKey { key, .. } if key == "plugins"
+        ));
+        assert!(matches!(
+            &errs[2],
+            Diagnostic::MissingRequiredKey { key, .. } if key == "lists"
+        ));
+
+        let missing_inner_sections = parse_ctmt(
+            r#"::kind(site-config)
+
+ui: (
+  infobox: (
+    enable: true
+  )
+)
+plugins: ()
+lists: ()
+"#,
+        );
+        let errs = validate_ctmt_against_blueprint(&missing_inner_sections, &bp, &bindings);
+        assert_eq!(errs.len(), 3, "{errs:?}");
+        assert!(matches!(
+            &errs[0],
+            Diagnostic::MissingRequiredKey { key, .. } if key == "ui.theme"
+        ));
+        assert!(matches!(
+            &errs[1],
+            Diagnostic::MissingRequiredKey { key, .. } if key == "plugins.registry"
+        ));
+        assert!(matches!(
+            &errs[2],
+            Diagnostic::MissingRequiredKey { key, .. } if key == "lists.tags"
+        ));
+
+        let missing_leaf = parse_ctmt(
+            r#"::kind(site-config)
+
+ui: (
+  theme: ()
+)
+plugins: (
+  registry: ()
+)
+lists: (
+  tags: ()
+)
+"#,
+        );
+        let errs = validate_ctmt_against_blueprint(&missing_leaf, &bp, &bindings);
+        assert_eq!(errs.len(), 1, "{errs:?}");
+        assert!(matches!(
+            &errs[0],
+            Diagnostic::MissingRequiredKey { key, .. } if key == "ui.theme.name"
+        ));
+
+        let ok = parse_ctmt(
+            r#"::kind(site-config)
+
+ui: (
+  theme: (
+    name: "dark"
+  )
+)
+plugins: (
+  registry: (
+    core: "https://example.com"
+  )
+)
+lists: (
+  tags: ("docs")
+)
+"#,
+        );
+        assert!(validate_ctmt_against_blueprint(&ok, &bp, &bindings).is_empty());
+    }
+
+    #[test]
+    fn trailing_optional_nested_tuple_in_positional_tuple_may_be_omitted() {
+        let bp = parse_ctmt(
+            r#"::kind(blueprint)
+::blueprint(demo)
+
+rule: (<$string>, (strict: <$bool(optional: true)>))
+"#,
+        );
+        let bindings = Bindings::default();
+
+        let omitted = parse_ctmt("::kind(demo)\n\nrule: (\"alpha\")\n");
+        assert!(validate_ctmt_against_blueprint(&omitted, &bp, &bindings).is_empty());
+
+        let present_ok = parse_ctmt("::kind(demo)\n\nrule: (\"alpha\", (strict: true))\n");
+        assert!(validate_ctmt_against_blueprint(&present_ok, &bp, &bindings).is_empty());
+
+        let present_bad = parse_ctmt("::kind(demo)\n\nrule: (\"alpha\", (strict: \"no\"))\n");
+        let errs = validate_ctmt_against_blueprint(&present_bad, &bp, &bindings);
+        assert!(
+            matches!(
+                errs.as_slice(),
+                [Diagnostic::InvalidBlueprintValue { path, .. }] if path == "rule[1].strict"
+            ),
+            "{errs:?}"
+        );
     }
 }
