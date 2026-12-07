@@ -4,20 +4,34 @@
 //! syntax for values, maps and sequences. This is the crate to depend on when
 //! using cotomet from Rust.
 //!
-//! - Top-level serde support is provided by `serde_cotomet`: [`from_str`],
-//!   [`from_str_with_header`], and [`to_string`] read and write Rust types as cotomet.
 //! - [`parse_file`] reads standalone `.ctmt` data files (declarations, `key: value` entries,
 //!   `name { ... }` scopes, and bare dotted keys expanded into nested `Tuple`s) into a
 //!   pure 4-variant [`File`] (`Scalar`, `Tuple`, `Call`, `Element`), rejecting expressions
 //!   (`$...`), type seats (`<$...>`), holes (`<?...>`), and block content (`[...]`).
 //! - [`parse_file_with_expressions`] reads `.ctmt` files into [`tomet_ast::File<tomet_ast::Value>`]
 //!   for expression evaluation, formatting, or blueprint validation.
-//! - [`eval`] evaluates `{$ macro... }` and `{$ var... }` expressions in `.ctmt`
-//!   files when the optional `eval` feature is enabled.
+//! - [`mod@print`] and [`print_value`] (from `cotomet-print`, always available without `serde`)
+//!   render pure cotomet [`Value`]s back into `.ctmt` data text with `name { ... }`
+//!   scope expansion.
+//!
+//! =[ Features ]
+//!
+//! Default features: `default = ["serde"]`.
+//!
+//! - **serde** (default, via `serde_cotomet`): `from_str`, `from_str_with_header`,
+//!   `from_value`, `to_string`, `to_value`, `SerdeError`, and `SerdeValue`.
+//! - **edit** (opt-in, via `cotomet-edit`): `edit::{Document, EditError}` for
+//!   comment- and format-preserving CST edits, plus `edit::{apply, ApplyError}` when
+//!   combined with `serde`.
+//! - **eval** (opt-in, via `cotomet-eval`): `eval` for evaluating `{$ macro... }` and
+//!   `{$ var... }` expressions in `.ctmt` files.
 
+pub use cotomet_print as print;
+pub use cotomet_print::print_value;
+#[cfg(feature = "serde")]
 pub use serde_cotomet::{
     Error as SerdeError, Value as SerdeValue, from_str, from_str_with_header, from_value,
-    print_value, to_string, to_value,
+    to_string, to_value,
 };
 pub use tomet_ast::cotomet::{NotData, NotDataReason, Tuple, TupleEntry, Value};
 pub use tomet_ast::{Declaration, DuplicateKey, Element, Name, PlainValue};
@@ -26,6 +40,68 @@ pub use tomet_scalar::Scalar;
 
 /// A parsed standalone cotomet data file (`.ctmt`) whose body holds pure cotomet [`Value`]s.
 pub type File = tomet_ast::File<Value>;
+
+/// Comment- and format-preserving CST editor for `.ctmt` documents (opt-in feature `edit`).
+#[cfg(feature = "edit")]
+pub mod edit {
+    pub use cotomet_edit::{Document, EditError};
+
+    /// Error returned by [`apply`] when serializing a Rust value or applying it to a [`Document`].
+    #[cfg(feature = "serde")]
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub enum ApplyError {
+        /// Serializing the Rust value into a cotomet [`crate::Value`] failed.
+        Serde(crate::SerdeError),
+        /// Applying the serialized value onto the [`Document`] failed.
+        Edit(EditError),
+    }
+
+    #[cfg(feature = "serde")]
+    impl std::fmt::Display for ApplyError {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            match self {
+                Self::Serde(err) => err.fmt(f),
+                Self::Edit(err) => err.fmt(f),
+            }
+        }
+    }
+
+    #[cfg(feature = "serde")]
+    impl std::error::Error for ApplyError {
+        fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+            match self {
+                Self::Serde(err) => Some(err),
+                Self::Edit(err) => Some(err),
+            }
+        }
+    }
+
+    #[cfg(feature = "serde")]
+    impl From<crate::SerdeError> for ApplyError {
+        fn from(err: crate::SerdeError) -> Self {
+            Self::Serde(err)
+        }
+    }
+
+    #[cfg(feature = "serde")]
+    impl From<EditError> for ApplyError {
+        fn from(err: EditError) -> Self {
+            Self::Edit(err)
+        }
+    }
+
+    /// Serializes `value` via [`crate::to_value`] and applies it in place onto `doc`,
+    /// preserving leading declarations, comments, and formatting on untouched entries.
+    #[cfg(feature = "serde")]
+    pub fn apply<T: serde::Serialize + ?Sized>(
+        doc: &mut Document,
+        value: &T,
+    ) -> std::result::Result<(), ApplyError> {
+        let target = crate::to_value(value)?;
+        doc.apply_value(&target)?;
+        Ok(())
+    }
+}
 
 #[cfg(feature = "eval")]
 pub use cotomet_eval as eval;
@@ -558,6 +634,28 @@ empty {}
     }
 
     #[test]
+    fn print_exports_work_without_serde() {
+        let doc = map(&[
+            (
+                "book",
+                map(&[("title", text("Guide")), ("lang", text("en"))]),
+            ),
+            (
+                "tags",
+                Value::Tuple(Tuple::from_unnamed([text("a"), text("b")])),
+            ),
+        ]);
+        let printed = print_value(&doc);
+        assert_eq!(
+            printed,
+            "book {\n  title: Guide\n  lang: en\n}\ntags: (a, b)"
+        );
+        assert_eq!(print::print_inline_value(&text("hi")), "hi");
+        assert_eq!(parse_file(&printed).unwrap().body, doc);
+    }
+
+    #[cfg(feature = "serde")]
+    #[test]
     fn facade_serde_round_trip_and_headers() {
         use std::collections::BTreeMap;
 
@@ -580,5 +678,98 @@ lang:  en
 
         let printed = to_string(&doc).unwrap();
         assert_eq!(from_str::<BTreeMap<String, String>>(&printed).unwrap(), doc);
+    }
+
+    #[cfg(feature = "edit")]
+    #[test]
+    fn edit_feature_updates_document_without_serde() {
+        let src = "// header comment\nbook {\n  title: \"Old\" // keep comment\n  lang:  en\n}\n";
+        let mut doc = edit::Document::parse(src).unwrap();
+        doc.set(&["book", "title"], text("New")).unwrap();
+        assert_eq!(
+            doc.as_str(),
+            "// header comment\nbook {\n  title: New // keep comment\n  lang:  en\n}\n"
+        );
+    }
+
+    #[cfg(all(feature = "edit", feature = "serde"))]
+    #[test]
+    fn edit_apply_round_trips_serde_struct_preserving_comments_and_formatting() {
+        use serde::{Deserialize, Serialize};
+
+        #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+        struct Book {
+            title: String,
+            lang: String,
+        }
+
+        #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+        struct Markers {
+            enable: bool,
+            color: String,
+        }
+
+        #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+        struct Ui {
+            markers: Markers,
+            chips: Vec<String>,
+        }
+
+        #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+        struct Settings {
+            book: Book,
+            ui: Ui,
+            refresh_ms: Option<u32>,
+        }
+
+        let src = r##"::kind(shelf, version: "0.1.0")
+
+// Book metadata
+book {
+  title: "Initial Docs" // inline title comment
+  lang:  en
+}
+
+// UI settings
+ui.markers.enable: true
+ui.markers.color:  "#f97316"
+ui.chips:          (status, author)
+refresh_ms:        500
+"##;
+
+        let mut doc = edit::Document::parse(src).unwrap();
+        let mut settings: Settings = from_str(doc.as_str()).unwrap();
+
+        settings.book.title = "Updated Docs".to_string();
+        settings.ui.markers.enable = false;
+        settings.ui.chips.push("updated".to_string());
+
+        edit::apply(&mut doc, &settings).unwrap();
+
+        let edited = doc.as_str();
+        assert!(
+            edited.contains("::kind(shelf, version: \"0.1.0\")"),
+            "{edited}"
+        );
+        assert!(edited.contains("// Book metadata"), "{edited}");
+        assert!(
+            edited.contains("title: \"Updated Docs\" // inline title comment"),
+            "{edited}"
+        );
+        assert!(edited.contains("lang:  en"), "{edited}");
+        assert!(edited.contains("// UI settings"), "{edited}");
+        assert!(edited.contains("ui.markers.enable: false"), "{edited}");
+        assert!(
+            edited.contains("ui.markers.color:  \"#f97316\""),
+            "{edited}"
+        );
+        assert!(edited.contains("refresh_ms:        500"), "{edited}");
+
+        assert_eq!(from_str::<Settings>(edited).unwrap(), settings);
+
+        // Non-map root values fail cleanly via ApplyError::Edit(EditError::NonMapRoot).
+        let err = edit::apply(&mut doc, &42_i32).unwrap_err();
+        assert_eq!(err, edit::ApplyError::Edit(edit::EditError::NonMapRoot));
+        assert!(!err.to_string().is_empty());
     }
 }

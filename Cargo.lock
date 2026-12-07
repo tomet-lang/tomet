@@ -237,12 +237,29 @@ checksum = "baf0a07a401f374238ab8e2f11a104d2851bf9ce711ec69804834de8af45c7af"
 name = "cotomet"
 version = "0.5.0"
 dependencies = [
+ "cotomet-edit",
  "cotomet-eval",
+ "cotomet-print",
+ "serde",
  "serde_cotomet",
  "tomet-ast",
  "tomet-ast-parser",
  "tomet-scalar",
  "tomet-span",
+]
+
+[[package]]
+name = "cotomet-edit"
+version = "0.5.0"
+dependencies = [
+ "cotomet-print",
+ "tomet-ast",
+ "tomet-ast-parser",
+ "tomet-cst",
+ "tomet-cst-parser",
+ "tomet-scalar",
+ "tomet-span",
+ "tomet-spelling",
 ]
 
 [[package]]
@@ -257,6 +274,17 @@ dependencies = [
  "tomet-position",
  "tomet-scalar",
  "tomet-span",
+]
+
+[[package]]
+name = "cotomet-print"
+version = "0.5.0"
+dependencies = [
+ "tomet-ast",
+ "tomet-ast-parser",
+ "tomet-scalar",
+ "tomet-span",
+ "tomet-spelling",
 ]
 
 [[package]]
@@ -1038,6 +1066,7 @@ dependencies = [
 name = "serde_cotomet"
 version = "0.5.0"
 dependencies = [
+ "cotomet-print",
  "serde",
  "tomet-ast",
  "tomet-ast-parser",

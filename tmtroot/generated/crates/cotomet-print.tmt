@@ -1,0 +1,94 @@
+::kind(api)
+::meta(
+  crate:        cotomet-print
+  dependencies: (tomet-ast, tomet-ast-parser, tomet-scalar, tomet-span, tomet-spelling)
+  dependents:   (cotomet, cotomet-edit, serde_cotomet)
+)
+
+=[ cotomet-print ]
+
+==[ cotomet-print ]
+
+Pure, `serde`-free printer that renders \[`Value`\]s back into cotomet (`.ctmt`)
+data text.
+
+- A top-level tuple whose entries all have keys is written as a root scope
+
+(no enclosing parentheses): scalar, list, call, and element entries render as
+`key: value`, empty tuples render as `key: ()`, and non-empty nested all-named
+maps render as 2-space indented `name { ... }` scope blocks recursively.
+
+- Any other tuple (positional, mixed, or nested inside parentheses) renders inline
+
+as `( ... )`, with `key: value` for a named entry and the value alone for an
+unnamed one. Calls render as `name( ... )` and embedded elements as `@name` or
+`@name( ... )`.
+
+- Map keys are spelled via \[`tomet_spelling::write_key`\] (keeping numeric keys
+
+like `1.0` and value keywords like `true` bare while quoting dotted keys like
+`"a.tmt"`), and scope heads are spelled via \[`tomet_spelling::write_scope_head`\]
+(bare only for non-dotted identifiers, quoting `"a.tmt"`, `"1.0"`, `"a/b"`, etc.,
+because `ScopeHead` accepts only an identifier or a string literal).
+
+==[ Key Functions ]
+
+- `print_value`: Render a top-level \[`Value`\] as a root scope or inline value.
+- `print_inline_value`: Render any \[`Value`\] in inline form (`(...)`, scalar, call, element).
+- `print_tuple_entry`: Render one \[`TupleEntry`\] in inline tuple syntax.
+- `print_scope_entries`: Render named entries of a \[`Tuple`\] as indented scope lines.
+- `print_scope_entry`: Render a single named entry in scope syntax with leading indentation.
+- `print_scope_block`: Render a `name { ... }` scope block relative to its opening line.
+
+==[ Functions ]
+
+===[ fn print_value ]
+
+Render a top-level \[`Value`\] into cotomet data text.
+
+- An empty \[`Tuple`\] produces `""`.
+- A non-empty all-named \[`Tuple`\] is emitted as root scope entries without
+
+enclosing parentheses, expanding nested non-empty all-named maps into
+2-space indented `name { ... }` scope blocks recursively.
+
+- Any other \[`Value`\] is emitted inline via \[`print_inline_value`\].
+
+===[ fn print_inline_value ]
+
+Render any \[`Value`\] in inline form without expanding maps into `name { ... }`
+scope blocks.
+
+Tuples render as `( ... )` (with `()` for an empty tuple), scalars via
+\[`tomet_spelling::write_scalar`\], calls as `name( ... )`, and embedded elements
+as `@name` or `@name( ... )`.
+
+===[ fn print_tuple_entry ]
+
+Render a single \[`TupleEntry`\] in inline tuple syntax (`key: value` for a named
+entry, or `value` alone for an unnamed entry).
+
+===[ fn print_scope_entries ]
+
+Render the named entries of `tuple` as scope lines at indentation depth `indent`
+(2 spaces per level).
+
+Non-empty all-named child maps are expanded into `name { ... }` scope blocks
+recursively; all other values (including empty tuples) are rendered inline as
+`key: value`.
+
+===[ fn print_scope_entry ]
+
+Render a single named entry `(key, value)` in a scope context at indentation
+depth `indent` (including `2 * indent` leading spaces on the first line).
+
+If `value` is a non-empty all-named \[`Tuple`\], this emits an indented
+`scope_head { ... }` block; otherwise it emits `<indent>key: <inline_value>`.
+
+===[ fn print_scope_block ]
+
+Render a `name { ... }` scope block at `indent` relative to the enclosing line.
+
+The opening `name {` has no leading indentation, interior entries are indented
+by `indent + 1`, and the closing `}` is indented by `indent`. An empty `tuple`
+renders as `name {}`.

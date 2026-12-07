@@ -1,0 +1,19 @@
+[package]
+name                 = "cotomet-edit"
+version.workspace    = true
+edition.workspace    = true
+license.workspace    = true
+repository.workspace = true
+description          = "Comment- and format-preserving CST editor for cotomet (.ctmt) data documents."
+
+[dependencies]
+cotomet-print    = { workspace = true }
+tomet-ast        = { workspace = true }
+tomet-ast-parser = { workspace = true }
+tomet-cst        = { workspace = true }
+tomet-cst-parser = { workspace = true }
+tomet-scalar     = { workspace = true }
+tomet-spelling   = { workspace = true }
+
+[dev-dependencies]
+tomet-span = { workspace = true }

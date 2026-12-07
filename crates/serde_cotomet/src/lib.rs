@@ -12,13 +12,14 @@
 //!
 //! - **Maps & Scopes**: `book { ... }`, `ui.markers { ... }`, and bare dotted keys
 //!   (`ui.markers.enable: true`) expand into nested tuples before deserialization.
-//!   When writing values out, [`to_string`] / [`print_value`] emit non-empty nested
-//!   all-named maps inside scope contexts as 2-space indented `name { ... }` blocks,
-//!   while empty tuples stay `key: ()` and positional/mixed tuples and call arguments
-//!   stay inline `(...)`. Literal map keys containing `.` (such as `"a.tmt"`) are
-//!   quoted so `to_string` -> `from_str` round-trips without unintended path
-//!   expansion, while numeric keys (`1.0`) stay bare in `key: value` entries and are
-//!   quoted when emitted as scope heads (`"1.0" { ... }`).
+//!   When writing values out, [`to_string`] / [`print_value`] delegate to
+//!   `cotomet_print` to emit non-empty nested all-named maps inside scope contexts
+//!   as 2-space indented `name { ... }` blocks, while empty tuples stay `key: ()`
+//!   and positional/mixed tuples and call arguments stay inline `(...)`. Literal map
+//!   keys containing `.` (such as `"a.tmt"`) are quoted so `to_string` -> `from_str`
+//!   round-trips without unintended path expansion, while numeric keys (`1.0`) stay
+//!   bare in `key: value` entries and are quoted when emitted as scope heads
+//!   (`"1.0" { ... }`).
 //! - **Structs**: deserialize from tuples with positional (unnamed) entries bound to
 //!   fields in declaration order followed by named entries (`(status, label: "Status")`).
 //! - **Enums**: unit variants map to bare text (`Point`), while newtype, tuple, and
@@ -48,12 +49,11 @@
 
 pub mod de;
 pub mod error;
-pub mod print;
 pub mod ser;
 
+pub use cotomet_print::print_value;
 pub use de::from_value;
 pub use error::{Error, Result, Segment};
-pub use print::print_value;
 pub use ser::to_value;
 pub use tomet_ast::cotomet::Value;
 
@@ -81,7 +81,7 @@ pub fn from_str_with_header<T: for<'de> serde::Deserialize<'de>>(
 /// Render `T` into cotomet data text via Serde.
 pub fn to_string<T: serde::Serialize + ?Sized>(value: &T) -> Result<String> {
     let v = ser::to_value(value)?;
-    Ok(print_value(&v))
+    Ok(cotomet_print::print_value(&v))
 }
 
 #[cfg(test)]

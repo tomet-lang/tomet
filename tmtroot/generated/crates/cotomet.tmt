@@ -1,7 +1,7 @@
 ::kind(api)
 ::meta(
   crate:        cotomet
-  dependencies: (cotomet-eval, serde_cotomet, tomet-ast, tomet-ast-parser, tomet-scalar, tomet-span)
+  dependencies: (cotomet-edit, cotomet-eval, cotomet-print, serde_cotomet, tomet-ast, tomet-ast-parser, tomet-scalar, tomet-span)
   dependents:   (tomet-cli, tomet-tests)
 )
 
@@ -13,10 +13,6 @@ The data language dual to tomet (`tmt` / `ctmt`): a lightweight, expressive
 syntax for values, maps and sequences. This is the crate to depend on when
 using cotomet from Rust.
 
-- Top-level serde support is provided by `serde_cotomet`: \[`from_str`\],
-
-\[`from_str_with_header`\], and \[`to_string`\] read and write Rust types as cotomet.
-
 - `parse_file` reads standalone `.ctmt` data files (declarations, `key: value` entries,
 
 `name { ... }` scopes, and bare dotted keys expanded into nested `Tuple`s) into a
@@ -27,9 +23,44 @@ pure 4-variant \[`File`\] (`Scalar`, `Tuple`, `Call`, `Element`), rejecting expr
 
 for expression evaluation, formatting, or blueprint validation.
 
-- `eval` evaluates `{$ macro... }` and `{$ var... }` expressions in `.ctmt`
+- `mod@print` and \[`print_value`\] (from `cotomet-print`, always available without `serde`)
 
-files when the optional `eval` feature is enabled.
+render pure cotomet \[`Value`\]s back into `.ctmt` data text with `name { ... }`
+scope expansion.
+
+==[ Features ]
+
+Default features: `default = ["serde"]`.
+
+- @strong[serde] \(default, via `serde_cotomet`): `from_str`, `from_str_with_header`,
+
+`from_value`, `to_string`, `to_value`, `SerdeError`, and `SerdeValue`.
+
+- @strong[edit] \(opt-in, via `cotomet-edit`): `edit::{Document, EditError}` for
+
+comment- and format-preserving CST edits, plus `edit::{apply, ApplyError}` when
+combined with `serde`.
+
+- @strong[eval] \(opt-in, via `cotomet-eval`): `eval` for evaluating `{$ macro... }` and
+
+`{$ var... }` expressions in `.ctmt` files.
+
+==[ Module edit ]
+
+Comment- and format-preserving CST editor for `.ctmt` documents (opt-in feature `edit`).
+
+===[ Enums ]
+
+====[ enum ApplyError ]
+
+Error returned by \[`apply`\] when serializing a Rust value or applying it to a \[`Document`\].
+
+===[ Functions ]
+
+====[ fn apply ]
+
+Serializes `value` via \[`crate::to_value`\] and applies it in place onto `doc`,
+preserving leading declarations, comments, and formatting on untouched entries.
 
 ==[ Module syntax ]
 

@@ -7,15 +7,21 @@ repository.workspace = true
 description          = "The crate to depend on when using cotomet, the data language dual to tomet, from Rust."
 
 [dependencies]
-cotomet-eval     = { workspace = true, optional = true }
-serde_cotomet    = { workspace = true }
+cotomet-print    = { workspace = true }
 tomet-ast        = { workspace = true }
 tomet-ast-parser = { workspace = true }
 tomet-scalar     = { workspace = true }
+#--- Optional ---
+cotomet-edit  = { workspace = true, optional = true }
+cotomet-eval  = { workspace = true, optional = true }
+serde         = { workspace = true, optional = true }
+serde_cotomet = { workspace = true, optional = true }
 
 [dev-dependencies]
 tomet-span = { workspace = true }
 
 [features]
-default = []
+default = ["serde"]
+serde   = ["dep:serde_cotomet", "dep:serde"]
+edit    = ["dep:cotomet-edit"]
 eval    = ["dep:cotomet-eval"]

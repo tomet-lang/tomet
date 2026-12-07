@@ -41,7 +41,7 @@ does not relax the rule to fit the change it wanted to make.
     5: ( "crates/tomet-config*", "crates/tomet-spec-derive" )
     4: ( "crates/tomet-validator*" )
     3: ( "crates/tomet-semantics*" )
-    2: ( "crates/tomet-syntax-*", "crates/serde_cotomet" )
+    2: ( "crates/tomet-syntax-*", "crates/cotomet-print", "crates/cotomet-edit", "crates/serde_cotomet" )
     1: ( "crates/tomet-base-*" )
     0: ( @crate(tree-sitter-tomet), @crate(tree-sitter-cotomet) )
   )
@@ -75,10 +75,12 @@ position are not syntax -- the AST carries a range on every node, and the tools 
 language server, extraction, the validators) never parse -- and they are below it because the syntax crates need them to say
 where an error is.
 
-@dir(crates/serde_cotomet) is listed by name in layer 2. cotomet is the data language dual to tomet.
-`serde_cotomet` reads and writes Rust types through serde, and depends on `tomet-ast` and `tomet-ast-parser`. It shares no prefix with the tomet syntax group.
+@dir(crates/cotomet-print), @dir(crates/cotomet-edit), and @dir(crates/serde_cotomet) are listed by name in layer 2. cotomet is the data language dual to tomet.
+`cotomet-print` renders pure cotomet `Value`s back to `.ctmt` data text without serde, depending only on `tomet-ast` and `tomet-spelling`.
+`cotomet-edit` performs comment- and format-preserving in-place CST edits on `.ctmt` files without serde, depending on `cotomet-print`, `tomet-ast`, `tomet-ast-parser`, `tomet-cst`, `tomet-cst-parser`, `tomet-scalar`, and `tomet-spelling`.
+`serde_cotomet` reads and writes Rust types through serde, and depends on `cotomet-print`, `tomet-ast`, and `tomet-ast-parser`. None of them share a prefix with the tomet syntax group.
 
-@dir(crates/cotomet) is the public facade over `serde_cotomet`, `cotomet-eval`, `tomet-ast`, and `tomet-ast-parser`. It sits in layer 7.
+@dir(crates/cotomet) is the public facade over `cotomet-print`, `cotomet-edit`, `serde_cotomet`, `cotomet-eval`, `tomet-ast`, and `tomet-ast-parser`. It sits in layer 7.
 
 @dir(crates/tomet-extract) and @dir(crates/tomet-query) are listed by name in layer 6. They are pure in-memory extraction and query
 engines rather than internal syntax or semantics producers, and their names carry no prefix shared with the producer groups.

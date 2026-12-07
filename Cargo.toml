@@ -31,6 +31,8 @@ members = [
   "crates/tomet-syntax-highlight",
   "crates/tomet-syntax-spelling",
   "crates/tomet-syntax-style",
+  "crates/cotomet-print",
+  "crates/cotomet-edit",
 
   #= Semantics -- classification/eval/resolve
   "crates/tomet-semantics",
@@ -135,6 +137,8 @@ tomet-sort     = { path = "crates/tomet-base-sort", version = "0.5.0" }
 tomet-span     = { path = "crates/tomet-base-span", version = "0.5.0" }
 tomet-type     = { path = "crates/tomet-base-type", version = "0.5.0" }
 #--- Syntax ---
+cotomet-edit     = { path = "crates/cotomet-edit", version = "0.5.0" }
+cotomet-print    = { path = "crates/cotomet-print", version = "0.5.0" }
 tomet-ast        = { path = "crates/tomet-syntax-ast", version = "0.5.0" }
 tomet-ast-parser = { path = "crates/tomet-syntax-ast-parser", version = "0.5.0" }
 tomet-cst        = { path = "crates/tomet-syntax-cst", version = "0.5.0" }

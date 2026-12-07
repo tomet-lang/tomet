@@ -1,0 +1,65 @@
+::kind(api)
+::meta(
+  crate:        cotomet-edit
+  dependencies: (cotomet-print, tomet-ast, tomet-ast-parser, tomet-cst, tomet-cst-parser, tomet-scalar, tomet-span, tomet-spelling)
+  dependents:   (cotomet)
+)
+
+=[ cotomet-edit ]
+
+==[ cotomet-edit ]
+
+Comment- and format-preserving CST editor for standalone cotomet (`.ctmt`)
+data documents.
+
+\[`Document`\] parses `.ctmt` source text into a lossless CST
+(\[`tomet_cst_parser::parse_cst_data_file`\]) validated by the pure cotomet
+AST parser (\[`tomet_ast_parser::parse_cotomet_file`\]), and performs targeted
+in-place edits that preserve leading `::declaration` headers, comments, blank
+lines, indentation, and formatting of untouched entries byte-for-byte.
+
+==[ Editing Semantics ]
+
+- @strong[Logical path resolution]: Unified with cotomet's bare dotted-key
+
+expansion so `a.b: 1`, `a { b: 1 }`, `a.b { c: 1 }`, and inline `a: (b: 1)`
+all resolve along the same logical key path. Quoted keys (`"a.b"`) and
+numeric keys (`1.0`) remain single-segment literal keys.
+
+- @strong[Updating existing keys (\[`Document::set`\])]: Updates only the value
+
+expression span on `MAP_ENTRY` targets (keeping key spelling, whitespace,
+and trailing inline `// comments`), and updates `SCOPE` blocks cleanly via
+\[`cotomet_print::print_scope_block`\] or `<key>: <inline_value>`.
+
+- @strong[Adding new keys (\[`Document::set`\])]: Inserts inside the deepest
+
+matching parent `SCOPE` (or inline `ARGS` tuple), after matching sibling
+dotted entries when all segments are bare identifiers (falling back to
+nested `SCOPE` syntax otherwise), or appends at EOF via `cotomet-print`.
+
+- @strong[Removing keys (\[`Document::remove`\])]: Removes matching entries cleanly
+
+without eating surrounding comments or blank lines, and recursively prunes
+parent `SCOPE`s left empty without interior comments.
+
+- @strong[Structural diffing (\[`Document::apply_value`\])]: Recursively diffs named
+
+maps against a target \[`Value`\], preserving untouched formatting and
+comments while synchronizing the document's value.
+
+==[ Structs ]
+
+===[ struct Document ]
+
+An editable pure cotomet (`.ctmt`) document backed by its source text and
+validated AST body.
+
+Unedited portions of the source — leading `::declaration` headers, comments,
+blank lines, alignment, and key spellings — are preserved 100% byte-identically.
+
+==[ Enums ]
+
+===[ enum EditError ]
+
+Errors returned when parsing or editing a cotomet \[`Document`\].
