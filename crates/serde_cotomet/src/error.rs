@@ -67,7 +67,7 @@ fn segment_text(key: &str) -> String {
     if key.contains('.') {
         tomet_spelling::quoted_text(key)
     } else {
-        tomet_spelling::cotomet_key_text(key)
+        tomet_spelling::key_text(key)
     }
 }
 

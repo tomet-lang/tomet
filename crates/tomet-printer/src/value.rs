@@ -766,7 +766,7 @@ mod tests {
         };
         assert_eq!(
             render_meta_declaration(&el, &cfg),
-            "::meta(\n  plain.key: 1\n  \"tmtroot/a b.tmt\": 2\n)"
+            "::meta(\n  \"plain.key\": 1\n  \"tmtroot/a b.tmt\": 2\n)"
         );
     }
 
@@ -857,8 +857,10 @@ mod tests {
         let single = render_meta_declaration(&el, &PrinterConfig::default());
         assert_eq!(
             single,
-            "::meta(id: doc-1, title: Guide, ui: (theme: dark, compact: true, colors: (bg: black, fg: white)), empty: (), a.tmt: (ok: true), 1.0: (v: 1))"
+            "::meta(id: doc-1, title: Guide, ui: (theme: dark, compact: true, colors: (bg: black, fg: white)), empty: (), \"a.tmt\": (ok: true), 1.0: (v: 1))"
         );
+        let reparsed_single = tomet_ast_parser::parse_file(&format!("{single}\n")).unwrap();
+        assert_eq!(reparsed_single.header[0].data, el.data);
 
         // Multiline `OnePerLine` emits 2-space indented `name { ... }` scopes and aligns/commas runs.
         let mut cfg = PrinterConfig::default();

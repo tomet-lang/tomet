@@ -689,4 +689,27 @@ mod tests {
             })
         );
     }
+
+    #[test]
+    fn quoted_dotted_keys_stay_literal_in_config() {
+        for src in [
+            "::format(element: (\"a.b\": (color: \"blue\", \"x.y\": 1)))\n",
+            "::format(element { \"a.b\" { color: \"blue\", \"x.y\": 1 } })\n",
+        ] {
+            let cfg = load_config_from_str(src).expect("parses quoted element key");
+            assert!(cfg.element("a").is_none(), "{src}");
+            let custom = cfg.element("a.b").expect("literal a.b element exists");
+            assert_eq!(
+                custom.custom.get("color"),
+                Some(&Value::Scalar(Scalar::Text("blue".into()))),
+                "{src}"
+            );
+            assert_eq!(
+                custom.custom.get("x.y"),
+                Some(&Value::Scalar(Scalar::Int(1))),
+                "{src}"
+            );
+            assert!(custom.custom.get("x").is_none(), "{src}");
+        }
+    }
 }

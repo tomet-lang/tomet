@@ -464,7 +464,7 @@ pub fn extract_metadata(src: &str) -> BTreeMap<String, String> {
             {
                 // `::meta(k: v)` holds the fields in its parentheses: `meta.k`.
                 for (k, v) in tuple.named() {
-                    map.insert(format!("meta.{k}"), value_to_string(v));
+                    insert_meta_value(&format!("meta.{k}"), v, &mut map);
                 }
             }
         });
@@ -476,13 +476,28 @@ pub fn extract_metadata(src: &str) -> BTreeMap<String, String> {
 fn collect_meta(data: &tomet_ast::Data, map: &mut BTreeMap<String, String>) {
     if let Some(entries) = data.value.as_ref().map(|v| v.pairs().collect::<Vec<_>>()) {
         for (k, v) in entries {
-            map.insert(format!("meta.{k}"), value_to_string(v));
+            insert_meta_value(&format!("meta.{k}"), v, map);
         }
     }
     if let Some(args) = &data.args {
         for (k, v) in args.named() {
-            map.insert(format!("meta.(args).{k}"), value_to_string(v));
+            insert_meta_value(&format!("meta.(args).{k}"), v, map);
         }
+    }
+}
+
+/// Flattens nested named maps into dotted `prefix.key` entries for [`extract_metadata`],
+/// keeping scalars, unnamed lists, and empty tuples at `prefix`.
+fn insert_meta_value(prefix: &str, value: &Value, map: &mut BTreeMap<String, String>) {
+    if let Value::Tuple(tuple) = value
+        && !tuple.is_empty()
+        && tuple.has_no_unnamed()
+    {
+        for (k, v) in tuple.named() {
+            insert_meta_value(&format!("{prefix}.{k}"), v, map);
+        }
+    } else {
+        map.insert(prefix.to_string(), value_to_string(value));
     }
 }
 
@@ -560,6 +575,40 @@ mod tests {
         let src = "::meta(author: Alice)\n\n#[Doc]\n";
         let map = extract_metadata(src);
         assert_eq!(map.get("meta.author"), Some(&"Alice".to_string()));
+    }
+
+    #[test]
+    fn test_extract_metadata_flattens_nested_dotted_and_scoped_fields() {
+        for src in [
+            "::meta(url.wiki: \"https://example.test\", tags: (rust, cli))\n\n#[Doc]\n",
+            "::meta(url { wiki: \"https://example.test\" }, tags: (rust, cli))\n\n#[Doc]\n",
+        ] {
+            let map = extract_metadata(src);
+            assert_eq!(
+                map.get("meta.url.wiki"),
+                Some(&"https://example.test".to_string()),
+                "{src}"
+            );
+            assert_eq!(map.get("meta.url"), None, "{src}");
+            assert_eq!(
+                map.get("meta.tags"),
+                Some(&"(rust, cli)".to_string()),
+                "{src}"
+            );
+        }
+
+        let elem_src = "@meta(url.wiki: \"https://args.test\"){ url.main: \"https://val.test\" }\n";
+        let elem_map = extract_metadata(elem_src);
+        assert_eq!(
+            elem_map.get("meta.url.main"),
+            Some(&"https://val.test".to_string())
+        );
+        assert_eq!(elem_map.get("meta.url"), None);
+        assert_eq!(
+            elem_map.get("meta.(args).url.wiki"),
+            Some(&"https://args.test".to_string())
+        );
+        assert_eq!(elem_map.get("meta.(args).url"), None);
     }
 
     #[test]

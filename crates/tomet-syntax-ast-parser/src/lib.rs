@@ -10,9 +10,10 @@
 //!    | [`parse_cotomet_file`], [`parse_cotomet_value`], [`parse_data_file_or_value`], and
 //!    | [`parse_cotomet_file_or_value`].
 //!   -| Bridges lossless CST parsing and typed AST representations in a single pass.
-//!   -| [`parse_value`] and [`parse_data_file`] (as well as their pure cotomet counterparts)
-//!    | both lower cotomet `name { ... }` scopes and bare dotted keys (`a.b: v`) into nested
-//!    | `Tuple`s while leaving `.tmt` markup ([`parse_file`]) keys unsplit.
+//!   -| [`parse_file`], [`parse_value`], and [`parse_data_file`] (as well as their pure cotomet
+//!    | counterparts) all lower `name { ... }` scopes and bare dotted keys (`a.b: v`) into nested
+//!    | `Tuple`s uniformly across `.tmt` and `.ctmt` (while quoted keys like `"a.b": v` and
+//!    | numeric keys like `1.0: v` stay unsplit).
 //! - (Nexus Errors)
 //!   -| Every entry point refuses a nexus (`@name`, a `::name` declaration, a `::name` connect)
 //!    | that has no primary group, `(args)` or `[content]`, with an error at the nexus: `@name`,
@@ -40,7 +41,7 @@ pub fn parse_file(src: &str) -> Result<tomet_ast::File> {
 /// document -- no headings, prose, or top-level elements).
 ///
 /// Supports `name { ... }` scopes and bare dotted-key expansion identically
-/// to [`parse_data_file`].
+/// to [`parse_file`] and [`parse_data_file`].
 pub fn parse_value(src: &str) -> Result<tomet_ast::Value> {
     let root = tomet_cst_parser::parse_cst_value(src);
     tomet_lowering::lower_value(&root).map_err(|e| e.located_in(src))
@@ -49,7 +50,7 @@ pub fn parse_value(src: &str) -> Result<tomet_ast::Value> {
 /// Parse an entire source string as a standalone cotomet data file (`.ctmt`),
 /// allowing expressions and type seats:
 /// optional `::declaration` header at the top, followed by `key: value` entries
-/// and `name { ... }` scopes (with bare dotted-key expansion).
+/// and `name { ... }` scopes (with unified bare dotted-key expansion).
 pub fn parse_data_file(src: &str) -> Result<tomet_ast::File<tomet_ast::Value>> {
     let root = tomet_cst_parser::parse_cst_data_file(src);
     tomet_lowering::lower_data_file(&root, src).map_err(|e| e.located_in(src))

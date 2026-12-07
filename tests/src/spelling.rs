@@ -228,14 +228,14 @@ fn a_cotomet_key_is_bare_exactly_when_cotomet_reads_it_bare() {
             tomet_ast_parser::parse_value(&format!("{key}: 1\n")),
             Ok(val) if val == expected
         );
-        match (tomet_spelling::is_bare_cotomet_key(&key), reads_bare) {
+        match (tomet_spelling::is_bare_key(&key), reads_bare) {
             (true, false) => wrong.push(format!("bare {key:?} is read as another cotomet value")),
             (false, true) => needless.push(format!("quoted {key:?} is read bare in cotomet")),
             _ => {}
         }
     }
-    assert_none("is_bare_cotomet_key, written bare", &wrong);
-    assert_none("is_bare_cotomet_key, quoted for nothing", &needless);
+    assert_none("is_bare_key (cotomet), written bare", &wrong);
+    assert_none("is_bare_key (cotomet), quoted for nothing", &needless);
 }
 
 #[test]

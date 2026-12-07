@@ -17,15 +17,11 @@ the parser reads is the truth and this crate states it once for every writer.
 
 `@name(`, an interpolation call's `$name(`.
 
-- `write_key` / \[`key_text`\]: a `.tmt` map key, bare when \[`is_bare_key`\] says the parser
+- `write_key` / \[`key_text`\]: a map key (shared across `.tmt` and `.ctmt`), bare when
 
-reads it as itself.
-
-- `write_cotomet_key` / \[`cotomet_key_text`\]: a cotomet (`.ctmt`) map key, bare when
-
-\[`is_bare_cotomet_key`\] says the parser reads it as a single unsplit key (quoting bare dotted
-names such as `"a.tmt"`, which otherwise expand into nested maps, while keeping numeric keys
-such as `1.0` bare).
+\[`is_bare_key`\] says the parser reads it as a single unsplit key (quoting bare dotted
+names such as `"a.tmt"`, which otherwise expand into nested maps, while keeping numeric
+keys such as `1.0` and value keywords such as `true` bare).
 
 - `write_scope_head` / \[`scope_head_text`\]: a `name { ... }` scope head, bare when
 
@@ -49,25 +45,17 @@ marker (` `` `) to avoid being read as a line marker or closing fence.
 
 ===[ fn is_bare_key ]
 
-Whether `key` is read back as itself when written without quotes in `.tmt`.
+Whether `key` is read back as a single unsplit key when written without quotes.
 
 A bare key is one of:
 
 - `true`, `false`, `none` or `auto`;
 - a number made of digits, or digits, a `.` and digits (`2024`, `1.0`);
-- a [name](is_name) (which in `.tmt` may contain `.`, such as `url.wiki`).
+- a non-dotted [name](is_name) (`a`, `a-b`, `a1`).
 
-A key with any other character, a non-ASCII letter included, is quoted.
-
-===[ fn is_bare_cotomet_key ]
-
-Whether `key` is read back as a single unsplit key when written without quotes in cotomet
-(`.ctmt` / `serde_cotomet`).
-
-Like \[`is_bare_key`\], except that bare dotted names (`a.b`, `a.1`, `true.a`) expand into
-nested maps during cotomet lowering and therefore must be quoted when meant as a single
-literal key. Numeric keys (`2024`, `1.0`) and value keywords (`true`, `false`, `none`, `auto`)
-are not split and stay bare.
+Bare dotted names (`a.b`, `a.1`, `true.a`) expand into nested maps during lowering across
+both `.tmt` and `.ctmt`, and therefore must be quoted when meant as a single literal key.
+A key with any other character, a non-ASCII letter included, is also quoted.
 
 ===[ fn is_bare_scope_head ]
 
@@ -88,19 +76,11 @@ and `.`, where each `.` has a name part right after it, and no run of digits tha
 
 ===[ fn write_key ]
 
-Writes a `.tmt` map key: bare when \[`is_bare_key`\], inside `"..."` otherwise.
+Writes a map key: bare when \[`is_bare_key`\], inside `"..."` otherwise.
 
 ===[ fn key_text ]
 
 \[`write_key`\] as an owned string.
-
-===[ fn write_cotomet_key ]
-
-Writes a cotomet (`.ctmt`) map key: bare when \[`is_bare_cotomet_key`\], inside `"..."` otherwise.
-
-===[ fn cotomet_key_text ]
-
-\[`write_cotomet_key`\] as an owned string.
 
 ===[ fn write_scope_head ]
 

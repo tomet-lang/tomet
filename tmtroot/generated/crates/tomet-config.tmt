@@ -185,7 +185,7 @@ Returns the runtime specifications of all registered configuration groups.
 
 ==[ Module tree ]
 
-AST tree normalization and path-based lookup utilities for configuration.
+AST tree merging and path-based lookup utilities for configuration.
 
 ===[ Functions ]
 
@@ -200,8 +200,12 @@ one-element list shorthand.
 
 ====[ fn merge_entry ]
 
-Recursively merges `key` and `value` into `target`, normalizing dotted keys
-into hierarchical `Value::Tuple` entries.
+Recursively merges `key` and `value` into `target`.
+
+A named `Value::Tuple` merges recursively into an existing map at `key`;
+unnamed tuples and scalars overwrite `key`. Literal keys containing `.`
+(from quoted strings) stay unsplit because bare dotted keys are expanded
+during AST lowering.
 
 ==[ Structs ]
 

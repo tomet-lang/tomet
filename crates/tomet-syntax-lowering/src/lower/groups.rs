@@ -44,7 +44,7 @@ fn lower_group_list_with(
             | K::CODE_SPAN
             | K::AUTOLINK => {}
             K::ARGS => {
-                read.data.args = Some(crate::element::lower_paren_value(&child, false, policy)?);
+                read.data.args = Some(crate::element::lower_paren_value(&child, policy)?);
                 read.args_writers.push(child);
             }
             K::VALUE_DATA => {

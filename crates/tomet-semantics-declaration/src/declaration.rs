@@ -266,7 +266,17 @@ mod tests {
         assert_eq!(grouped[0].0, "author");
 
         assert_eq!(
-            entries_of("::field(url.wiki: (type: list))\n")[0].0,
+            entries_of("::field(url.wiki: (type: list))\n"),
+            [(
+                "url".to_string(),
+                Value::Tuple(Tuple::from_named([(
+                    "wiki".to_string(),
+                    Value::Tuple(Tuple::from_named([("type".to_string(), text("list"))]))
+                )]))
+            )]
+        );
+        assert_eq!(
+            entries_of("::field(\"url.wiki\": (type: list))\n")[0].0,
             "url.wiki"
         );
     }

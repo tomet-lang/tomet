@@ -10,7 +10,7 @@ use tomet_ast::{
 };
 use tomet_config::PrinterConfig;
 use tomet_scalar::Scalar;
-use tomet_spelling::{cotomet_key_text, is_bare_key, scalar_spelling, scope_head_text};
+use tomet_spelling::{is_bare_key, key_text, scalar_spelling, scope_head_text};
 use tomet_tree::declaration_new;
 
 use crate::util::dummy;
@@ -946,7 +946,7 @@ fn render_tuple_entries(tuple: &TupleSpec, entry_indent: usize) -> Vec<String> {
         } else {
             entries.push(format!(
                 "{}: {}",
-                cotomet_key_text(key),
+                key_text(key),
                 render_value_spec(val, entry_indent)
             ));
         }

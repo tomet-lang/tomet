@@ -2,6 +2,7 @@
 //! `type:` declarations applied to its `::meta`, and the document being
 //! prepared standing in for its own path.
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use tomet_ast::{Block, File, Tuple, TupleEntry, Value};
@@ -27,29 +28,79 @@ use tomet_type::{Kind, Type};
 ///
 /// Keys the document writes without declaring them are kept as written.
 pub fn typed_meta(config: &PrinterConfig, doc: &File, doc_ref: &DocRef) -> EvalValue {
-    let written: Vec<(String, Value)> = match tomet_declaration::document_meta(doc) {
-        Some(Value::Tuple(tuple)) => tuple
-            .named()
-            .map(|(k, v)| (k.to_string(), v.clone()))
-            .collect(),
-        _ => Vec::new(),
+    let written = match tomet_declaration::document_meta(doc) {
+        Some(Value::Tuple(tuple)) => tuple,
+        _ => Tuple::new(),
     };
-    let mut entries: Vec<TupleEntry<EvalValue>> = written
-        .iter()
-        .map(|(key, value)| {
-            let value = match config.meta.fields.get(key) {
-                Some(field) => typed(field, Some((value, doc_ref))),
-                None => EvalValue::from_ast(value, doc_ref),
-            };
-            TupleEntry::named(key.clone(), value)
-        })
-        .collect();
+    let mut covered = BTreeSet::new();
+    let mut root = typed_tuple(&written, None, &config.meta.fields, doc_ref, &mut covered);
+
     for (key, field) in &config.meta.fields {
-        if !entries.iter().any(|e| e.name() == Some(key.as_str())) {
-            entries.push(TupleEntry::named(key.clone(), typed(field, None)));
+        if covered.contains(key)
+            || (field.field_type.is_none() && has_child_field(&config.meta.fields, key))
+        {
+            continue;
         }
+        let segments: Vec<&str> = key.split('.').collect();
+        insert_missing_field(&mut root, &segments, typed(field, None));
     }
-    EvalValue::Tuple(Tuple::try_from_entries(entries).expect("meta keys are unique"))
+    EvalValue::Tuple(root)
+}
+
+fn typed_tuple(
+    tuple: &Tuple,
+    prefix: Option<&str>,
+    fields: &BTreeMap<String, FieldConfig>,
+    doc_ref: &DocRef,
+    covered: &mut BTreeSet<String>,
+) -> Tuple<EvalValue> {
+    let mut entries = Vec::with_capacity(tuple.len());
+    for (key, value) in tuple.named() {
+        let path = match prefix {
+            Some(p) => format!("{p}.{key}"),
+            None => key.to_string(),
+        };
+        let eval_value = match value {
+            Value::Tuple(sub) if !sub.has_no_named() => {
+                covered.insert(path.clone());
+                EvalValue::Tuple(typed_tuple(sub, Some(&path), fields, doc_ref, covered))
+            }
+            _ => match fields.get(&path) {
+                Some(field) => {
+                    covered.insert(path);
+                    typed(field, Some((value, doc_ref)))
+                }
+                None => EvalValue::from_ast(value, doc_ref),
+            },
+        };
+        entries.push(TupleEntry::named(key, eval_value));
+    }
+    Tuple::try_from_entries(entries).expect("meta keys are unique")
+}
+
+fn has_child_field(fields: &BTreeMap<String, FieldConfig>, key: &str) -> bool {
+    let prefix = format!("{key}.");
+    fields.keys().any(|k| k.starts_with(&prefix))
+}
+
+fn insert_missing_field(tuple: &mut Tuple<EvalValue>, segments: &[&str], value: EvalValue) {
+    let [head, rest @ ..] = segments else {
+        return;
+    };
+    if rest.is_empty() {
+        if !tuple.contains_key(head) {
+            let _ = tuple.try_push_named(*head, value);
+        }
+        return;
+    }
+    if !tuple.contains_key(head) {
+        let _ = tuple.try_push_named(*head, EvalValue::Tuple(Tuple::new()));
+    }
+    if let Some(EvalValue::Tuple(sub)) = tuple.get_mut(head)
+        && (sub.is_empty() || !sub.has_no_named())
+    {
+        insert_missing_field(sub, rest, value);
+    }
 }
 
 fn typed(field: &FieldConfig, value: Option<(&Value, &DocRef)>) -> EvalValue {
@@ -315,6 +366,74 @@ mod tests {
         assert_eq!(
             overlay.cache(&req),
             Ok(EvalValue::Scalar(Scalar::Text("alice".into())))
+        );
+    }
+
+    #[test]
+    fn dotted_and_nested_meta_fields_are_typed_in_place_without_flat_duplicates() {
+        let cfg = config(
+            "::field(\n  url.wiki: (type: list)\n  url.meta.created: (type: datetime, format: rfc3339)\n  url.rev: (type: version)\n)\n",
+        );
+        let typed_of = |src: &str| {
+            let doc = tomet_ast_parser::parse_file(src).unwrap();
+            typed_meta(&cfg, &doc, &DocRef("a.tmt".into()))
+        };
+
+        for src in [
+            "::meta(url.wiki: \"https://example.test\", url.meta.created: \"2026-10-17T09:00:00+09:00\", url.rev: 1.10)\n",
+            "::meta(url { wiki: \"https://example.test\", meta { created: \"2026-10-17T09:00:00+09:00\" }, rev: 1.10 })\n",
+        ] {
+            let meta = typed_of(src);
+            assert_eq!(field(&meta, "url.wiki"), None, "{src}");
+            assert_eq!(field(&meta, "url.meta.created"), None, "{src}");
+            assert_eq!(field(&meta, "url.rev"), None, "{src}");
+
+            let url = field(&meta, "url").expect("nested url map");
+            assert_eq!(
+                field(url, "wiki"),
+                Some(&EvalValue::Tuple(Tuple::from_unnamed(vec![
+                    EvalValue::Scalar(Scalar::Text("https://example.test".into())),
+                ]))),
+                "{src}"
+            );
+            assert_eq!(
+                field(url, "rev"),
+                Some(&EvalValue::Scalar(Scalar::Text("1.10".into()))),
+                "{src}"
+            );
+            let nested_meta = field(url, "meta").expect("nested url.meta map");
+            assert!(
+                matches!(field(nested_meta, "created"), Some(EvalValue::DateTime(_))),
+                "{src}"
+            );
+        }
+
+        // Missing declared dotted fields populate nested maps rather than flat dotted keys.
+        let missing = typed_of("::meta(title: A)\n");
+        assert_eq!(field(&missing, "url.wiki"), None);
+        let url = field(&missing, "url").expect("nested url defaults");
+        assert_eq!(field(url, "wiki"), Some(&EvalValue::Tuple(Tuple::new())));
+        assert_eq!(field(url, "rev"), Some(&EvalValue::Scalar(Scalar::None)));
+        let nested_meta = field(url, "meta").expect("nested url.meta defaults");
+        assert_eq!(
+            field(nested_meta, "created"),
+            Some(&EvalValue::Scalar(Scalar::None))
+        );
+
+        // Partial sibling under `url` merges missing declared subfields cleanly.
+        let partial = typed_of("::meta(url.main: \"https://main.test\")\n");
+        let url = field(&partial, "url").expect("nested url map");
+        assert_eq!(
+            field(url, "main"),
+            Some(&EvalValue::Scalar(Scalar::Text("https://main.test".into())))
+        );
+        assert_eq!(field(url, "wiki"), Some(&EvalValue::Tuple(Tuple::new())));
+
+        // A document writing a scalar at `url` keeps it intact without panicking.
+        let scalar_url = typed_of("::meta(url: \"https://flat.test\")\n");
+        assert_eq!(
+            field(&scalar_url, "url"),
+            Some(&EvalValue::Scalar(Scalar::Text("https://flat.test".into())))
         );
     }
 }

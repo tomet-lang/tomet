@@ -11,10 +11,10 @@
 use super::form::require_primary_group;
 use super::groups::lower_groups_with;
 use super::{name_of, range_of, unsupported};
-use crate::element::{DataPolicy, Groups};
+use crate::element::{DataPolicy, EntryPath, Groups};
 use crate::error::Result;
 use crate::value::err;
-use tomet_ast::{Connect, Entry, Tuple, TupleEntry, Value};
+use tomet_ast::{Connect, Entry, EntryKey, Tuple, TupleEntry, Value};
 use tomet_cst::{SyntaxKind as K, SyntaxNode};
 use tomet_span::Span;
 
@@ -90,7 +90,7 @@ pub(super) fn merge_connect(
     for child in node.children() {
         match child.kind() {
             K::ARGS => {
-                let args = crate::element::lower_paren_value(&child, false, policy)?;
+                let args = crate::element::lower_paren_value(&child, policy)?;
                 read.data.args = Some(match read.data.args.take() {
                     None => args,
                     Some(first) => merge_tuples(
@@ -285,6 +285,11 @@ fn is_entry(node: &SyntaxNode) -> bool {
     matches!(node.kind(), K::MAP_ENTRY | K::SEQ_ITEM | K::SCOPE)
 }
 
+fn match_segments(path: &[String], segs: &[String]) -> Option<usize> {
+    (!segs.is_empty() && (path.starts_with(segs) || segs.starts_with(path)))
+        .then(|| segs.len().min(path.len()))
+}
+
 /// The node of the entry at `path` in what `writer` wrote, if it wrote one there.
 fn entry_at(within: &SyntaxNode, path: &[String]) -> Option<SyntaxNode> {
     if path.is_empty() {
@@ -297,29 +302,31 @@ fn entry_at(within: &SyntaxNode, path: &[String]) -> Option<SyntaxNode> {
     for entry in holder.children().filter(is_entry) {
         let consumed = match entry.kind() {
             K::MAP_ENTRY => {
-                let entry_key = crate::element::lower_map_entry(&entry, false)
-                    .ok()
-                    .and_then(|(key, _, _)| key);
-                let name = match entry_key {
-                    Some(tomet_ast::EntryKey::Name(name)) => name,
-                    Some(tomet_ast::EntryKey::TypeSeat(seat)) => seat.to_string(),
+                let entry_path =
+                    crate::element::lower_map_entry_path(&entry, false, DataPolicy::AllowAll)
+                        .ok()
+                        .and_then(|(p, _, _)| p);
+                match entry_path {
+                    Some(EntryPath::Single(EntryKey::Name(name))) => match_segments(path, &[name]),
+                    Some(EntryPath::Single(EntryKey::TypeSeat(seat))) => {
+                        match_segments(path, &[seat.to_string()])
+                    }
+                    Some(EntryPath::Segments(segs)) => match_segments(path, &segs),
                     None => {
                         let k = unnamed_count.to_string();
                         unnamed_count += 1;
-                        k
+                        match_segments(path, &[k])
                     }
-                };
-                (name == path[0]).then_some(1)
+                }
             }
             K::SEQ_ITEM => {
                 let k = unnamed_count.to_string();
                 unnamed_count += 1;
-                (k == path[0]).then_some(1)
+                match_segments(path, &[k])
             }
             K::SCOPE => crate::element::scope_head_segments(&entry)
                 .ok()
-                .filter(|segs| path.len() >= segs.len() && path[..segs.len()] == segs[..])
-                .map(|segs| segs.len()),
+                .and_then(|segs| match_segments(path, &segs)),
             _ => None,
         };
         if let Some(n) = consumed {

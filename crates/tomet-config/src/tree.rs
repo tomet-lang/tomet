@@ -1,4 +1,4 @@
-//! AST tree normalization and path-based lookup utilities for configuration.
+//! AST tree merging and path-based lookup utilities for configuration.
 
 use tomet_ast::{Tuple, Value};
 use tomet_tree::ValueExt;
@@ -49,14 +49,14 @@ fn get_or_insert_map<'a>(target: &'a mut Tuple, key: &str) -> &'a mut Tuple {
     }
 }
 
-/// Recursively merges `key` and `value` into `target`, normalizing dotted keys
-/// into hierarchical `Value::Tuple` entries.
+/// Recursively merges `key` and `value` into `target`.
+///
+/// A named `Value::Tuple` merges recursively into an existing map at `key`;
+/// unnamed tuples and scalars overwrite `key`. Literal keys containing `.`
+/// (from quoted strings) stay unsplit because bare dotted keys are expanded
+/// during AST lowering.
 pub fn merge_entry(target: &mut Tuple, key: &str, value: &Value) {
-    if let Some((head, tail)) = key.split_once('.') {
-        // General dotted key: descend or create sub-map at `head`.
-        let sub_map = get_or_insert_map(target, head);
-        merge_entry(sub_map, tail, value);
-    } else if let Value::Tuple(incoming_tuple) = value {
+    if let Value::Tuple(incoming_tuple) = value {
         if !incoming_tuple.has_no_named() {
             let existing_map = get_or_insert_map(target, key);
             for (sub_k, sub_v) in incoming_tuple.named() {
@@ -67,5 +67,40 @@ pub fn merge_entry(target: &mut Tuple, key: &str, value: &Value) {
         }
     } else {
         target.set(key, value.clone());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tomet_scalar::Scalar;
+
+    #[test]
+    fn merge_entry_merges_nested_maps_and_preserves_literal_dotted_keys() {
+        let mut root = Tuple::new();
+        let nested_a = Value::Tuple(Tuple::from_named([(
+            "first".to_string(),
+            Value::Scalar(Scalar::Int(1)),
+        )]));
+        let nested_b = Value::Tuple(Tuple::from_named([(
+            "second".to_string(),
+            Value::Scalar(Scalar::Int(2)),
+        )]));
+        merge_entry(&mut root, "group", &nested_a);
+        merge_entry(&mut root, "group", &nested_b);
+        merge_entry(
+            &mut root,
+            "a.b",
+            &Value::Scalar(Scalar::Text("literal".into())),
+        );
+
+        let group = root.get("group").expect("group exists");
+        assert_eq!(group.get("first"), Some(&Value::Scalar(Scalar::Int(1))));
+        assert_eq!(group.get("second"), Some(&Value::Scalar(Scalar::Int(2))));
+        assert_eq!(
+            root.get("a.b"),
+            Some(&Value::Scalar(Scalar::Text("literal".into())))
+        );
+        assert_eq!(root.get("a"), None);
     }
 }

@@ -19,8 +19,8 @@ use tomet_span::Span;
 /// knows `std`. This type only records the split.
 ///
 /// Both halves are ASCII identifiers (`[A-Za-z_][A-Za-z0-9_-]*`). `.` is
-/// the separator, so it is deliberately *not* an identifier character
-/// here -- unlike in entry names, where `url.wiki` is one flat name.
+/// the namespace separator, so it is deliberately *not* an identifier character
+/// here -- in bare entry keys too, `.` splits segments into nested tuples unless quoted.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Name {

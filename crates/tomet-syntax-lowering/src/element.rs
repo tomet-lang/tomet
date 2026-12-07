@@ -81,11 +81,7 @@ pub(crate) struct Groups {
 ///
 /// An empty `()` is `Tuple::new()`.
 /// A single positional value `(x)` is a tuple with one unnamed entry (no unboxing).
-pub(crate) fn lower_paren_value(
-    node: &SyntaxNode,
-    expand_dotted: bool,
-    policy: DataPolicy,
-) -> Result<Tuple> {
+pub(crate) fn lower_paren_value(node: &SyntaxNode, policy: DataPolicy) -> Result<Tuple> {
     let closed = node.children_with_tokens().any(|e| e.kind() == K::R_PAREN)
         || (node.children().any(|c| c.kind() == K::ERROR)
             && node.text().to_string().trim_end().ends_with(')'));
@@ -105,7 +101,7 @@ pub(crate) fn lower_paren_value(
         }
     }
 
-    let entries = lower_tuple_entries_with(node, false, true, false, expand_dotted, policy)?;
+    let entries = lower_tuple_entries_with(node, false, true, false, policy)?;
 
     if !closed {
         return Err(err(usize::from(node.text_range().end()), "expected ')'"));
@@ -240,15 +236,23 @@ pub(crate) fn lower_value_group(node: &SyntaxNode, policy: DataPolicy) -> Result
     let mut scope = ScopeBuilder::new();
     let mut path_prefix = Vec::new();
     let mut slots: Vec<GroupSlot> = Vec::new();
+    let push_pair_slot = |slots: &mut Vec<GroupSlot>, first_seg: String| {
+        if !slots
+            .iter()
+            .any(|s| matches!(s, GroupSlot::Pair(existing) if existing == &first_seg))
+        {
+            slots.push(GroupSlot::Pair(first_seg));
+        }
+    };
 
     for (i, child) in entry_children.iter().enumerate() {
         match child.kind() {
             K::ERROR => return Err(lower_error(child)),
             K::MAP_ENTRY => {
-                let (path, value, offset) = lower_map_entry_path(child, false, false, policy)?;
-                let key = match path {
-                    Some(EntryPath::Single(EntryKey::Name(key))) => key,
-                    Some(EntryPath::Segments(segs)) => segs.join("."),
+                let (path, value, offset) = lower_map_entry_path(child, false, policy)?;
+                let first_seg = match &path {
+                    Some(EntryPath::Single(EntryKey::Name(key))) => key.clone(),
+                    Some(EntryPath::Segments(segs)) => segs[0].clone(),
                     Some(EntryPath::Single(EntryKey::TypeSeat(_))) => {
                         return Err(err(
                             offset,
@@ -264,25 +268,13 @@ pub(crate) fn lower_value_group(node: &SyntaxNode, policy: DataPolicy) -> Result
                         ));
                     }
                 };
-                scope.insert_leaf(EntryKey::Name(key.clone()), value, &path_prefix, offset)?;
-                slots.push(GroupSlot::Pair(key));
+                scope.insert_path(&mut path_prefix, path, value, offset, true)?;
+                push_pair_slot(&mut slots, first_seg);
             }
             K::SCOPE => {
-                let first_seg = lower_scope_entry(
-                    child,
-                    &mut scope,
-                    &mut path_prefix,
-                    true,
-                    false,
-                    false,
-                    policy,
-                )?;
-                if !slots
-                    .iter()
-                    .any(|s| matches!(s, GroupSlot::Pair(existing) if existing == &first_seg))
-                {
-                    slots.push(GroupSlot::Pair(first_seg));
-                }
+                let first_seg =
+                    lower_scope_entry(child, &mut scope, &mut path_prefix, true, false, policy)?;
+                push_pair_slot(&mut slots, first_seg);
             }
             K::SEQ_ITEM => {
                 let first_non_trivia = child.children_with_tokens().find(|e| !e.kind().is_trivia());
@@ -390,7 +382,7 @@ pub(crate) fn lower_value_group(node: &SyntaxNode, policy: DataPolicy) -> Result
 
 /// Lowers a root value node from `parse_cst_value` into a single [`Value`].
 ///
-/// Supports cotomet `name { ... }` scopes and bare dotted-key expansion.
+/// Supports `name { ... }` scopes and bare dotted-key expansion.
 pub(crate) fn lower_value(root: &SyntaxNode) -> Result<Value> {
     lower_value_with_policy(root, DataPolicy::AllowAll)
 }
@@ -403,7 +395,7 @@ pub(crate) fn lower_value_with_policy(root: &SyntaxNode, policy: DataPolicy) -> 
         return Ok(Value::Tuple(Tuple::new()));
     }
 
-    let tuple = lower_tuple_entries_with(root, false, true, false, true, policy)?;
+    let tuple = lower_tuple_entries_with(root, false, true, false, policy)?;
     if tuple.len() == 1 && tuple.has_no_named() {
         return Ok(tuple.into_entries().next().unwrap().into_value());
     }
@@ -413,7 +405,7 @@ pub(crate) fn lower_value_with_policy(root: &SyntaxNode, policy: DataPolicy) -> 
 /// Lowers a CST root from `parse_cst_data_file` into `(header, body)`.
 ///
 /// Enforces declaration placement at the top of the file, checks entry
-/// separators, expands cotomet `name { ... }` scopes and bare dotted keys,
+/// separators, expands `name { ... }` scopes and bare dotted keys,
 /// and applies `policy` to every value and declaration group.
 pub(crate) fn lower_root_entries(
     root: &SyntaxNode,
@@ -464,7 +456,6 @@ pub(crate) fn lower_root_entries(
                     keyed_only,
                     true,
                     false,
-                    true,
                     policy,
                 )?;
                 prev_body_node = Some(child);
@@ -492,8 +483,8 @@ pub(crate) fn lower_root_entries(
 }
 
 /// Key path of a `MAP_ENTRY` or `SCOPE` before insertion into a [`ScopeBuilder`].
-enum EntryPath {
-    /// A single unsplit key (from a quoted key, numeric/keyword key, type seat, or `.tmt` entry).
+pub(crate) enum EntryPath {
+    /// A single unsplit key (from a quoted key, numeric/keyword key, or type seat).
     Single(EntryKey),
     /// Bare identifier segments split on `.` (`ui.markers.enable` -> `["ui", "markers", "enable"]`).
     Segments(Vec<String>),
@@ -733,7 +724,6 @@ fn lower_tuple_entries_with(
     keyed_only: bool,
     require_separator: bool,
     raw_scalars: bool,
-    expand_dotted: bool,
     policy: DataPolicy,
 ) -> Result<Tuple> {
     let mut builder = ScopeBuilder::new();
@@ -745,13 +735,11 @@ fn lower_tuple_entries_with(
         keyed_only,
         require_separator,
         raw_scalars,
-        expand_dotted,
         policy,
     )?;
     Ok(builder.finish(Some(span_of(node))))
 }
 
-#[allow(clippy::too_many_arguments)]
 fn lower_entries_into(
     node: &SyntaxNode,
     builder: &mut ScopeBuilder,
@@ -759,7 +747,6 @@ fn lower_entries_into(
     keyed_only: bool,
     require_separator: bool,
     raw_scalars: bool,
-    expand_dotted: bool,
     policy: DataPolicy,
 ) -> Result<()> {
     let entry_children: Vec<SyntaxNode> = node
@@ -784,7 +771,6 @@ fn lower_entries_into(
             keyed_only,
             require_separator,
             raw_scalars,
-            expand_dotted,
             policy,
         )?;
 
@@ -795,7 +781,6 @@ fn lower_entries_into(
     Ok(())
 }
 
-#[allow(clippy::too_many_arguments)]
 fn lower_entry_node(
     child: &SyntaxNode,
     builder: &mut ScopeBuilder,
@@ -803,13 +788,11 @@ fn lower_entry_node(
     keyed_only: bool,
     require_separator: bool,
     raw_scalars: bool,
-    expand_dotted: bool,
     policy: DataPolicy,
 ) -> Result<()> {
     match child.kind() {
         K::MAP_ENTRY => {
-            let (path, value, offset) =
-                lower_map_entry_path(child, raw_scalars, expand_dotted, policy)?;
+            let (path, value, offset) = lower_map_entry_path(child, raw_scalars, policy)?;
             builder.insert_path(path_prefix, path, value, offset, keyed_only)?;
         }
         K::SEQ_ITEM => {
@@ -817,7 +800,6 @@ fn lower_entry_node(
             let val = lower_single_value_from_children(
                 child.children_with_tokens(),
                 raw_scalars,
-                expand_dotted,
                 offset,
                 policy,
             )?;
@@ -830,7 +812,6 @@ fn lower_entry_node(
                 path_prefix,
                 require_separator,
                 raw_scalars,
-                expand_dotted,
                 policy,
             )?;
         }
@@ -845,7 +826,6 @@ fn lower_scope_entry(
     path_prefix: &mut Vec<String>,
     require_separator: bool,
     raw_scalars: bool,
-    expand_dotted: bool,
     policy: DataPolicy,
 ) -> Result<String> {
     let (path, offset) = lower_scope_head(child)?;
@@ -884,7 +864,6 @@ fn lower_scope_entry(
         true,
         require_separator,
         raw_scalars,
-        expand_dotted,
         policy,
     );
     path_prefix.truncate(saved_len);
@@ -969,25 +948,10 @@ fn lower_scope_head(node: &SyntaxNode) -> Result<(EntryPath, usize)> {
     }
 }
 
-/// Lowers one `MAP_ENTRY` node into `(key, value, offset)` without splitting dotted keys.
-pub(crate) fn lower_map_entry(
-    node: &SyntaxNode,
-    raw_scalars: bool,
-) -> Result<(Option<EntryKey>, Value, usize)> {
-    let (path, value, offset) =
-        lower_map_entry_path(node, raw_scalars, false, DataPolicy::AllowAll)?;
-    let key = path.map(|p| match p {
-        EntryPath::Single(k) => k,
-        EntryPath::Segments(segs) => EntryKey::Name(segs.join(".")),
-    });
-    Ok((key, value, offset))
-}
-
 /// Lowers one `MAP_ENTRY` node into `(path, value, offset)`.
-fn lower_map_entry_path(
+pub(crate) fn lower_map_entry_path(
     node: &SyntaxNode,
     raw_scalars: bool,
-    expand_dotted: bool,
     policy: DataPolicy,
 ) -> Result<(Option<EntryPath>, Value, usize)> {
     let start = usize::from(node.text_range().start());
@@ -996,7 +960,6 @@ fn lower_map_entry_path(
         let val = lower_single_value_from_children(
             node.children_with_tokens(),
             raw_scalars,
-            expand_dotted,
             start,
             policy,
         )?;
@@ -1079,7 +1042,7 @@ fn lower_map_entry_path(
                 return Err(err(offset, "a quoted key must not be empty"));
             }
             Some(EntryPath::Single(EntryKey::Name(unescaped)))
-        } else if expand_dotted && key_tokens.len() == 1 && key_tokens[0].kind() == K::IDENT {
+        } else if key_tokens.len() == 1 && key_tokens[0].kind() == K::IDENT {
             let raw = key_tokens[0].text();
             if raw.contains('.') {
                 Some(EntryPath::Segments(
@@ -1108,7 +1071,6 @@ fn lower_map_entry_path(
     let value = lower_single_value_from_children(
         elements_after_colon,
         raw_scalars,
-        expand_dotted,
         fallback_offset,
         policy,
     )?;
@@ -1162,7 +1124,6 @@ fn check_non_data_node(n: &SyntaxNode, policy: DataPolicy) -> Result<()> {
 fn lower_single_value_from_children(
     elements: impl IntoIterator<Item = SyntaxElement>,
     raw_scalars: bool,
-    expand_dotted: bool,
     fallback_offset: usize,
     policy: DataPolicy,
 ) -> Result<Value> {
@@ -1200,7 +1161,7 @@ fn lower_single_value_from_children(
                 let name = name_token.text();
                 let args_node = args_elem.as_node().unwrap();
                 let raw_args = name == "string";
-                let mut args = lower_call_args(args_node, raw_args, expand_dotted, policy)?;
+                let mut args = lower_call_args(args_node, raw_args, policy)?;
                 let start = usize::from(name_token.text_range().start());
                 let end = usize::from(args_elem.text_range().end());
                 args.set_span(tomet_span::Span::new(start, end));
@@ -1274,7 +1235,7 @@ fn lower_single_value_from_children(
                 // A bare `(a, b)` or `(a, k: v)` is a tuple: a value has no infix
                 // arithmetic, so no parenthesis here can group anything.
                 K::ARGS => {
-                    return Ok(Value::Tuple(lower_paren_value(n, expand_dotted, policy)?));
+                    return Ok(Value::Tuple(lower_paren_value(n, policy)?));
                 }
                 _ => {}
             },
@@ -1340,12 +1301,7 @@ fn lower_single_value_from_children(
 }
 
 /// Lowers call arguments inside an `ARGS` node `(...)`.
-fn lower_call_args(
-    args_node: &SyntaxNode,
-    raw_args: bool,
-    expand_dotted: bool,
-    policy: DataPolicy,
-) -> Result<Tuple> {
+fn lower_call_args(args_node: &SyntaxNode, raw_args: bool, policy: DataPolicy) -> Result<Tuple> {
     let closed = args_node
         .children_with_tokens()
         .any(|e| e.kind() == K::R_PAREN);
@@ -1356,7 +1312,7 @@ fn lower_call_args(
         ));
     }
 
-    lower_tuple_entries_with(args_node, false, true, raw_args, expand_dotted, policy)
+    lower_tuple_entries_with(args_node, false, true, raw_args, policy)
 }
 
 /// Unescapes a `"..."` string literal.

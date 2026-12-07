@@ -12,10 +12,11 @@
 //! it and ignore the projection.
 //!
 //! Dotted keys (`m.k` for a nested `k` inside `m`) were considered and
-//! rejected: a Tomet map key may itself contain `.` (the repository's own
-//! `default.config.tmt` has `"url.wiki"`), so `m.k` would be ambiguous
-//! between a nested lookup and a flat key of that name. Element @em[names]
-//! use `.` as a namespace separator, but map keys deliberately do not.
+//! rejected: a Tomet map key may still contain `.` (via a quoted key such
+//! as `"a.tmt"` or a numeric key such as `1.0`), so `m.k` would be ambiguous
+//! between a nested lookup and a literal key of that name. Element @em[names]
+//! use `.` as a namespace separator, while map keys expand bare `.` paths
+//! into nested maps during lowering.
 
 use tomet_ast::{ElementView, Tuple, Value};
 use tomet_scalar::Scalar;
@@ -60,10 +61,12 @@ impl FlatData {
 
 /// Whether `key` can be spliced into an attribute name (`data-{key}`).
 ///
-/// Exactly the keys cotomet writes bare (letters, digits, `_`, `-`, `.`). A key
-/// that needs quotes -- a path, a key with a space, `"` or `>` -- cannot be
-/// part of an attribute name, and spliced in it would add attributes of its own.
-/// The empty key is the positional marker and is not judged here.
+/// Letters, digits, `_`, `-`, and `.` are safe to splice after `data-`,
+/// covering bare identifier keys, numeric keys (`1.0`), and literal dotted
+/// keys written quoted (`"a.tmt"`). A key that needs other characters -- a
+/// path with `/`, a key with a space, `"` or `>` -- cannot be part of an
+/// attribute name, and spliced in it would add attributes of its own. The
+/// empty key is the positional marker and is not judged here.
 pub fn is_attribute_key(key: &str) -> bool {
     key.chars()
         .all(|c| c.is_alphanumeric() || c == '_' || c == '-' || c == '.')

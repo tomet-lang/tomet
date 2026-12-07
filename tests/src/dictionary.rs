@@ -20,7 +20,8 @@ const KEY_LISTS: &[&[&str]] = &[
     &["a", "bb", "ccc", "dddd", "eeeee"],
     &["id", "a_field_that_is_far_too_long", "kind"],
     &["\"見出し\"", "id", "tags"],
-    &["a-b", "a.b", "c"],
+    &["a-b", "a_b", "1.0", "c"],
+    &["\"a.b\"", "id", "c"],
     &["only"],
 ];
 

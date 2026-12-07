@@ -27,18 +27,46 @@ fn has_entry_separator(prev: &SyntaxNode, next: &SyntaxNode) -> bool {
     false
 }
 
-fn map_entry_key(node: &SyntaxNode) -> Option<String> {
+fn map_entry_segments(node: &SyntaxNode) -> Option<Vec<String>> {
     let has_colon = node.children_with_tokens().any(|e| e.kind() == K::COLON);
     if !has_colon {
         return None;
     }
-    let raw: String = node
+    let key_elems: Vec<tomet_cst::SyntaxElement> = node
         .children_with_tokens()
         .take_while(|e| e.kind() != K::COLON)
         .filter(|e| !e.kind().is_trivia())
-        .map(|e| e.to_string())
         .collect();
-    Some(unquote_key(&raw).unwrap_or(raw))
+    if key_elems.len() == 1 {
+        match &key_elems[0] {
+            tomet_cst::SyntaxElement::Token(t) => match t.kind() {
+                K::STRING_LITERAL => return unquote_key(t.text()).map(|s| vec![s]),
+                K::IDENT => {
+                    let segs: Vec<String> = t.text().split('.').map(str::to_string).collect();
+                    return (!segs.iter().any(|s| s.is_empty())).then_some(segs);
+                }
+                K::FLOAT_NUMBER
+                | K::INT_NUMBER
+                | K::TRUE_KW
+                | K::FALSE_KW
+                | K::NONE_KW
+                | K::AUTO_KW => return Some(vec![t.text().to_string()]),
+                _ => {}
+            },
+            tomet_cst::SyntaxElement::Node(n) => {
+                let text = n.text().to_string();
+                return (!text.is_empty()).then(|| vec![text]);
+            }
+        }
+    }
+    let raw: String = key_elems.iter().map(|e| e.to_string()).collect();
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    unquote_key(trimmed)
+        .or_else(|| Some(trimmed.to_string()))
+        .map(|s| vec![s])
 }
 
 fn unquote_key(raw: &str) -> Option<String> {
@@ -95,6 +123,16 @@ fn open_scope_path<'a>(
     Some(scope)
 }
 
+fn record_path(scope: &mut HashMap<String, ScopeSlot>, segments: &[String]) -> bool {
+    let Some((leaf, prefix)) = segments.split_last() else {
+        return false;
+    };
+    let Some(target) = open_scope_path(scope, prefix) else {
+        return false;
+    };
+    record_leaf(target, leaf.clone())
+}
+
 fn validate_scope(node: &SyntaxNode, parent_scope: &mut HashMap<String, ScopeSlot>) -> bool {
     if !node.children_with_tokens().any(|e| e.kind() == K::R_BRACE) {
         return false;
@@ -119,10 +157,10 @@ fn validate_scope(node: &SyntaxNode, parent_scope: &mut HashMap<String, ScopeSlo
     for (i, child) in entry_children.iter().enumerate() {
         match child.kind() {
             K::MAP_ENTRY => {
-                let Some(key) = map_entry_key(child) else {
+                let Some(segs) = map_entry_segments(child) else {
                     return false;
                 };
-                if !record_leaf(target, key) {
+                if !record_path(target, &segs) {
                     return false;
                 }
             }
@@ -165,9 +203,10 @@ fn validate_args_group(node: &SyntaxNode) -> bool {
         match child.kind() {
             K::ERROR => return false,
             K::MAP_ENTRY => {
-                if let Some(key) = map_entry_key(child)
-                    && !record_leaf(&mut scope, key)
-                {
+                let Some(segs) = map_entry_segments(child) else {
+                    return false;
+                };
+                if !record_path(&mut scope, &segs) {
                     return false;
                 }
             }
@@ -206,10 +245,10 @@ fn validate_value_group(node: &SyntaxNode) -> bool {
         match child.kind() {
             K::ERROR => return false,
             K::MAP_ENTRY => {
-                let Some(key) = map_entry_key(child) else {
+                let Some(segs) = map_entry_segments(child) else {
                     return false;
                 };
-                if !record_leaf(&mut scope, key) {
+                if !record_path(&mut scope, &segs) {
                     return false;
                 }
             }
@@ -395,4 +434,63 @@ pub(super) fn tail_claims_something(groups: &[SyntaxNode]) -> bool {
     groups
         .iter()
         .any(|g| matches!(g.kind(), K::ARGS | K::VALUE_DATA | K::ID_GROUP | K::CONNECT))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_valid_tail_group_list;
+    use tomet_cst::{SyntaxKind as K, SyntaxNode};
+
+    fn parse_heading_groups(src: &str) -> Vec<SyntaxNode> {
+        let root = crate::parse_cst(src);
+        let heading = root
+            .descendants()
+            .find(|n| n.kind() == K::SECTION_HEADING)
+            .expect("section heading");
+        heading
+            .children()
+            .filter(|c| matches!(c.kind(), K::ARGS | K::VALUE_DATA | K::ID_GROUP | K::CONNECT))
+            .collect()
+    }
+
+    #[test]
+    fn dotted_map_entries_reject_parent_child_collisions_in_tail_validity() {
+        for rejected in [
+            "= H { a.b: 1, a: 2 }\n",
+            "= H { a: 1, a.b: 2 }\n",
+            "= H { a.b: 1, a.b: 2 }\n",
+            "= H { a.b: 1, a { b: 2 } }\n",
+            "= H { a { b: 1 }, a.b: 2 }\n",
+            "= H { s { a.b: 1, a: 2 } }\n",
+            "= H { true.a: 1, true: 2 }\n",
+            "= H ::meta(a.b: 1, a: 2)\n",
+            "= H ::meta(a: 1, a.b: 2)\n",
+        ] {
+            let groups = parse_heading_groups(rejected);
+            assert!(
+                groups.is_empty(),
+                "{rejected:?} should be rejected as tail groups, got {groups:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn quoted_numeric_and_keyword_keys_stay_unsplit_in_tail_validity() {
+        for valid in [
+            "= H { \"a.b\": 1, a: 2 }\n",
+            "= H { 1.0: 1, a: 2 }\n",
+            "= H { \"a.b\": 1, a.b: 2 }\n",
+            "= H { a.b: 1, a.c: 2 }\n",
+            "= H { a.b: 1, a { c: 2 } }\n",
+            "= H { true: 1, a: 2 }\n",
+            "= H ::meta(\"a.b\": 1, a: 2)\n",
+            "= H ::meta(1.0: 1, a: 2)\n",
+        ] {
+            let groups = parse_heading_groups(valid);
+            assert!(
+                !groups.is_empty() && is_valid_tail_group_list(&groups),
+                "{valid:?} should stay valid tail groups"
+            );
+        }
+    }
 }

@@ -925,17 +925,55 @@ fn lower_file_or_value_handles_headers_and_lone_values() {
 }
 
 #[test]
-fn tmt_markup_does_not_split_bare_dotted_keys() {
-    let doc = file("::field(url.wiki: (type: list))\n@memo(a.b: 1){ c.d: 2 }\n").unwrap();
+fn tmt_markup_expands_bare_dotted_keys_and_keeps_quoted_and_numeric_flat() {
+    use tomet_scalar::Scalar;
+
+    let doc = file(
+        "::field(url.wiki: (type: list), 1.0: 2, true: 3)\n\
+         @memo(a.b: 1, \"a.b\": 2, 1.0: 3, true.a: 4){ c.d: 5, \"c.d\": 6, 1.0: 7, true: 8 }\n",
+    )
+    .unwrap();
     let decl_args = doc.header[0].data.args.as_ref().unwrap();
-    assert!(decl_args.contains_key("url.wiki"));
-    assert!(!decl_args.contains_key("url"));
+    assert!(!decl_args.contains_key("url.wiki"));
+    assert_eq!(
+        decl_args
+            .get("url")
+            .unwrap()
+            .as_tuple()
+            .unwrap()
+            .get("wiki")
+            .unwrap()
+            .as_tuple()
+            .unwrap()
+            .get("type"),
+        Some(&Value::Scalar(Scalar::Text("list".into())))
+    );
+    assert_eq!(decl_args.get("1.0"), Some(&Value::Scalar(Scalar::Int(2))));
+    assert_eq!(decl_args.get("true"), Some(&Value::Scalar(Scalar::Int(3))));
 
     let Block::Element(el) = &doc.body[0] else {
         panic!("expected element");
     };
-    assert!(el.data.args.as_ref().unwrap().contains_key("a.b"));
-    assert!(el.data.value.as_ref().unwrap().get("c.d").is_some());
+    let args = el.data.args.as_ref().unwrap();
+    assert_eq!(
+        args.get("a").unwrap().as_tuple().unwrap().get("b"),
+        Some(&Value::Scalar(Scalar::Int(1)))
+    );
+    assert_eq!(args.get("a.b"), Some(&Value::Scalar(Scalar::Int(2))));
+    assert_eq!(args.get("1.0"), Some(&Value::Scalar(Scalar::Int(3))));
+    assert_eq!(
+        args.get("true").unwrap().as_tuple().unwrap().get("a"),
+        Some(&Value::Scalar(Scalar::Int(4)))
+    );
+
+    let group = el.data.value.as_ref().unwrap();
+    assert_eq!(
+        group.get("c").unwrap().as_tuple().unwrap().get("d"),
+        Some(&Value::Scalar(Scalar::Int(5)))
+    );
+    assert_eq!(group.get("c.d"), Some(&Value::Scalar(Scalar::Int(6))));
+    assert_eq!(group.get("1.0"), Some(&Value::Scalar(Scalar::Int(7))));
+    assert_eq!(group.get("true"), Some(&Value::Scalar(Scalar::Int(8))));
 }
 
 #[test]
@@ -1090,8 +1128,20 @@ invoked: call(1, b { c: 2 }, d { e: 3 })
         .unwrap()
         .as_tuple()
         .unwrap();
-    assert!(decl_url.contains_key("url.wiki"));
-    assert!(!decl_url.contains_key("url"));
+    assert_eq!(
+        decl_url
+            .get("url")
+            .unwrap()
+            .as_tuple()
+            .unwrap()
+            .get("wiki")
+            .unwrap()
+            .as_scalar()
+            .unwrap()
+            .text()
+            .as_deref(),
+        Some("https://example.com")
+    );
 
     let Block::Section(sec) = &doc.body[0] else {
         panic!("expected section");
@@ -1129,8 +1179,20 @@ invoked: call(1, b { c: 2 }, d { e: 3 })
         .unwrap()
         .as_tuple()
         .unwrap();
-    assert!(colors.contains_key("text.primary"));
-    assert!(!colors.contains_key("text"));
+    assert_eq!(
+        colors
+            .get("text")
+            .unwrap()
+            .as_tuple()
+            .unwrap()
+            .get("primary")
+            .unwrap()
+            .as_scalar()
+            .unwrap()
+            .text()
+            .as_deref(),
+        Some("white")
+    );
 
     let Block::List(list) = &short_sec.blocks[0] else {
         panic!("expected list");
@@ -1170,8 +1232,17 @@ invoked: call(1, b { c: 2 }, d { e: 3 })
         .unwrap()
         .as_tuple()
         .unwrap();
-    assert!(card_b.contains_key("y.z"));
-    assert!(!card_b.contains_key("y"));
+    assert_eq!(
+        card_b
+            .get("y")
+            .unwrap()
+            .as_tuple()
+            .unwrap()
+            .get("z")
+            .unwrap()
+            .as_i64(),
+        Some(2)
+    );
 
     let card_group = card.data.value.as_ref().unwrap();
     assert!(matches!(
@@ -1248,7 +1319,7 @@ fn scopes_in_tmt_groups_and_connects_validate_conflicts_and_merges() {
     assert_eq!(ui.get("a").unwrap().as_i64(), Some(1));
     assert_eq!(ui.get("b").unwrap().as_i64(), Some(2));
 
-    // Nested element inside `{...}`, interpolation gates, and flat dotted keys in `::decl`.
+    // Nested element inside `{...}`, interpolation gates, and quoted vs dotted keys in `::decl`.
     let nested_el = file("@elem(){ @child(){ ui { a: 1 } } }\n").unwrap();
     let Block::Element(outer) = &nested_el.body[0] else {
         panic!("expected outer element");
@@ -1291,8 +1362,8 @@ fn scopes_in_tmt_groups_and_connects_validate_conflicts_and_merges() {
     );
     assert!(file("@elem(){ a {$ x } }\n").is_err());
 
-    let decl_flat = file("::decl(a { x: 1 }, a.x: 2)\n").unwrap();
-    let decl_args = decl_flat.header[0].data.args.as_ref().unwrap();
+    let decl_quoted = file("::decl(a { x: 1 }, \"a.x\": 2)\n").unwrap();
+    let decl_args = decl_quoted.header[0].data.args.as_ref().unwrap();
     assert_eq!(
         decl_args
             .get("a")
@@ -1306,6 +1377,12 @@ fn scopes_in_tmt_groups_and_connects_validate_conflicts_and_merges() {
     );
     assert_eq!(decl_args.get("a.x").unwrap().as_i64(), Some(2));
 
+    let decl_clash = file("::decl(a { x: 1 }, a.x: 2)\n").unwrap_err();
+    assert!(
+        decl_clash.message.contains("duplicate key `a.x`"),
+        "{decl_clash:?}"
+    );
+
     for (paren_conflict, msg) in [
         ("p: (a: 1, a { x: 1 })\n", "cannot open `a` as a scope"),
         ("p: (a { x: 1 }, a: 2)\n", "cannot bind `a` as a value"),
@@ -1318,5 +1395,243 @@ fn scopes_in_tmt_groups_and_connects_validate_conflicts_and_merges() {
         let err = lower_data_file(&parse_cst_data_file(paren_conflict), paren_conflict)
             .expect_err(paren_conflict);
         assert!(err.message.contains(msg), "{paren_conflict:?}: {err:?}");
+    }
+}
+
+#[test]
+fn value_groups_expand_and_deduplicate_dotted_keys_like_scopes() {
+    let doc = file(
+        "@card(){ a.b: 1, @em[mid], a.c: 2, a { d: 3 }, \"a.b\": 4, 1.0: 5, true: 6 }\n\
+         ==[ H ]{ ui.theme: dark, ui.colors.bg: black }\n\
+         - item { meta.tag: ok, meta.rank: 1 }\n",
+    )
+    .unwrap();
+
+    let Block::Element(card) = &doc.body[0] else {
+        panic!("expected element");
+    };
+    let group = card.data.value.as_ref().unwrap();
+    let slot_names: Vec<String> = group
+        .0
+        .iter()
+        .map(|entry| match entry {
+            Entry::Pair(k, _) => k.clone(),
+            Entry::Element(el) => format!("@{}", el.name.name),
+            Entry::Hole(_) => "?".to_string(),
+        })
+        .collect();
+    assert_eq!(slot_names, ["a", "@em", "a.b", "1.0", "true"]);
+
+    let a = group.get("a").unwrap().as_tuple().unwrap();
+    assert_eq!(a.get("b").unwrap().as_i64(), Some(1));
+    assert_eq!(a.get("c").unwrap().as_i64(), Some(2));
+    assert_eq!(a.get("d").unwrap().as_i64(), Some(3));
+    assert_eq!(group.get("a.b").unwrap().as_i64(), Some(4));
+    assert_eq!(group.get("1.0").unwrap().as_i64(), Some(5));
+    assert_eq!(group.get("true").unwrap().as_i64(), Some(6));
+
+    let Block::Section(sec) = &doc.body[1] else {
+        panic!("expected section");
+    };
+    let ui = sec
+        .data
+        .value
+        .as_ref()
+        .unwrap()
+        .get("ui")
+        .unwrap()
+        .as_tuple()
+        .unwrap();
+    assert_eq!(
+        ui.get("theme")
+            .unwrap()
+            .as_scalar()
+            .unwrap()
+            .text()
+            .as_deref(),
+        Some("dark")
+    );
+    assert_eq!(
+        ui.get("colors")
+            .unwrap()
+            .as_tuple()
+            .unwrap()
+            .get("bg")
+            .unwrap()
+            .as_scalar()
+            .unwrap()
+            .text()
+            .as_deref(),
+        Some("black")
+    );
+
+    let Block::List(list) = &sec.blocks[0] else {
+        panic!("expected list");
+    };
+    let item_meta = list.items[0]
+        .data
+        .value
+        .as_ref()
+        .unwrap()
+        .get("meta")
+        .unwrap()
+        .as_tuple()
+        .unwrap();
+    assert_eq!(
+        item_meta
+            .get("tag")
+            .unwrap()
+            .as_scalar()
+            .unwrap()
+            .text()
+            .as_deref(),
+        Some("ok")
+    );
+    assert_eq!(item_meta.get("rank").unwrap().as_i64(), Some(1));
+}
+
+#[test]
+fn parent_child_collisions_fail_across_tmt_and_ctmt_contexts() {
+    let tmt_cases = [
+        ("::decl(a.b: 1, a: 2)\n", "cannot bind `a` as a value"),
+        ("::decl(a: 1, a.b: 2)\n", "cannot open `a` as a scope"),
+        ("::decl(a.b: 1, a.b.c: 2)\n", "cannot open `a.b` as a scope"),
+        ("::decl(a.b.c: 2, a.b: 1)\n", "cannot bind `a.b` as a value"),
+        ("::decl(a: (b: 1), a.b: 2)\n", "cannot open `a` as a scope"),
+        ("@el(a.b: 1, a: 2)\n", "cannot bind `a` as a value"),
+        ("@el(a: 1, a.b: 2)\n", "cannot open `a` as a scope"),
+        ("@el(a { b: 1 }, a.b: 2)\n", "duplicate key `a.b`"),
+        ("@el(a.b: 1, a { b: 2 })\n", "duplicate key `a.b`"),
+        ("@el(){ a.b: 1, a: 2 }\n", "cannot bind `a` as a value"),
+        ("@el(){ a: 1, a.b: 2 }\n", "cannot open `a` as a scope"),
+        (
+            "@el(){ a.b: 1, a.b.c: 2 }\n",
+            "cannot open `a.b` as a scope",
+        ),
+        (
+            "@el(){ a.b.c: 2, a.b: 1 }\n",
+            "cannot bind `a.b` as a value",
+        ),
+        ("@el(){ a { b: 1 }, a.b: 2 }\n", "duplicate key `a.b`"),
+        ("@el(){ a.b: 1, a { b: 2 } }\n", "duplicate key `a.b`"),
+        ("@el(){ a: (b: 1), a.b: 2 }\n", "cannot open `a` as a scope"),
+        (
+            "@el(){ true: 1, true.a: 2 }\n",
+            "cannot open `true` as a scope",
+        ),
+        (
+            "@el(){ true.a: 1, true: 2 }\n",
+            "cannot bind `true` as a value",
+        ),
+        ("@el(x: (a.b: 1, a: 2))\n", "cannot bind `a` as a value"),
+        ("@el(x: call(a: 1, a.b: 2))\n", "cannot open `a` as a scope"),
+    ];
+    for (src, msg_part) in tmt_cases {
+        let err = file(src).expect_err(src);
+        assert!(err.message.contains(msg_part), "{src:?}: got {err:?}");
+    }
+
+    let ctmt_cases = [
+        ("a.b: 1\na: 2\n", "cannot bind `a` as a value"),
+        ("a: 1\na.b: 2\n", "cannot open `a` as a scope"),
+        ("true: 1\ntrue.a: 2\n", "cannot open `true` as a scope"),
+        ("true.a: 1\ntrue: 2\n", "cannot bind `true` as a value"),
+        ("p: (a.b: 1, a: 2)\n", "cannot bind `a` as a value"),
+        ("p: call(a: 1, a.b: 2)\n", "cannot open `a` as a scope"),
+    ];
+    for (src, msg_part) in ctmt_cases {
+        let root = parse_cst_data_file(src);
+        let err = lower_data_file(&root, src).expect_err(src);
+        assert!(err.message.contains(msg_part), "{src:?}: got {err:?}");
+    }
+}
+
+#[test]
+fn connect_merges_and_clashes_handle_dotted_keys_and_prefix_depths() {
+    // Disjoint dotted merges across `(args)` and `{value}` and `::meta`.
+    let merged = file("@memo(a.b: 1, \"a.b\": 2)::(a.c: 3)::{\"a.d\": 4}::meta(a.d: 5)\n").unwrap();
+    let Block::Element(el) = &merged.body[0] else {
+        panic!("expected element");
+    };
+    let args = el.data.args.as_ref().unwrap();
+    assert_eq!(args.get("a.b").unwrap().as_i64(), Some(2));
+    let args_a = args.get("a").unwrap().as_tuple().unwrap();
+    assert_eq!(args_a.get("b").unwrap().as_i64(), Some(1));
+    assert_eq!(args_a.get("c").unwrap().as_i64(), Some(3));
+
+    let val = el.data.value.as_ref().unwrap();
+    assert_eq!(val.get("a.d").unwrap().as_i64(), Some(4));
+    assert_eq!(
+        val.get("a")
+            .unwrap()
+            .as_tuple()
+            .unwrap()
+            .get("d")
+            .unwrap()
+            .as_i64(),
+        Some(5)
+    );
+
+    // Clashes report `first written at line:col` and point to the second writer.
+    for (src, message, second_col) in [
+        (
+            "@memo(a.b: 1)::(a.b: 2)\n",
+            "duplicate key `a.b`: first written at 1:7",
+            17,
+        ),
+        (
+            "@memo(){ a.b: 1 }::{ a.b: 2 }\n",
+            "duplicate key `a.b`: first written at 1:10",
+            22,
+        ),
+        (
+            "@memo(){ a.b: 1 }::meta(a.b: 2)\n",
+            "duplicate key `a.b`: first written at 1:10",
+            25,
+        ),
+        (
+            "@memo(a.b: 1)::(a: 2)\n",
+            "duplicate key `a`: first written at 1:7",
+            17,
+        ),
+        (
+            "@memo(a: 1)::(a.b: 2)\n",
+            "duplicate key `a`: first written at 1:7",
+            15,
+        ),
+        (
+            "@memo(a.b { c: 1 })::(a: 2)\n",
+            "duplicate key `a`: first written at 1:7",
+            23,
+        ),
+        (
+            "@memo(a: (b.c: 1))::(a.b: 2)\n",
+            "duplicate key `a.b`: first written at 1:11",
+            22,
+        ),
+        (
+            "@memo(a.b: (c: 1))::(a.b.c: 2)\n",
+            "duplicate key `a.b.c`: first written at 1:13",
+            22,
+        ),
+        (
+            "@memo(){ a.b: 1 }::meta(a: 2)\n",
+            "duplicate key `a`: first written at 1:10",
+            25,
+        ),
+        (
+            "@memo(){ a: 1 }::meta(a.b: 2)\n",
+            "duplicate key `a`: first written at 1:10",
+            23,
+        ),
+        (
+            "@memo(a.x: 1, \"a.y\": 2)::(\"a.y\": 3)\n",
+            "duplicate key `a.y`: first written at 1:15",
+            27,
+        ),
+    ] {
+        let e = refusal(file(src), src).located_in(src);
+        assert_eq!(e.message, message, "{src:?}");
+        assert_eq!((e.line, e.column), (1, second_col), "{src:?}");
     }
 }

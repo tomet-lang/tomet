@@ -97,7 +97,7 @@ empty tuples render as `key: ()`, and non-empty nested all-named maps render as
 `( ... )`, with `key: value` for a named entry and the value alone for an unnamed
 one. Calls render as `name( ... )` and embedded elements as `@name` or `@name( ... )`.
 
-Map keys are spelled via \[`tomet_spelling::write_cotomet_key`\] (keeping numeric
+Map keys are spelled via \[`tomet_spelling::write_key`\] (keeping numeric
 keys like `1.0` and value keywords like `true` bare while quoting dotted keys like
 `"a.tmt"`), and scope heads are spelled via \[`tomet_spelling::write_scope_head`\]
 (bare only for non-dotted identifiers, quoting `"a.tmt"`, `"1.0"`, `"a/b"`, etc.,

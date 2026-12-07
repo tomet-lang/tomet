@@ -8,7 +8,7 @@
 //!   `( ... )`, with `key: value` for a named entry and the value alone for an unnamed
 //!   one. Calls render as `name( ... )` and embedded elements as `@name` or `@name( ... )`.
 //!
-//! Map keys are spelled via [`tomet_spelling::write_cotomet_key`] (keeping numeric
+//! Map keys are spelled via [`tomet_spelling::write_key`] (keeping numeric
 //! keys like `1.0` and value keywords like `true` bare while quoting dotted keys like
 //! `"a.tmt"`), and scope heads are spelled via [`tomet_spelling::write_scope_head`]
 //! (bare only for non-dotted identifiers, quoting `"a.tmt"`, `"1.0"`, `"a/b"`, etc.,
@@ -17,7 +17,7 @@
 use std::fmt::Write as _;
 
 use tomet_ast::cotomet::{Tuple, TupleEntry, Value};
-use tomet_spelling::{write_cotomet_key, write_scalar, write_scope_head};
+use tomet_spelling::{write_key, write_scalar, write_scope_head};
 
 pub fn print_value(value: &Value) -> String {
     let mut out = String::new();
@@ -60,7 +60,7 @@ fn write_scope_entries(tuple: &Tuple, indent: usize, out: &mut String) {
             push_indent(indent, out);
             out.push('}');
         } else {
-            write_cotomet_key(name, out);
+            write_key(name, out);
             out.push_str(": ");
             write_inline_value(value, out);
         }
@@ -96,7 +96,7 @@ fn write_inline_value(value: &Value, out: &mut String) {
 
 fn write_entry(entry: &TupleEntry, out: &mut String) {
     if let Some(name) = entry.key() {
-        write_cotomet_key(name, out);
+        write_key(name, out);
         out.push_str(": ");
     }
     write_inline_value(entry.value(), out);
