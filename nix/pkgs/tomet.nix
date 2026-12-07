@@ -8,7 +8,7 @@ let
     inherit src;
 
     pname = "tomet";
-    version = "0.2.0";
+    version = "0.6.0";
   };
 
   cargoArtifacts = craneLib.buildDepsOnly commonArgs;

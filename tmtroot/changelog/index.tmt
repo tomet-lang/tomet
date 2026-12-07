@@ -13,4 +13,5 @@ $macro.generated_by(self::path)
 
 Each release has its own page. The newest is first.
 
+- @link[0.6.0](tmt:tmtroot/changelog/0.6.0.tmt)
 - @link[0.5.0](tmt:tmtroot/changelog/0.5.0.tmt)

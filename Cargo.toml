@@ -116,7 +116,7 @@ members = [
 default-members = ["app"]
 
 [workspace.package]
-version      = "0.5.0"
+version      = "0.6.0"
 edition      = "2024"
 rust-version = "1.85"
 license      = "MIT OR Apache-2.0"
@@ -124,71 +124,71 @@ repository   = "https://github.com/tomet-lang/tomet"
 
 [workspace.dependencies]
 #--- Facade ---
-cotomet = { path = "crates/cotomet", version = "0.5.0" }
+cotomet = { path = "crates/cotomet", version = "0.6.0" }
 #---
-serde_cotomet       = { path = "crates/serde_cotomet", version = "0.5.0" }
-tree-sitter-cotomet = { path = "crates/tree-sitter-cotomet", version = "0.5.0" }
-tree-sitter-tomet   = { path = "crates/tree-sitter-tomet", version = "0.5.0" }
+serde_cotomet       = { path = "crates/serde_cotomet", version = "0.6.0" }
+tree-sitter-cotomet = { path = "crates/tree-sitter-cotomet", version = "0.6.0" }
+tree-sitter-tomet   = { path = "crates/tree-sitter-tomet", version = "0.6.0" }
 #--- Base ---
-tomet-id       = { path = "crates/tomet-base-id", version = "0.5.0" }
-tomet-position = { path = "crates/tomet-base-position", version = "0.5.0" }
-tomet-scalar   = { path = "crates/tomet-base-scalar", version = "0.5.0" }
-tomet-sort     = { path = "crates/tomet-base-sort", version = "0.5.0" }
-tomet-span     = { path = "crates/tomet-base-span", version = "0.5.0" }
-tomet-type     = { path = "crates/tomet-base-type", version = "0.5.0" }
+tomet-id       = { path = "crates/tomet-base-id", version = "0.6.0" }
+tomet-position = { path = "crates/tomet-base-position", version = "0.6.0" }
+tomet-scalar   = { path = "crates/tomet-base-scalar", version = "0.6.0" }
+tomet-sort     = { path = "crates/tomet-base-sort", version = "0.6.0" }
+tomet-span     = { path = "crates/tomet-base-span", version = "0.6.0" }
+tomet-type     = { path = "crates/tomet-base-type", version = "0.6.0" }
 #--- Syntax ---
-cotomet-edit     = { path = "crates/cotomet-edit", version = "0.5.0" }
-cotomet-print    = { path = "crates/cotomet-print", version = "0.5.0" }
-tomet-ast        = { path = "crates/tomet-syntax-ast", version = "0.5.0" }
-tomet-ast-parser = { path = "crates/tomet-syntax-ast-parser", version = "0.5.0" }
-tomet-cst        = { path = "crates/tomet-syntax-cst", version = "0.5.0" }
-tomet-cst-parser = { path = "crates/tomet-syntax-cst-parser", version = "0.5.0" }
-tomet-highlight  = { path = "crates/tomet-syntax-highlight", version = "0.5.0" }
-tomet-lexer      = { path = "crates/tomet-syntax-lexer", version = "0.5.0" }
-tomet-lowering   = { path = "crates/tomet-syntax-lowering", version = "0.5.0" }
-tomet-spelling   = { path = "crates/tomet-syntax-spelling", version = "0.5.0" }
-tomet-style      = { path = "crates/tomet-syntax-style", version = "0.5.0" }
-tomet-tree       = { path = "crates/tomet-syntax-tree", version = "0.5.0" }
+cotomet-edit     = { path = "crates/cotomet-edit", version = "0.6.0" }
+cotomet-print    = { path = "crates/cotomet-print", version = "0.6.0" }
+tomet-ast        = { path = "crates/tomet-syntax-ast", version = "0.6.0" }
+tomet-ast-parser = { path = "crates/tomet-syntax-ast-parser", version = "0.6.0" }
+tomet-cst        = { path = "crates/tomet-syntax-cst", version = "0.6.0" }
+tomet-cst-parser = { path = "crates/tomet-syntax-cst-parser", version = "0.6.0" }
+tomet-highlight  = { path = "crates/tomet-syntax-highlight", version = "0.6.0" }
+tomet-lexer      = { path = "crates/tomet-syntax-lexer", version = "0.6.0" }
+tomet-lowering   = { path = "crates/tomet-syntax-lowering", version = "0.6.0" }
+tomet-spelling   = { path = "crates/tomet-syntax-spelling", version = "0.6.0" }
+tomet-style      = { path = "crates/tomet-syntax-style", version = "0.6.0" }
+tomet-tree       = { path = "crates/tomet-syntax-tree", version = "0.6.0" }
 #--- Semantics ---
-cotomet-eval         = { path = "crates/cotomet-eval", version = "0.5.0" }
-tomet-address        = { path = "crates/tomet-semantics-address", version = "0.5.0" }
-tomet-attribute      = { path = "crates/tomet-semantics-attribute", version = "0.5.0" }
-tomet-eval           = { path = "crates/tomet-eval", version = "0.5.0" }
-tomet-expr           = { path = "crates/tomet-semantics-expr", version = "0.5.0" }
-tomet-semantics      = { path = "crates/tomet-semantics", version = "0.5.0" }
-tomet-semantics-core = { path = "crates/tomet-semantics-core", version = "0.5.0" }
+cotomet-eval         = { path = "crates/cotomet-eval", version = "0.6.0" }
+tomet-address        = { path = "crates/tomet-semantics-address", version = "0.6.0" }
+tomet-attribute      = { path = "crates/tomet-semantics-attribute", version = "0.6.0" }
+tomet-eval           = { path = "crates/tomet-eval", version = "0.6.0" }
+tomet-expr           = { path = "crates/tomet-semantics-expr", version = "0.6.0" }
+tomet-semantics      = { path = "crates/tomet-semantics", version = "0.6.0" }
+tomet-semantics-core = { path = "crates/tomet-semantics-core", version = "0.6.0" }
 #--- Validator ---
-tomet-validator           = { path = "crates/tomet-validator", version = "0.5.0" }
-tomet-validator-blueprint = { path = "crates/tomet-validator-blueprint", version = "0.5.0" }
-tomet-validator-core      = { path = "crates/tomet-validator-core", version = "0.5.0" }
-tomet-validator-profile   = { path = "crates/tomet-validator-profile", version = "0.5.0" }
-tomet-validator-rule      = { path = "crates/tomet-validator-rule", version = "0.5.0" }
+tomet-validator           = { path = "crates/tomet-validator", version = "0.6.0" }
+tomet-validator-blueprint = { path = "crates/tomet-validator-blueprint", version = "0.6.0" }
+tomet-validator-core      = { path = "crates/tomet-validator-core", version = "0.6.0" }
+tomet-validator-profile   = { path = "crates/tomet-validator-profile", version = "0.6.0" }
+tomet-validator-rule      = { path = "crates/tomet-validator-rule", version = "0.6.0" }
 #--- Spec ---
-tomet-spec        = { path = "crates/tomet-spec", version = "0.5.0" }
-tomet-spec-derive = { path = "crates/tomet-spec-derive", version = "0.5.0" }
+tomet-spec        = { path = "crates/tomet-spec", version = "0.6.0" }
+tomet-spec-derive = { path = "crates/tomet-spec-derive", version = "0.6.0" }
 #--- Standalone ---
-tomet-standalone = { path = "crates/tomet-standalone", version = "0.5.0" }
+tomet-standalone = { path = "crates/tomet-standalone", version = "0.6.0" }
 #--- Config ---
-tomet-config = { path = "crates/tomet-config", version = "0.5.0" }
+tomet-config = { path = "crates/tomet-config", version = "0.6.0" }
 #---
-tomet-cache     = { path = "crates/tomet-cache", version = "0.5.0" }
-tomet-deps      = { path = "crates/tomet-deps", version = "0.5.0" }
-tomet-edit      = { path = "crates/tomet-edit", version = "0.5.0" }
-tomet-extract   = { path = "crates/tomet-extract", version = "0.5.0" }
-tomet-formatter = { path = "crates/tomet-formatter", version = "0.5.0" }
-tomet-merge     = { path = "crates/tomet-merge", version = "0.5.0" }
-tomet-printer   = { path = "crates/tomet-printer", version = "0.5.0" }
-tomet-query     = { path = "crates/tomet-query", version = "0.5.0" }
-tomet-stats     = { path = "crates/tomet-stats", version = "0.5.0" }
-tomet-tome      = { path = "crates/tomet-tome", version = "0.5.0" }
-tomet-transform = { path = "crates/tomet-transform", version = "0.5.0" }
-tomet-vault     = { path = "crates/tomet-vault", version = "0.5.0" }
+tomet-cache     = { path = "crates/tomet-cache", version = "0.6.0" }
+tomet-deps      = { path = "crates/tomet-deps", version = "0.6.0" }
+tomet-edit      = { path = "crates/tomet-edit", version = "0.6.0" }
+tomet-extract   = { path = "crates/tomet-extract", version = "0.6.0" }
+tomet-formatter = { path = "crates/tomet-formatter", version = "0.6.0" }
+tomet-merge     = { path = "crates/tomet-merge", version = "0.6.0" }
+tomet-printer   = { path = "crates/tomet-printer", version = "0.6.0" }
+tomet-query     = { path = "crates/tomet-query", version = "0.6.0" }
+tomet-stats     = { path = "crates/tomet-stats", version = "0.6.0" }
+tomet-tome      = { path = "crates/tomet-tome", version = "0.6.0" }
+tomet-transform = { path = "crates/tomet-transform", version = "0.6.0" }
+tomet-vault     = { path = "crates/tomet-vault", version = "0.6.0" }
 #--- Workspace ---
-tomet-indexer     = { path = "crates/tomet-workspace-indexer", version = "0.5.0" }
-tomet-links       = { path = "crates/tomet-workspace-links", version = "0.5.0", default-features = false }
-tomet-load        = { path = "crates/tomet-load", version = "0.5.0" }
-tomet-load-config = { path = "crates/tomet-load-config", version = "0.5.0" }
-tomet-workspace   = { path = "crates/tomet-workspace", version = "0.5.0" }
+tomet-indexer     = { path = "crates/tomet-workspace-indexer", version = "0.6.0" }
+tomet-links       = { path = "crates/tomet-workspace-links", version = "0.6.0", default-features = false }
+tomet-load        = { path = "crates/tomet-load", version = "0.6.0" }
+tomet-load-config = { path = "crates/tomet-load-config", version = "0.6.0" }
+tomet-workspace   = { path = "crates/tomet-workspace", version = "0.6.0" }
 #---
 jobserver-gate = { git = "https://github.com/tomet-lang/jobserver-gate.git" }
 tomet-synth    = { git = "https://github.com/tomet-lang/tomet-corpus.git" }

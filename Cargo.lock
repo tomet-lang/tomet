@@ -235,7 +235,7 @@ checksum = "baf0a07a401f374238ab8e2f11a104d2851bf9ce711ec69804834de8af45c7af"
 
 [[package]]
 name = "cotomet"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "cotomet-edit",
  "cotomet-eval",
@@ -250,7 +250,7 @@ dependencies = [
 
 [[package]]
 name = "cotomet-edit"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "cotomet-print",
  "tomet-ast",
@@ -264,7 +264,7 @@ dependencies = [
 
 [[package]]
 name = "cotomet-eval"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "tomet-ast",
  "tomet-ast-parser",
@@ -278,7 +278,7 @@ dependencies = [
 
 [[package]]
 name = "cotomet-print"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "tomet-ast",
  "tomet-ast-parser",
@@ -1064,7 +1064,7 @@ dependencies = [
 
 [[package]]
 name = "serde_cotomet"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "cotomet-print",
  "serde",
@@ -1240,7 +1240,7 @@ dependencies = [
 
 [[package]]
 name = "tomet"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "tomet-ast",
  "tomet-ast-parser",
@@ -1263,7 +1263,7 @@ dependencies = [
 
 [[package]]
 name = "tomet-address"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "serde",
  "tomet-ast",
@@ -1274,7 +1274,7 @@ dependencies = [
 
 [[package]]
 name = "tomet-ast"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "schemars",
  "serde",
@@ -1287,7 +1287,7 @@ dependencies = [
 
 [[package]]
 name = "tomet-ast-parser"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "tomet-ast",
  "tomet-cst",
@@ -1302,7 +1302,7 @@ dependencies = [
 
 [[package]]
 name = "tomet-attribute"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "tomet-ast",
  "tomet-ast-parser",
@@ -1315,7 +1315,7 @@ dependencies = [
 
 [[package]]
 name = "tomet-benches"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "criterion",
  "divan",
@@ -1330,7 +1330,7 @@ dependencies = [
 
 [[package]]
 name = "tomet-cache"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "serde_cotomet",
  "sha2",
@@ -1346,7 +1346,7 @@ dependencies = [
 
 [[package]]
 name = "tomet-cli"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -1382,7 +1382,7 @@ dependencies = [
 
 [[package]]
 name = "tomet-config"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "tomet-ast",
  "tomet-ast-parser",
@@ -1397,14 +1397,14 @@ dependencies = [
 
 [[package]]
 name = "tomet-cst"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "rowan",
 ]
 
 [[package]]
 name = "tomet-cst-parser"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "tomet-cst",
  "tomet-lexer",
@@ -1412,7 +1412,7 @@ dependencies = [
 
 [[package]]
 name = "tomet-deps"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "serde",
  "tomet-ast",
@@ -1423,7 +1423,7 @@ dependencies = [
 
 [[package]]
 name = "tomet-edit"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "getrandom 0.2.17",
  "tomet-ast",
@@ -1438,7 +1438,7 @@ dependencies = [
 
 [[package]]
 name = "tomet-eval"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "tomet-ast",
  "tomet-ast-parser",
@@ -1455,7 +1455,7 @@ dependencies = [
 
 [[package]]
 name = "tomet-expr"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "time",
  "tomet-ast",
@@ -1471,7 +1471,7 @@ dependencies = [
 
 [[package]]
 name = "tomet-extract"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "tomet-ast",
  "tomet-ast-parser",
@@ -1482,7 +1482,7 @@ dependencies = [
 
 [[package]]
 name = "tomet-formatter"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "tomet-ast",
  "tomet-ast-parser",
@@ -1497,7 +1497,7 @@ dependencies = [
 
 [[package]]
 name = "tomet-highlight"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "tomet-cst",
  "tomet-cst-parser",
@@ -1505,7 +1505,7 @@ dependencies = [
 
 [[package]]
 name = "tomet-id"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "nanoid",
  "tomet-scalar",
@@ -1515,7 +1515,7 @@ dependencies = [
 
 [[package]]
 name = "tomet-indexer"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "ignore",
  "tomet-ast",
@@ -1530,7 +1530,7 @@ dependencies = [
 
 [[package]]
 name = "tomet-lexer"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "tomet-cst",
  "tomet-span",
@@ -1538,7 +1538,7 @@ dependencies = [
 
 [[package]]
 name = "tomet-links"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "directories",
  "rusqlite",
@@ -1555,7 +1555,7 @@ dependencies = [
 
 [[package]]
 name = "tomet-load"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "directories",
  "tomet-ast",
@@ -1581,7 +1581,7 @@ dependencies = [
 
 [[package]]
 name = "tomet-load-config"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "tomet-ast",
  "tomet-ast-parser",
@@ -1592,7 +1592,7 @@ dependencies = [
 
 [[package]]
 name = "tomet-lowering"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "tomet-ast",
  "tomet-cst",
@@ -1606,7 +1606,7 @@ dependencies = [
 
 [[package]]
 name = "tomet-merge"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "tomet-ast-parser",
  "tomet-cst",
@@ -1617,11 +1617,11 @@ dependencies = [
 
 [[package]]
 name = "tomet-position"
-version = "0.5.0"
+version = "0.6.0"
 
 [[package]]
 name = "tomet-printer"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "tomet-ast",
  "tomet-ast-parser",
@@ -1637,7 +1637,7 @@ dependencies = [
 
 [[package]]
 name = "tomet-query"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "tomet-ast",
  "tomet-ast-parser",
@@ -1649,7 +1649,7 @@ dependencies = [
 
 [[package]]
 name = "tomet-scalar"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "schemars",
  "serde",
@@ -1657,7 +1657,7 @@ dependencies = [
 
 [[package]]
 name = "tomet-semantics"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "serde_json",
  "tomet-address",
@@ -1673,7 +1673,7 @@ dependencies = [
 
 [[package]]
 name = "tomet-semantics-core"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "tomet-ast",
  "tomet-ast-parser",
@@ -1683,11 +1683,11 @@ dependencies = [
 
 [[package]]
 name = "tomet-sort"
-version = "0.5.0"
+version = "0.6.0"
 
 [[package]]
 name = "tomet-span"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "schemars",
  "serde",
@@ -1695,7 +1695,7 @@ dependencies = [
 
 [[package]]
 name = "tomet-spec"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "clap",
  "tomet-ast",
@@ -1714,7 +1714,7 @@ dependencies = [
 
 [[package]]
 name = "tomet-spec-derive"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -1723,7 +1723,7 @@ dependencies = [
 
 [[package]]
 name = "tomet-spelling"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "tomet-scalar",
  "tomet-type",
@@ -1731,7 +1731,7 @@ dependencies = [
 
 [[package]]
 name = "tomet-standalone"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "tomet-ast",
  "tomet-ast-parser",
@@ -1749,7 +1749,7 @@ dependencies = [
 
 [[package]]
 name = "tomet-stats"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "serde",
  "tomet-address",
@@ -1761,7 +1761,7 @@ dependencies = [
 
 [[package]]
 name = "tomet-style"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "tomet-ast",
  "unicode-width",
@@ -1774,7 +1774,7 @@ source = "git+https://github.com/tomet-lang/tomet-corpus.git#c1d45569eacc3530a66
 
 [[package]]
 name = "tomet-tests"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "cotomet",
  "serde_json",
@@ -1805,7 +1805,7 @@ dependencies = [
 
 [[package]]
 name = "tomet-tome"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "tomet-ast",
  "tomet-ast-parser",
@@ -1815,7 +1815,7 @@ dependencies = [
 
 [[package]]
 name = "tomet-transform"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "time",
  "tomet-ast",
@@ -1833,7 +1833,7 @@ dependencies = [
 
 [[package]]
 name = "tomet-tree"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "tomet-ast",
  "tomet-ast-parser",
@@ -1843,14 +1843,14 @@ dependencies = [
 
 [[package]]
 name = "tomet-type"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "tomet-scalar",
 ]
 
 [[package]]
 name = "tomet-validator"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "tomet-ast",
  "tomet-ast-parser",
@@ -1869,7 +1869,7 @@ dependencies = [
 
 [[package]]
 name = "tomet-validator-blueprint"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "tomet-ast",
  "tomet-ast-parser",
@@ -1888,7 +1888,7 @@ dependencies = [
 
 [[package]]
 name = "tomet-validator-core"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "serde",
  "tomet-address",
@@ -1909,7 +1909,7 @@ dependencies = [
 
 [[package]]
 name = "tomet-validator-profile"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "tomet-ast",
  "tomet-ast-parser",
@@ -1923,7 +1923,7 @@ dependencies = [
 
 [[package]]
 name = "tomet-validator-rule"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "tomet-ast",
  "tomet-ast-parser",
@@ -1936,7 +1936,7 @@ dependencies = [
 
 [[package]]
 name = "tomet-vault"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "tomet-ast",
  "tomet-ast-parser",
@@ -1953,7 +1953,7 @@ dependencies = [
 
 [[package]]
 name = "tomet-workspace"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "anyhow",
  "tomet-ast",
@@ -1990,7 +1990,7 @@ dependencies = [
 
 [[package]]
 name = "tree-sitter-cotomet"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "cc",
  "tree-sitter",
@@ -2005,7 +2005,7 @@ checksum = "ca0d1bf6fdd806e43ae5198f82f527056d359def39e54e67a0f478ac09dac081"
 
 [[package]]
 name = "tree-sitter-tomet"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "cc",
  "tree-sitter",
