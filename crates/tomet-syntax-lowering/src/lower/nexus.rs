@@ -1,6 +1,6 @@
-//! Elements: `@name`, a block form, and the boxes `<?matcher...>` and `<$type...>`.
+//! Nexuses: `@name`, `::name`, and marked slots (`<?matcher...>`, `<$type...>`).
 //!
-//! Reading one form's head and its groups into an element, a hole or a type seat; the primary
+//! Reading one nexus's head and its groups into an element, a hole or a type seat; the primary
 //! group a nexus stands on is checked here, before any group is read.
 
 use super::groups::{lower_groups, lower_groups_with};
@@ -13,8 +13,8 @@ use tomet_cst::{AstNode, CstName, CstSlot, CstSlotMark, SyntaxKind as K, SyntaxN
 use tomet_span::Span;
 use tomet_tree::ElementExt;
 
-/// A block form: `@name` and the groups that follow it.
-pub(super) fn lower_block_form(node: &SyntaxNode) -> Result<Block> {
+/// A block nexus: `@name` and the groups that follow it, or a marked slot (`<?...>`, `<$...>`).
+pub(super) fn lower_block_nexus(node: &SyntaxNode) -> Result<Block> {
     if let Some(slot) = slot_of(node) {
         return lower_slot(&slot).map(LoweredSlot::into_block);
     }
@@ -64,7 +64,7 @@ pub(crate) fn lower_element_with(node: &SyntaxNode, policy: DataPolicy) -> Resul
 }
 
 /// A nexus -- `@name`, a `::name` declaration, a `::name` connect -- stands on a primary group: `(args)` or `[content]`
-/// (a `|` run is the latter). `{value}`, `#(id)` and a `::connect` only add to one, so none of
+/// (a `|` run is the latter). `{meta}`, `#(id)` and a `::connect` only add to one, so none of
 /// them can be all a nexus has. `head` is how the nexus is written, `at` where it starts.
 ///
 /// Only the groups written on `node` itself count: those of a nameless `::` connect merge into the
@@ -79,7 +79,7 @@ pub(super) fn require_primary_group(node: &SyntaxNode, head: &str, at: usize) ->
     let mut lone: Vec<&str> = Vec::new();
     for child in node.children() {
         let group = match child.kind() {
-            K::VALUE_DATA => "`{...}`",
+            K::META => "`{...}`",
             K::ID_GROUP => "`#(id)`",
             K::CONNECT => "`::connect`",
             _ => continue,
@@ -101,21 +101,21 @@ pub(super) fn require_primary_group(node: &SyntaxNode, head: &str, at: usize) ->
     Err(err(at, message))
 }
 
-/// The box an element node holds, if it is one: `<?matcher...>` and `<$type...>` are elements of
-/// the tree, where a name tag (`<name>`) is a `SLOT` among the text and never wrapped.
+/// The slot a nexus node holds, if it is one: `<?matcher...>` and `<$type...>` are nexuses in
+/// the tree, whereas a label (`<name>`) is a `SLOT` among the text and never wrapped.
 pub(crate) fn slot_of(node: &SyntaxNode) -> Option<SyntaxNode> {
     node.children().find(|n| n.kind() == K::SLOT)
 }
 
-/// What a marked box lowers to. The AST has a node for each, and no node for the family: this is
-/// how the places that take either (a block, running text, a value) read one box and place it.
+/// What a marked slot lowers to. The AST has a node for each, and no node for the family: this is
+/// how the places that take either (a block, running text, a value) read one slot and place it.
 pub(crate) enum LoweredSlot {
     Hole(Hole),
     TypeSeat(TypeSeat),
 }
 
 impl LoweredSlot {
-    /// The box standing as a block.
+    /// The slot standing as a block.
     pub(crate) fn into_block(self) -> Block {
         match self {
             LoweredSlot::Hole(mut hole) => {
@@ -126,7 +126,7 @@ impl LoweredSlot {
         }
     }
 
-    /// The box standing in running text.
+    /// The slot standing in running text.
     pub(crate) fn into_inline(self) -> Inline {
         match self {
             LoweredSlot::Hole(hole) => Inline::Hole(hole),
@@ -134,7 +134,7 @@ impl LoweredSlot {
         }
     }
 
-    /// The box standing where a value goes.
+    /// The slot standing where a value goes.
     pub(crate) fn into_value(self) -> Value {
         match self {
             LoweredSlot::Hole(hole) => Value::Hole(Box::new(hole)),
@@ -143,18 +143,18 @@ impl LoweredSlot {
     }
 }
 
-/// A marked box, from its `SLOT` node: `<?matcher(args){value}>[content]` is a hole and
-/// `<$type(args)>` a type seat. The mark says which.
+/// A marked slot, from its `SLOT` node: `<?matcher(args){meta}>[content]` is a hole and
+/// `<$type(args)>` a type slot. The mark says which.
 pub(crate) fn lower_slot(slot: &SyntaxNode) -> Result<LoweredSlot> {
     let cst = CstSlot::cast(slot.clone()).expect("a SLOT node");
     match cst.mark() {
         CstSlotMark::Hole => lower_hole(slot).map(LoweredSlot::Hole),
-        CstSlotMark::TypeSeat => crate::interp::lower_type_seat(slot).map(LoweredSlot::TypeSeat),
-        CstSlotMark::NameTag => Err(unsupported("a name tag as a form")),
+        CstSlotMark::TypeSlot => crate::interp::lower_type_seat(slot).map(LoweredSlot::TypeSeat),
+        CstSlotMark::Label => Err(unsupported("a label as a nexus")),
     }
 }
 
-/// `<?matcher(args){value}>[content]`: a hole, from the `SLOT` node of a box marked with `?`.
+/// `<?matcher(args){meta}>[content]`: a hole, from the `SLOT` node of a slot marked with `?`.
 fn lower_hole(slot: &SyntaxNode) -> Result<Hole> {
     let (start, end) = range_of(slot);
     let matcher = slot

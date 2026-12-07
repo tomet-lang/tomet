@@ -12,23 +12,25 @@
 //! ROOT
 //!   SECTION                    `=[ T ]` and everything up to the next section
 //!     SECTION_HEADING          of the same or a shallower level (they nest)
-//!     PARAGRAPH | LIST | BLOCK_FORM | CODE_BLOCK | THEMATIC_BREAK | SECTION ...
+//!     PARAGRAPH | LIST | BLOCK_NEXUS | EXPR | CODE_BLOCK | THEMATIC_BREAK | SECTION ...
 //! ```
 //!
-//! A form (`BLOCK_FORM`, `INLINE_FORM`) is a `SIGIL` followed by
-//! its groups -- `ARGS` `( )`, `VALUE_DATA` `{ }`, `CONTENT` `[ ]`, at most
-//! one of each -- then any `CONNECT` (`::name(...)`). A form is a nexus, which stands on
-//! `ARGS` or `CONTENT`; see the crate docs for the grammar of one, and for what is text.
-//! `{$ expr }` and `$(ref)` are each one `INTERP_EXPR`, the whole form, in an `INLINE_FORM`; `$name(args)`
-//! is a `SIGIL` and its `ARGS`. Inside `ARGS`/`VALUE_DATA`/`ROOT`, a named entry is a
-//! `MAP_ENTRY` (`key: value`) or a colon-less `SCOPE` (`name { ... }`, which may nest
-//! and hold `MAP_ENTRY` and inner `SCOPE` children), and positional entries are `SEQ_ITEM`.
+//! A nexus (`BLOCK_NEXUS`, `INLINE_NEXUS`) is a `SIGIL` followed by
+//! its groups -- `ARGS` `( )`, `META` `{ }`, `CONTENT` `[ ]`, at most
+//! one of each -- then any `CONNECT` (`::name(...)`), or a marked `SLOT` (`<?...>`, `<$...>`).
+//! A nexus stands on `ARGS` or `CONTENT`; see the crate docs for the grammar of one, and for what
+//! is text. `$` expressions (`{$ expr }`, `$(ref)`, `$name(args)`) are standalone `EXPR` nodes —
+//! never wrapped in `BLOCK_NEXUS` or `INLINE_NEXUS`: `{$ expr }` and `$(ref)` hold their bracketed
+//! tokens directly, while `$name(args)` holds a `SIGIL` and its `ARGS`. Inside `ARGS`/`META`/`ROOT`,
+//! a named entry is a `NAMED_ENTRY` (`key: value`) or a colon-less `SCOPE` (`name { ... }`, which
+//! may nest and hold `NAMED_ENTRY` and inner `SCOPE` children), and positional entries are
+//! `POSITIONAL_ENTRY`.
 //! Nested value groups are `CONTENT` (`[ ... ]`, parsed as blocks, as in the AST
 //! parser; there is no list literal) or `ARGS` -- a bare `(a, b)` or `(k: v)` is a tuple,
-//! and `name(a, b)` is a call. Anonymous `{ ... }` never starts a value (`ERROR` node).
+//! and `name(a, b)` is a constructor. Anonymous `{ ... }` never starts a value (`ERROR` node).
 //! `parse_cst_data_file` additionally parses root-level `::name(...)` declarations in the same single pass.
 //! `CONTENT` recurses into the same block grammar `ROOT`/`SECTION` use
-//! (`SECTION`, `LIST`, `BLOCK_FORM`, `CODE_BLOCK`, `THEMATIC_BREAK`,
+//! (`SECTION`, `LIST`, `BLOCK_NEXUS`, `EXPR`, `CODE_BLOCK`, `THEMATIC_BREAK`,
 //! `PARAGRAPH`), bounded by the group's own closing `]` instead of EOF or
 //! a shallower section -- a block nested inside `[content]` (and its own
 //! `#(id)`) is represented, not flattened into inline text.
@@ -71,10 +73,11 @@ use SyntaxKind as K;
 mod block;
 mod code_block;
 mod depth;
-mod form;
+mod expr;
 mod group;
 mod list;
 mod name;
+mod nexus;
 mod pipe_run;
 mod prose;
 mod section;
@@ -111,7 +114,7 @@ pub fn parse_cst_value(src: &str) -> SyntaxNode {
 /// Parse `src` as a standalone cotomet data file (`.ctmt`) in a single pass.
 ///
 /// Parses optional `::name(...)` declarations at line start under `ROOT` alongside
-/// `key: value` entries, `name { ... }` scopes, and bare values (`SEQ_ITEM`).
+/// `key: value` entries, `name { ... }` scopes, and bare values (`POSITIONAL_ENTRY`).
 ///
 /// Guaranteed Invariant: `parse_cst_data_file(src).text().to_string() == src`.
 pub fn parse_cst_data_file(src: &str) -> SyntaxNode {

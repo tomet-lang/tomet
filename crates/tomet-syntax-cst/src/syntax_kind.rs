@@ -64,9 +64,12 @@ pub enum SyntaxKind {
 
     // --- Composite Nodes (SyntaxNode) ---
     ROOT,
-    DOCUMENT,
-    BLOCK_FORM,
-    INLINE_FORM,
+    /// A block-level nexus: `@name`, `::name`, or a marked slot (`<?matcher>`, `<$type>`)
+    /// standing on its own line.
+    BLOCK_NEXUS,
+    /// An inline nexus: `@name` or a marked slot (`<?matcher>`, `<$type>`) standing in
+    /// running text or value position.
+    INLINE_NEXUS,
     /// `=`-run heading plus every block up to the next section of the same or
     /// a shallower level. Sections nest by level; the first child is the
     /// [`SyntaxKind::SECTION_HEADING`].
@@ -97,19 +100,24 @@ pub enum SyntaxKind {
     ARGS,
     CONTENT,
     /// `#(foobar)` -- a single id slot, read after `ARGS`/`CONTENT`/
-    /// `VALUE_DATA` but before any `CONNECT`.
+    /// `META` but before any `CONNECT`.
     ID_GROUP,
-    /// `::name(...)`, `::(...)`, `::{...}` -- a group joined to the preceding form.
+    /// `::name(...)`, `::(...)`, `::{...}` -- a group joined to the preceding nexus.
     CONNECT,
-    VALUE_DATA,
-    VALUE_CHILDREN,
+    /// `{...}` metadata group (sugar for `::meta(...)`).
+    META,
     /// A named scope block: `name { ... }`, where `name` is a bare/dotted identifier
-    /// or quoted string literal and the body holds `MAP_ENTRY` and nested `SCOPE` nodes.
+    /// or quoted string literal and the body holds `NAMED_ENTRY` and nested `SCOPE` nodes.
     /// Allowed in cotomet roots, nested scopes, `(...)` groups, and `.tmt` `{...}` groups.
     SCOPE,
-    MAP_ENTRY,
-    SEQ_ITEM,
-    INTERP_EXPR,
+    /// A `key: value` entry inside a tuple (`ARGS`), `META` group, `SCOPE`, or cotomet `ROOT`.
+    NAMED_ENTRY,
+    /// A positional value entry inside a tuple (`ARGS`), `META` group, `SCOPE`, or cotomet `ROOT`.
+    POSITIONAL_ENTRY,
+    /// A `$` expression: `{$ expr }`, `$(ref)`, or `$name(args)`.
+    /// Stands directly as a block under `ROOT`/`SECTION`/`CONTENT`, inline inside
+    /// `PARAGRAPH`/`BODY`, or in value position — never wrapped in `BLOCK_NEXUS`/`INLINE_NEXUS`.
+    EXPR,
     /// `*em*` or `_em_`: the delimiters are the first and last tokens, the
     /// running text between them is read as in any paragraph.
     EMPHASIS,
@@ -127,21 +135,20 @@ pub enum SyntaxKind {
     /// ASCII punctuation character, such as `\;`, `\*`, `\**`, `` \` ``, `\//`):
     /// the leading `\` is omitted and the escaped characters are read as literal text.
     ESCAPE,
-    /// `<name>`, `<?matcher(args){data}>` with the `[content]` it takes after its `>`, and
-    /// `<$type(args)>`: a seat for a value that is not there yet. The head is inside the angle
-    /// brackets; one family in the syntax whatever its mark ([`crate::CstSlotMark`]). The AST
-    /// gives it a node only where tomet interprets it (a hole is a `Hole`, a type seat a
-    /// `TypeSeat`); a plain name tag lowers to text.
+    /// `<name>`, `<?matcher(args){meta}>` with the `[content]` it takes after its `>`, and
+    /// `<$type(args)>`: a slot in angle brackets; one family in the syntax whatever its mark
+    /// ([`crate::CstSlotMark`]). A label (`<PATH>`) lowers to text; a hole (`<?...>`) and a
+    /// type slot (`<$...>`) lower to their respective AST nodes.
     ///
-    /// A marked box (a hole, a type seat) is a form in the tree, so it stands in an
-    /// `INLINE_FORM` or a `BLOCK_FORM` like `@name(...)` does; a name tag is a span of running
+    /// A marked slot (a hole or a type slot) is a nexus in the tree, so it stands in an
+    /// `INLINE_NEXUS` or a `BLOCK_NEXUS` like `@name(...)` does; a label is a span of running
     /// text, like an `EMPHASIS` or a `CODE_SPAN`, and stands bare among the text. That is why the
-    /// two are not wrapped alike. A type seat has a `DOLLAR` token for its mark, a `NAME`, an
+    /// two are not wrapped alike. A type slot has a `DOLLAR` token for its mark, a `NAME`, an
     /// optional `ARGS` and no `[content]`: what follows its `>` is not its.
     SLOT,
     /// A mistake of shape the tree keeps instead of refusing: the tree never fails, lowering turns
     /// the node into an error with the same message and offset. These include: a second group of a
-    /// kind a form already has, the rest of the line after a `::` declaration, an unclosed `/*`
+    /// kind a nexus already has, the rest of the line after a `::` attribute, an unclosed `/*`
     /// block comment, an unterminated `[` content bracket, a titled thematic break with fewer than 3
     /// dashes or with trailing content, and a misaligned `|` marker.
     ERROR,

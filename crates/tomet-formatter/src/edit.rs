@@ -87,11 +87,11 @@ pub(crate) fn is_formattable_args_group(args: &SyntaxNode) -> bool {
     args.kind() == K::ARGS && is_formattable_map_group(args)
 }
 
-/// Whether `node` (`K::ARGS`, `K::VALUE_DATA`, or `K::SCOPE`) is a map/tuple/scope group that
+/// Whether `node` (`K::ARGS`, `K::META`, or `K::SCOPE`) is a tuple/meta/scope group that
 /// layout formatters (`map.*`) may rewrite.
 ///
 /// Excludes anything inside error recovery, depth-exceeded nodes, fenced code blocks,
-/// interpolation expressions, `$name(...)` interpolations, or `<$type(...)>` type seats.
+/// `$` expressions (`EXPR`), or `<$type(...)>` type slots.
 pub(crate) fn is_formattable_map_group(node: &SyntaxNode) -> bool {
     let Some(parent) = node.parent() else {
         return false;
@@ -99,24 +99,24 @@ pub(crate) fn is_formattable_map_group(node: &SyntaxNode) -> bool {
     let valid_parent = match node.kind() {
         K::ARGS => matches!(
             parent.kind(),
-            K::BLOCK_FORM
-                | K::INLINE_FORM
+            K::BLOCK_NEXUS
+                | K::INLINE_NEXUS
                 | K::CONNECT
                 | K::LIST_ITEM
                 | K::SLOT
-                | K::MAP_ENTRY
-                | K::SEQ_ITEM
+                | K::NAMED_ENTRY
+                | K::POSITIONAL_ENTRY
         ),
-        K::VALUE_DATA => matches!(
+        K::META => matches!(
             parent.kind(),
-            K::BLOCK_FORM
-                | K::INLINE_FORM
+            K::BLOCK_NEXUS
+                | K::INLINE_NEXUS
                 | K::CONNECT
                 | K::LIST_ITEM
                 | K::SECTION_HEADING
                 | K::SLOT
         ),
-        K::SCOPE => matches!(parent.kind(), K::ROOT | K::ARGS | K::VALUE_DATA | K::SCOPE),
+        K::SCOPE => matches!(parent.kind(), K::ROOT | K::ARGS | K::META | K::SCOPE),
         _ => false,
     };
     if !valid_parent {
@@ -125,20 +125,12 @@ pub(crate) fn is_formattable_map_group(node: &SyntaxNode) -> bool {
 
     for ancestor in node.ancestors().skip(1) {
         match ancestor.kind() {
-            K::ERROR | K::CODE_BLOCK | K::INTERP_EXPR | K::TOO_DEEP => return false,
-            K::BLOCK_FORM | K::INLINE_FORM if has_dollar_sigil(&ancestor) => return false,
+            K::ERROR | K::CODE_BLOCK | K::EXPR | K::TOO_DEEP => return false,
             K::SLOT if has_dollar_mark(&ancestor) => return false,
             _ => {}
         }
     }
     true
-}
-
-fn has_dollar_sigil(form: &SyntaxNode) -> bool {
-    form.children()
-        .find(|child| child.kind() == K::SIGIL)
-        .and_then(|sigil| sigil.first_token())
-        .is_some_and(|tok| tok.kind() == K::DOLLAR)
 }
 
 fn has_dollar_mark(slot: &SyntaxNode) -> bool {
@@ -151,23 +143,23 @@ mod tests {
     use tomet_cst_parser::parse_cst;
 
     #[test]
-    fn form_predicates_distinguish_elements_and_declarations() {
+    fn nexus_predicates_distinguish_elements_and_declarations() {
         let src = "@callout[text]\n::meta(a: 1)\n";
         let root = parse_cst(src);
-        let forms: Vec<_> = root
+        let nexuses: Vec<_> = root
             .descendants()
-            .filter(|n| n.kind() == K::BLOCK_FORM)
+            .filter(|n| n.kind() == K::BLOCK_NEXUS)
             .collect();
-        assert_eq!(forms.len(), 2);
+        assert_eq!(nexuses.len(), 2);
 
-        assert!(is_element(&forms[0]));
-        assert!(is_element_named(&forms[0], "callout"));
-        assert!(!is_element_named(&forms[0], "meta"));
-        assert!(!is_declaration_named(&forms[0], "callout"));
+        assert!(is_element(&nexuses[0]));
+        assert!(is_element_named(&nexuses[0], "callout"));
+        assert!(!is_element_named(&nexuses[0], "meta"));
+        assert!(!is_declaration_named(&nexuses[0], "callout"));
 
-        assert!(!is_element(&forms[1]));
-        assert!(!is_element_named(&forms[1], "meta"));
-        assert!(is_declaration_named(&forms[1], "meta"));
-        assert!(!is_declaration_named(&forms[1], "callout"));
+        assert!(!is_element(&nexuses[1]));
+        assert!(!is_element_named(&nexuses[1], "meta"));
+        assert!(is_declaration_named(&nexuses[1], "meta"));
+        assert!(!is_declaration_named(&nexuses[1], "callout"));
     }
 }

@@ -53,8 +53,9 @@ impl<'a, 't> CstParser<'a, 't> {
             }
             K::MINUS if self.is_list_start_at(self.pos) => self.parse_list(),
             K::BACKTICK if self.is_code_block_start_at(self.pos) => self.parse_code_block(),
-            K::AT | K::LT => self.parse_form_line(),
-            K::COLON if self.is_block_form_at(self.pos) => self.parse_block_form(),
+            K::AT | K::LT => self.parse_nexus_line(),
+            K::DOLLAR | K::L_BRACE if self.is_expr_at(self.pos) => self.parse_expr_line(),
+            K::COLON if self.is_block_nexus_at(self.pos) => self.parse_block_nexus(),
             // A declaration that does not stand alone: still read as one, with the text after it
             // marked as the mistake.
             K::COLON
@@ -78,10 +79,10 @@ impl<'a, 't> CstParser<'a, 't> {
             Some(K::SEMI) => true,
             // So does a comment on a line of its own.
             Some(K::COMMENT) => true,
-            // An `@` form is not here: a line that starts with one is
+            // An `@` nexus is not here: a line that starts with one is
             // running text and folds into the paragraph. A `::` declaration
             // is only ever a block.
-            Some(K::COLON) => self.is_block_form_at(i),
+            Some(K::COLON) => self.is_block_nexus_at(i),
             _ => false,
         }
     }

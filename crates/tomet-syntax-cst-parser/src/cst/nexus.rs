@@ -1,8 +1,9 @@
-//! Forms: `@name` and `::name` with the groups they take, and the three `$` forms: `{$ expr }`,
-//! `$(ref)` and `$name(args)`.
+//! Nexuses: `@name`, `::name`, and marked slots (`<?matcher...>`, `<$type...>`) with the groups
+//! they take.
 //!
-//! How a line that opens with one is told to be a block or the start of a paragraph, where a form
-//! ends, and what makes a bare `@name` text. The groups themselves are [`super::group`]'s.
+//! How a line that opens with one is told to be a block or the start of a paragraph, where a nexus
+//! ends, and what makes a bare `@name` text. The groups themselves are [`super::group`]'s, and `$`
+//! expressions are [`super::expr`]'s.
 
 use super::CstParser;
 use super::prose::InlineStop;
@@ -28,19 +29,19 @@ impl<'a, 't> CstParser<'a, 't> {
             && self.name_at(i + 2)
     }
 
-    /// Index just past everything a form starting at `i` (its sigil is
-    /// `@name`) owns, using only bracket matching.
-    fn form_end(&self, mut i: usize) -> usize {
+    /// Index just past everything a nexus starting at `i` (its sigil is
+    /// `@name` or `::name`) owns, using only bracket matching.
+    fn nexus_end(&self, mut i: usize) -> usize {
         i += self.sigil_len_at(i).unwrap_or(2); // `@name`, or `::name`
-        let mut seen = [false; 3]; // args, content, value: each at most once
+        let mut seen = [false; 3]; // args, content, meta: each at most once
         let mut seen_id = false;
         loop {
             let mut j = self.skip_ws_from(i);
-            // A comment after the form does not end it either.
+            // A comment after the nexus does not end it either.
             while self.kind_at(j) == Some(K::COMMENT) {
                 j = self.skip_ws_from(j + self.comment_len_at(j));
             }
-            // A group may stand on the line after the form's own, with no
+            // A group may stand on the line after the nexus's own, with no
             // blank line between: `@file(a)` and then `[ text ]`.
             if self.kind_at(j) == Some(K::NEWLINE) {
                 let k = self.skip_ws_from(j + 1);
@@ -98,13 +99,13 @@ impl<'a, 't> CstParser<'a, 't> {
         }
     }
 
-    /// Is the `::` at `i` a declaration that owns the rest of its line? (An `@` form or a box
-    /// is told from a paragraph after it is read: see [`CstParser::parse_form_line`].)
-    pub(super) fn is_block_form_at(&self, i: usize) -> bool {
+    /// Is the `::` at `i` an attribute that owns the rest of its line? (An `@` nexus or a slot
+    /// is told from a paragraph after it is read: see [`CstParser::parse_nexus_line`].)
+    pub(super) fn is_block_nexus_at(&self, i: usize) -> bool {
         if !self.is_double_colon_sigil_at(i) {
             return false;
         }
-        let mut j = self.form_end(i);
+        let mut j = self.nexus_end(i);
         while let Some(k) = self.kind_at(j) {
             if k == K::WHITESPACE {
                 j += 1;
@@ -117,10 +118,10 @@ impl<'a, 't> CstParser<'a, 't> {
         self.kind_at(j).is_none_or(|k| k == K::NEWLINE)
     }
 
-    /// After a line that holds nothing but a form, at its `NEWLINE`: does the next line fold
-    /// into it, as running text goes on across lines? Not if that line is blank, ends the `[content]`
-    /// or `|` run being read, or starts a block (`;`, a list marker, a section, ...).
-    fn next_line_folds(&self, newline: usize) -> bool {
+    /// After a line that holds nothing but a nexus or expression, at its `NEWLINE`: does the next
+    /// line fold into it, as running text goes on across lines? Not if that line is blank, ends
+    /// the `[content]` or `|` run being read, or starts a block (`;`, a list marker, a section, ...).
+    pub(super) fn next_line_folds(&self, newline: usize) -> bool {
         if self.kind_at(newline) != Some(K::NEWLINE) {
             return false;
         }
@@ -152,7 +153,7 @@ impl<'a, 't> CstParser<'a, 't> {
         }
     }
 
-    /// After the `NEWLINE` at `newline`: does the next line open a group that the form above
+    /// After the `NEWLINE` at `newline`: does the next line open a group that the nexus above
     /// it takes across the line break? The ones [`CstParser::parse_groups`] takes there.
     fn group_opens_after(&self, newline: usize) -> bool {
         let k = self.skip_ws_from(newline + 1);
@@ -166,12 +167,12 @@ impl<'a, 't> CstParser<'a, 't> {
         }
     }
 
-    /// After a form's name (index `i`): does a group, a `:` connect, or
-    /// a `#(id)` follow, so that it is a form and not plain text?
+    /// After a nexus's name (index `i`): does a group, a `::` connect, or
+    /// a `#(id)` follow, so that it is a nexus and not plain text?
     ///
     /// Only what [`CstParser::parse_groups`] would take counts: a `::name` with no group
-    /// after it is not a connect (`@alice:bob`), and a connect where none is allowed is
-    /// text. A bare `@name` is prose, and a form that takes nothing would not be one.
+    /// after it is not a connect (`@alice::bob`), and a connect where none is allowed is
+    /// text. A bare `@name` is prose, and a nexus that takes nothing would not be one.
     pub(super) fn groups_follow(&self, i: usize) -> bool {
         let i = self.skip_ws_from(i);
         match self.kind_at(i) {
@@ -182,7 +183,7 @@ impl<'a, 't> CstParser<'a, 't> {
         }
     }
 
-    /// The head of a form that stands as a block: its sigil and groups, or a box.
+    /// The head of a nexus that stands as a block: its sigil and groups, or a slot.
     fn parse_block_head(&mut self) {
         if self.current_kind() == Some(K::LT) {
             self.parse_slot();
@@ -192,10 +193,10 @@ impl<'a, 't> CstParser<'a, 't> {
         self.parse_groups(true, true);
     }
 
-    /// A `::name(...)` that opens a block and has more on its line: the declaration, read as it
-    /// would be alone, and the rest of the line in an `ERROR` node (a declaration stands alone).
+    /// A `::name(...)` that opens a block and has more on its line: the attribute, read as it
+    /// would be alone, and the rest of the line in an `ERROR` node (an attribute stands alone).
     pub(super) fn parse_declaration_with_stray_text(&mut self) {
-        self.parse_block_form();
+        self.parse_block_nexus();
         if !matches!(self.current_kind(), None | Some(K::NEWLINE)) {
             self.builder.start_node(K::ERROR.into());
             self.parse_inline(InlineStop::Line);
@@ -203,8 +204,8 @@ impl<'a, 't> CstParser<'a, 't> {
         }
     }
 
-    pub(super) fn parse_block_form(&mut self) {
-        self.builder.start_node(K::BLOCK_FORM.into());
+    pub(super) fn parse_block_nexus(&mut self) {
+        self.builder.start_node(K::BLOCK_NEXUS.into());
         self.parse_block_head();
         while matches!(self.current_kind(), Some(K::WHITESPACE | K::COMMENT)) {
             self.bump();
@@ -212,26 +213,26 @@ impl<'a, 't> CstParser<'a, 't> {
         self.builder.finish_node();
     }
 
-    /// A line that opens with an `@` form or a box. It is read first and told what it is
-    /// after: a form that is the whole of its line is a block, unless the next line folds
-    /// into it (then the line is running text); a form with more after it is the start of a
+    /// A line that opens with an `@` nexus or a slot. It is read first and told what it is
+    /// after: a nexus that is the whole of its line is a block, unless the next line folds
+    /// into it (then the line is running text); a nexus with more after it is the start of a
     /// paragraph. Reading it first is what keeps the cost proportional to the text: deciding
-    /// before, by scanning to the form's end, scans everything inside it again at every level
+    /// before, by scanning to the nexus's end, scans everything inside it again at every level
     /// of nesting.
-    pub(super) fn parse_form_line(&mut self) {
+    pub(super) fn parse_nexus_line(&mut self) {
         let p = self.pos;
-        let form = match self.current_kind() {
-            // With a group `@name` is a form anywhere. Bare, it is a form only alone on its
+        let nexus = match self.current_kind() {
+            // With a group `@name` is a nexus anywhere. Bare, it is a nexus only alone on its
             // line, and then only as a block (which lowering refuses: a nexus needs a primary
             // group): a bare `@name` that the next line folds into is running text.
             Some(K::AT) => {
                 let n = self.name_tokens_at(p + 1);
                 n > 0 && (self.groups_follow(p + 1 + n) || self.bare_name_stands_alone(p + 1 + n))
             }
-            Some(K::LT) => self.slot_at(p).is_some_and(|(mark, _)| mark.is_form()),
+            Some(K::LT) => self.slot_at(p).is_some_and(|(mark, _)| mark.is_nexus()),
             _ => false,
         };
-        if !form {
+        if !nexus {
             self.parse_paragraph();
             return;
         }
@@ -240,15 +241,15 @@ impl<'a, 't> CstParser<'a, 't> {
         let after = self.past_blanks(self.pos);
         let whole_line = self.kind_at(after).is_none_or(|k| k == K::NEWLINE);
         if whole_line && !self.next_line_folds(after) {
-            self.builder.start_node_at(start, K::BLOCK_FORM.into());
+            self.builder.start_node_at(start, K::BLOCK_NEXUS.into());
             self.bump_blanks();
             self.builder.finish_node();
             return;
         }
-        // The form is the first inline of a paragraph. When it is the whole of its line, the
-        // blanks after it are the form's, as they are for a block.
+        // The nexus is the first inline of a paragraph. When it is the whole of its line, the
+        // blanks after it are the nexus's, as they are for a block.
         self.builder.start_node_at(start, K::PARAGRAPH.into());
-        self.builder.start_node_at(start, K::INLINE_FORM.into());
+        self.builder.start_node_at(start, K::INLINE_NEXUS.into());
         if whole_line {
             self.bump_blanks();
         }
@@ -257,16 +258,17 @@ impl<'a, 't> CstParser<'a, 't> {
         self.builder.finish_node();
     }
 
-    /// Parses a form at the cursor if the tokens form one.
-    pub(super) fn try_parse_inline_form(&mut self) -> bool {
+    /// Parses an inline nexus (`@name` with groups, or a marked slot) or a bare `<label>` slot
+    /// at the cursor.
+    pub(super) fn try_parse_inline_nexus(&mut self) -> bool {
         let p = self.pos;
         if self.current_kind() == Some(K::LT) {
             let Some((mark, _)) = self.slot_at(p) else {
                 return false;
             };
-            // A hole and a type seat are forms of the tree; a name tag stays running text.
-            if mark.is_form() {
-                self.builder.start_node(K::INLINE_FORM.into());
+            // A hole and a type slot are nexuses in the tree; a label stays running text.
+            if mark.is_nexus() {
+                self.builder.start_node(K::INLINE_NEXUS.into());
                 self.parse_slot();
                 self.builder.finish_node();
             } else {
@@ -274,54 +276,34 @@ impl<'a, 't> CstParser<'a, 't> {
             }
             return true;
         }
-        let is_form = match self.current_kind() {
-            Some(K::AT) => {
-                let n = self.name_tokens_at(p + 1);
-                n > 0 && self.groups_follow(p + 1 + n)
-            }
-            // `{$ expr }`: the brace and the mark touch, so a map that begins with a `$` form
-            // (`{ $f(x) }`) is still a map.
-            Some(K::L_BRACE) => self.gate_at(p),
-            // `$(ref)` and `$name(args)`.
-            Some(K::DOLLAR) => {
-                self.kind_at(p + 1) == Some(K::L_PAREN)
-                    || (self.name_at(p + 1)
-                        && self.kind_at(p + 1 + self.name_tokens_at(p + 1)) == Some(K::L_PAREN))
-            }
-            _ => false,
-        };
-        if !is_form {
+        if self.current_kind() != Some(K::AT) {
             return false;
         }
-        self.builder.start_node(K::INLINE_FORM.into());
-        let dollar = self.current_kind() == Some(K::DOLLAR);
-        if self.gate_at(p) || (dollar && self.kind_at(p + 1) == Some(K::L_PAREN)) {
-            self.parse_interp_expr();
-        } else if dollar {
-            self.parse_sigil();
-            self.parse_args_group();
-        } else {
-            self.parse_sigil();
-            // Like a block form's, an inline form's groups may begin on the next line.
-            self.parse_groups(true, true);
+        let n = self.name_tokens_at(p + 1);
+        if n == 0 || !self.groups_follow(p + 1 + n) {
+            return false;
         }
+        self.builder.start_node(K::INLINE_NEXUS.into());
+        self.parse_sigil();
+        // Like a block nexus's, an inline nexus's groups may begin on the next line.
+        self.parse_groups(true, true);
         self.builder.finish_node();
         true
     }
 
     /// The `@name` of a combine item (`-@name`) that has no group after it. Anywhere else a bare
     /// `@name` is running text; here the `-` directly against the `@` says it was meant as the
-    /// item's element, so the tree keeps it as a form -- a sigil and no groups -- and lowering
+    /// item's element, so the tree keeps it as a nexus -- a sigil and no groups -- and lowering
     /// refuses it for want of a primary group.
-    pub(super) fn parse_bare_combine_form(&mut self) {
+    pub(super) fn parse_bare_combine_nexus(&mut self) {
         if self.current_kind() == Some(K::AT) && self.name_tokens_at(self.pos + 1) > 0 {
-            self.builder.start_node(K::INLINE_FORM.into());
+            self.builder.start_node(K::INLINE_NEXUS.into());
             self.parse_sigil();
             self.builder.finish_node();
         }
     }
 
-    fn parse_sigil(&mut self) {
+    pub(super) fn parse_sigil(&mut self) {
         self.builder.start_node(K::SIGIL.into());
         match self.current_kind() {
             // `::name`
@@ -337,49 +319,6 @@ impl<'a, 't> CstParser<'a, 't> {
                 }
             }
             None => {}
-        }
-        self.builder.finish_node();
-    }
-
-    /// Is there a `{$` at `i`, the opening of `{$ expr }`? The brace and the mark touch.
-    pub(super) fn gate_at(&self, i: usize) -> bool {
-        self.kind_at(i) == Some(K::L_BRACE) && self.kind_at(i + 1) == Some(K::DOLLAR)
-    }
-
-    /// `{$ expr }` or `$(ref)`, at its first token: one `INTERP_EXPR` node for the whole form,
-    /// opening mark and closing bracket included.
-    ///
-    /// It ends at the bracket that closes the one it opened, and counts only that pair: braces
-    /// for `{$ ... }`, parentheses for `$( ... )`. A bracket of the other pair is just a
-    /// character of the expression, so an unclosed `(` in `{$ (a }` does not swallow the `}`,
-    /// and a stray `}` in `$( ... )` closes nothing. A `"..."` string never closes anything.
-    fn parse_interp_expr(&mut self) {
-        let (open, close) = if self.gate_at(self.pos) {
-            (K::L_BRACE, K::R_BRACE)
-        } else {
-            (K::L_PAREN, K::R_PAREN)
-        };
-        self.builder.start_node(K::INTERP_EXPR.into());
-        self.bump(); // '{' or '$'
-        self.bump(); // '$' or '('
-        let mut depth = 1usize;
-        while let Some(k) = self.current_kind() {
-            match k {
-                k if k == open => depth += 1,
-                k if k == close => {
-                    depth -= 1;
-                    if depth == 0 {
-                        self.bump();
-                        break;
-                    }
-                }
-                K::QUOTE => {
-                    self.bump_string_literal();
-                    continue;
-                }
-                _ => {}
-            }
-            self.bump();
         }
         self.builder.finish_node();
     }

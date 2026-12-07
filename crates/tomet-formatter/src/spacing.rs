@@ -32,7 +32,7 @@ pub fn format_link_targets(src: &str, config: &PrinterConfig) -> String {
 /// `args` are an element's.
 fn target_edit(args: &SyntaxNode, config: &PrinterConfig) -> Option<Edit> {
     let element = args.parent()?;
-    if !matches!(element.kind(), K::BLOCK_FORM | K::INLINE_FORM) || !is_element(&element) {
+    if !matches!(element.kind(), K::BLOCK_NEXUS | K::INLINE_NEXUS) || !is_element(&element) {
         return None;
     }
     let name_node = element
@@ -45,7 +45,7 @@ fn target_edit(args: &SyntaxNode, config: &PrinterConfig) -> Option<Edit> {
 
     let mut entries = args.children();
     let entry = entries.next()?;
-    if entries.next().is_some() || entry.kind() != K::MAP_ENTRY {
+    if entries.next().is_some() || entry.kind() != K::NAMED_ENTRY {
         return None;
     }
     let mut parts = entry.children_with_tokens();

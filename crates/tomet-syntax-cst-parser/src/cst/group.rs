@@ -130,11 +130,11 @@ impl<'a, 't> CstParser<'a, 't> {
                     self.bump_while(K::WHITESPACE);
                     self.parse_args_group();
                 }
-                // `{$ expr }` is an expression, not a value group.
+                // `{$ expr }` is an expression, not a meta group.
                 Some(K::L_BRACE) if !value && !self.gate_at(j) => {
                     value = true;
                     self.bump_while(K::WHITESPACE);
-                    self.parse_value_group();
+                    self.parse_meta_group();
                 }
                 Some(K::L_BRACKET) if !content => {
                     content = true;
@@ -168,7 +168,7 @@ impl<'a, 't> CstParser<'a, 't> {
                     self.builder.start_node(K::ERROR.into());
                     match k {
                         K::L_PAREN => self.parse_args_group(),
-                        K::L_BRACE => self.parse_value_group(),
+                        K::L_BRACE => self.parse_meta_group(),
                         K::L_BRACKET => self.parse_content_group(),
                         K::PIPE => self.parse_pipe_content(),
                         _ => self.parse_id_group(),
@@ -259,8 +259,8 @@ impl<'a, 't> CstParser<'a, 't> {
         self.builder.finish_node();
     }
 
-    pub(super) fn parse_value_group(&mut self) {
-        self.builder.start_node(K::VALUE_DATA.into());
+    pub(super) fn parse_meta_group(&mut self) {
+        self.builder.start_node(K::META.into());
         self.bump(); // '{'
         self.parse_entries(K::R_BRACE);
         self.builder.finish_node();

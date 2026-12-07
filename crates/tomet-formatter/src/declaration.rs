@@ -108,7 +108,7 @@ struct DeclRange {
 }
 
 fn is_declaration(node: &SyntaxNode) -> bool {
-    node.kind() == K::BLOCK_FORM
+    node.kind() == K::BLOCK_NEXUS
         && node
             .children()
             .find(|n| n.kind() == K::SIGIL)

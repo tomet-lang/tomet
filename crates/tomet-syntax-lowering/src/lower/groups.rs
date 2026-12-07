@@ -6,7 +6,7 @@ use super::connect::{
     desugar_connect, is_merge_connect, lower_connect, merge_connect, refuse_single_colon,
 };
 use super::error_node::lower_error;
-use super::form::{lower_element_with, lower_slot, slot_of};
+use super::nexus::{lower_element_with, lower_slot, slot_of};
 use super::{lower_blocks, range_of, unsupported};
 use crate::element::{DataPolicy, Groups};
 use crate::error::Result;
@@ -35,7 +35,8 @@ fn lower_group_list_with(
             // What a list item holds besides groups: its sublist and the inline
             // nodes of its text, lowered by the item itself.
             K::LIST
-            | K::INLINE_FORM
+            | K::INLINE_NEXUS
+            | K::EXPR
             | K::SLOT
             | K::ESCAPE
             | K::EMPHASIS
@@ -47,8 +48,8 @@ fn lower_group_list_with(
                 read.data.args = Some(crate::element::lower_paren_value(&child, policy)?);
                 read.args_writers.push(child);
             }
-            K::VALUE_DATA => {
-                read.data.value = Some(crate::element::lower_value_group(&child, policy)?);
+            K::META => {
+                read.data.value = Some(crate::element::lower_meta_group(&child, policy)?);
                 read.value_writers.push(child);
             }
             K::CONTENT => read.content = Some(lower_content(&child)?),

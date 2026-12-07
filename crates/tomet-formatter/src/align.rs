@@ -81,7 +81,7 @@ where
     for node in root.descendants() {
         let should_align = match node.kind() {
             K::ROOT => include_root,
-            K::ARGS | K::VALUE_DATA | K::SCOPE => is_formattable_map_group(&node),
+            K::ARGS | K::META | K::SCOPE => is_formattable_map_group(&node),
             _ => false,
         };
         if !should_align {
@@ -114,8 +114,8 @@ struct Row<'a> {
     key: &'a str,
 }
 
-/// Collects alignment edits for consecutive single-line `MAP_ENTRY` runs directly inside
-/// `container` (`K::ROOT`, `K::ARGS`, `K::VALUE_DATA`, or `K::SCOPE`).
+/// Collects alignment edits for consecutive single-line `NAMED_ENTRY` runs directly inside
+/// `container` (`K::ROOT`, `K::ARGS`, `K::META`, or `K::SCOPE`).
 fn align_container(
     src: &str,
     container: &SyntaxNode,
@@ -133,7 +133,7 @@ fn align_container(
     let slice = match container.kind() {
         K::ROOT => elements.as_slice(),
         K::ARGS => delimited_body(&elements, K::L_PAREN, K::R_PAREN).unwrap_or(&[]),
-        K::VALUE_DATA | K::SCOPE => {
+        K::META | K::SCOPE => {
             delimited_body(&elements, K::L_BRACE, K::R_BRACE).unwrap_or(&[])
         }
         _ => return,
@@ -184,7 +184,7 @@ fn align_container(
                     at_line_start = false;
                 }
             },
-            SyntaxElement::Node(node) if node.kind() == K::MAP_ENTRY => {
+            SyntaxElement::Node(node) if node.kind() == K::NAMED_ENTRY => {
                 if !at_line_start {
                     if current_line_row {
                         run.pop();

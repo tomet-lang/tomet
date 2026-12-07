@@ -58,7 +58,7 @@ macro_rules! define_ast_node {
 }
 
 define_ast_node!(CstRoot, ROOT);
-define_ast_node!(CstBlockForm, BLOCK_FORM);
+define_ast_node!(CstBlockNexus, BLOCK_NEXUS);
 define_ast_node!(CstParagraph, PARAGRAPH);
 define_ast_node!(CstList, LIST);
 define_ast_node!(CstListItem, LIST_ITEM);
@@ -74,19 +74,19 @@ define_ast_node!(CstCodeLine, CODE_LINE);
 define_ast_node!(CstSlot, SLOT);
 define_ast_node!(CstArgs, ARGS);
 define_ast_node!(CstContent, CONTENT);
-define_ast_node!(CstValueData, VALUE_DATA);
+define_ast_node!(CstMeta, META);
 define_ast_node!(CstSection, SECTION);
 define_ast_node!(CstSectionHeading, SECTION_HEADING);
 define_ast_node!(CstThematicBreak, THEMATIC_BREAK);
-define_ast_node!(CstInlineForm, INLINE_FORM);
+define_ast_node!(CstInlineNexus, INLINE_NEXUS);
 define_ast_node!(CstConnect, CONNECT);
 define_ast_node!(CstIdGroup, ID_GROUP);
-define_ast_node!(CstInterpExpr, INTERP_EXPR);
+define_ast_node!(CstExpr, EXPR);
 define_ast_node!(CstEscape, ESCAPE);
 define_ast_node!(CstBody, BODY);
 define_ast_node!(CstScope, SCOPE);
-define_ast_node!(CstMapEntry, MAP_ENTRY);
-define_ast_node!(CstSeqItem, SEQ_ITEM);
+define_ast_node!(CstNamedEntry, NAMED_ENTRY);
+define_ast_node!(CstPositionalEntry, POSITIONAL_ENTRY);
 define_ast_node!(CstError, ERROR);
 
 impl CstRoot {
@@ -95,8 +95,12 @@ impl CstRoot {
         self.syntax().children().filter_map(CstSection::cast)
     }
 
-    pub fn forms(&self) -> impl Iterator<Item = CstBlockForm> {
-        self.syntax().children().filter_map(CstBlockForm::cast)
+    pub fn nexuses(&self) -> impl Iterator<Item = CstBlockNexus> {
+        self.syntax().children().filter_map(CstBlockNexus::cast)
+    }
+
+    pub fn exprs(&self) -> impl Iterator<Item = CstExpr> {
+        self.syntax().children().filter_map(CstExpr::cast)
     }
 
     pub fn paragraphs(&self) -> impl Iterator<Item = CstParagraph> {
@@ -112,7 +116,7 @@ impl CstRoot {
     }
 }
 
-impl CstBlockForm {
+impl CstBlockNexus {
     pub fn sigil(&self) -> Option<CstSigil> {
         self.syntax().children().find_map(CstSigil::cast)
     }
@@ -125,8 +129,8 @@ impl CstBlockForm {
         self.syntax().children().find_map(CstContent::cast)
     }
 
-    pub fn value_data(&self) -> Option<CstValueData> {
-        self.syntax().children().find_map(CstValueData::cast)
+    pub fn meta(&self) -> Option<CstMeta> {
+        self.syntax().children().find_map(CstMeta::cast)
     }
 
     pub fn connects(&self) -> impl Iterator<Item = CstConnect> {
@@ -171,8 +175,8 @@ impl CstSectionHeading {
         self.syntax().children().find_map(CstArgs::cast)
     }
 
-    pub fn value_data(&self) -> Option<CstValueData> {
-        self.syntax().children().find_map(CstValueData::cast)
+    pub fn meta(&self) -> Option<CstMeta> {
+        self.syntax().children().find_map(CstMeta::cast)
     }
 
     pub fn id(&self) -> Option<CstIdGroup> {
@@ -184,7 +188,7 @@ impl CstSectionHeading {
     }
 }
 
-impl CstInlineForm {
+impl CstInlineNexus {
     pub fn sigil(&self) -> Option<CstSigil> {
         self.syntax().children().find_map(CstSigil::cast)
     }
@@ -197,8 +201,8 @@ impl CstInlineForm {
         self.syntax().children().find_map(CstContent::cast)
     }
 
-    pub fn value_data(&self) -> Option<CstValueData> {
-        self.syntax().children().find_map(CstValueData::cast)
+    pub fn meta(&self) -> Option<CstMeta> {
+        self.syntax().children().find_map(CstMeta::cast)
     }
 
     pub fn connects(&self) -> impl Iterator<Item = CstConnect> {
@@ -207,6 +211,18 @@ impl CstInlineForm {
 
     pub fn id(&self) -> Option<CstIdGroup> {
         self.syntax().children().find_map(CstIdGroup::cast)
+    }
+}
+
+impl CstExpr {
+    /// The `$name` sigil, present on `$name(args)` call expressions.
+    pub fn sigil(&self) -> Option<CstSigil> {
+        self.syntax().children().find_map(CstSigil::cast)
+    }
+
+    /// The `(args)` group, present on `$name(args)` call expressions.
+    pub fn args(&self) -> Option<CstArgs> {
+        self.syntax().children().find_map(CstArgs::cast)
     }
 }
 
@@ -223,8 +239,8 @@ impl CstConnect {
         self.syntax().children().find_map(CstContent::cast)
     }
 
-    pub fn value_data(&self) -> Option<CstValueData> {
-        self.syntax().children().find_map(CstValueData::cast)
+    pub fn meta(&self) -> Option<CstMeta> {
+        self.syntax().children().find_map(CstMeta::cast)
     }
 
     pub fn id(&self) -> Option<CstIdGroup> {
@@ -241,8 +257,8 @@ impl CstListItem {
         self.syntax().children().find_map(CstContent::cast)
     }
 
-    pub fn value_data(&self) -> Option<CstValueData> {
-        self.syntax().children().find_map(CstValueData::cast)
+    pub fn meta(&self) -> Option<CstMeta> {
+        self.syntax().children().find_map(CstMeta::cast)
     }
 
     pub fn id(&self) -> Option<CstIdGroup> {
@@ -255,8 +271,8 @@ impl CstListItem {
 }
 
 impl CstArgs {
-    pub fn entries(&self) -> impl Iterator<Item = CstMapEntry> {
-        self.syntax().children().filter_map(CstMapEntry::cast)
+    pub fn entries(&self) -> impl Iterator<Item = CstNamedEntry> {
+        self.syntax().children().filter_map(CstNamedEntry::cast)
     }
 
     /// Direct `SCOPE` children of these arguments.
@@ -265,12 +281,12 @@ impl CstArgs {
     }
 }
 
-impl CstValueData {
-    pub fn entries(&self) -> impl Iterator<Item = CstMapEntry> {
-        self.syntax().children().filter_map(CstMapEntry::cast)
+impl CstMeta {
+    pub fn entries(&self) -> impl Iterator<Item = CstNamedEntry> {
+        self.syntax().children().filter_map(CstNamedEntry::cast)
     }
 
-    /// Direct `SCOPE` children of this `{...}` value group.
+    /// Direct `SCOPE` children of this `{...}` metadata group.
     pub fn scopes(&self) -> impl Iterator<Item = CstScope> {
         self.syntax().children().filter_map(CstScope::cast)
     }
@@ -286,9 +302,9 @@ impl CstScope {
             .map(|t| t.text().to_string())
     }
 
-    /// Direct `MAP_ENTRY` children of this scope.
-    pub fn entries(&self) -> impl Iterator<Item = CstMapEntry> {
-        self.syntax().children().filter_map(CstMapEntry::cast)
+    /// Direct `NAMED_ENTRY` children of this scope.
+    pub fn entries(&self) -> impl Iterator<Item = CstNamedEntry> {
+        self.syntax().children().filter_map(CstNamedEntry::cast)
     }
 
     /// Direct nested `SCOPE` children of this scope.
@@ -297,7 +313,7 @@ impl CstScope {
     }
 }
 
-impl CstMapEntry {
+impl CstNamedEntry {
     /// The key token's text, quotes included when it is a string.
     pub fn key(&self) -> Option<String> {
         self.syntax()
@@ -373,15 +389,15 @@ impl CstSigil {
     }
 }
 
-/// What a box (`SLOT`) is, told by what stands right after its `<`: nothing, `?` or `$`.
+/// What a slot (`SLOT`) is, told by what stands right after its `<`: nothing, `?` or `$`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum CstSlotMark {
     /// `<PATH>`: no mark. A label for the reader, which is running text.
-    NameTag,
-    /// `<?matcher(args){data}>[content]`: the `?` mark. A hole.
+    Label,
+    /// `<?matcher(args){meta}>[content]`: the `?` mark. A hole.
     Hole,
-    /// `<$type(args)>`: the `$` mark. A seat for a value of the type written.
-    TypeSeat,
+    /// `<$type(args)>`: the `$` mark. A type slot for a value of the type written.
+    TypeSlot,
 }
 
 impl CstSlotMark {
@@ -389,15 +405,15 @@ impl CstSlotMark {
     pub fn of_token(kind: Option<SyntaxKind>) -> Self {
         match kind {
             Some(SyntaxKind::QUESTION) => Self::Hole,
-            Some(SyntaxKind::DOLLAR) => Self::TypeSeat,
-            _ => Self::NameTag,
+            Some(SyntaxKind::DOLLAR) => Self::TypeSlot,
+            _ => Self::Label,
         }
     }
 
-    /// Whether a box with this mark is a form of the tree, standing in an `INLINE_FORM` or a
-    /// `BLOCK_FORM` like `@name(...)`; a name tag is a span of running text.
-    pub fn is_form(self) -> bool {
-        self != Self::NameTag
+    /// Whether a slot with this mark is a nexus in the tree, standing in an `INLINE_NEXUS` or a
+    /// `BLOCK_NEXUS` like `@name(...)`; a label is a span of running text.
+    pub fn is_nexus(self) -> bool {
+        self != Self::Label
     }
 }
 
@@ -406,7 +422,7 @@ impl CstSlot {
         self.syntax().children().find_map(CstName::cast)
     }
 
-    /// The box's mark: what follows its `<`.
+    /// The slot's mark: what follows its `<`.
     pub fn mark(&self) -> CstSlotMark {
         let after_lt = self.syntax().children_with_tokens().nth(1);
         CstSlotMark::of_token(after_lt.map(|e| e.kind()))
@@ -644,14 +660,14 @@ mod tests {
     }
 
     #[test]
-    fn args_and_value_data_expose_direct_scopes() {
+    fn args_and_meta_expose_direct_scopes() {
         let mut builder = GreenNodeBuilder::new();
         builder.start_node(SyntaxKind::ROOT.into());
-        builder.start_node(SyntaxKind::BLOCK_FORM.into());
+        builder.start_node(SyntaxKind::BLOCK_NEXUS.into());
 
         builder.start_node(SyntaxKind::ARGS.into());
         builder.token(SyntaxKind::L_PAREN.into(), "(");
-        builder.start_node(SyntaxKind::MAP_ENTRY.into());
+        builder.start_node(SyntaxKind::NAMED_ENTRY.into());
         builder.token(SyntaxKind::IDENT.into(), "plain");
         builder.token(SyntaxKind::COLON.into(), ":");
         builder.token(SyntaxKind::INT_NUMBER.into(), "1");
@@ -660,7 +676,7 @@ mod tests {
         builder.token(SyntaxKind::R_PAREN.into(), ")");
         builder.finish_node();
 
-        builder.start_node(SyntaxKind::VALUE_DATA.into());
+        builder.start_node(SyntaxKind::META.into());
         builder.token(SyntaxKind::L_BRACE.into(), "{");
         build_scope(&mut builder, "first", None);
         build_scope(&mut builder, "second", Some("inner"));
@@ -671,21 +687,21 @@ mod tests {
         builder.finish_node();
 
         let root = SyntaxNode::new_root(builder.finish());
-        let form = CstRoot::cast(root)
+        let nexus = CstRoot::cast(root)
             .unwrap()
-            .forms()
+            .nexuses()
             .next()
-            .expect("block form");
+            .expect("block nexus");
 
-        let args = form.args().expect("args");
+        let args = nexus.args().expect("args");
         let arg_scopes: Vec<CstScope> = args.scopes().collect();
         assert_eq!(arg_scopes.len(), 1);
         assert_eq!(arg_scopes[0].name().as_deref(), Some("url"));
         let nested: Vec<String> = arg_scopes[0].scopes().filter_map(|s| s.name()).collect();
         assert_eq!(nested, ["wiki"]);
 
-        let data = form.value_data().expect("value_data");
-        let data_scope_names: Vec<String> = data.scopes().filter_map(|s| s.name()).collect();
-        assert_eq!(data_scope_names, ["first", "second"]);
+        let meta = nexus.meta().expect("meta");
+        let meta_scope_names: Vec<String> = meta.scopes().filter_map(|s| s.name()).collect();
+        assert_eq!(meta_scope_names, ["first", "second"]);
     }
 }

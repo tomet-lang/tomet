@@ -63,18 +63,18 @@ impl<'a, 't> CstParser<'a, 't> {
         }
     }
 
-    /// [`CstParser::name_tokens_at`] for the name of the box with `mark`, whose shape is the
-    /// mark's: a name tag's is a label for the reader, not a name, so it starts with any letter
-    /// and may hold any letters; a hole's matcher and a type seat's type are ASCII names like any
+    /// [`CstParser::name_tokens_at`] for the name of the slot with `mark`, whose shape is the
+    /// mark's: a label's is for the reader, not an identifier, so it starts with any letter
+    /// and may hold any letters; a hole's matcher and a type slot's type are ASCII names like any
     /// other, and may be dotted (`ns.name`).
     pub(super) fn slot_name_tokens_at(&self, i: usize, mark: SlotMark) -> usize {
         let Some(first_kind) = self.raw_kind_at(i) else {
             return 0;
         };
-        let ascii = mark != SlotMark::NameTag;
+        let ascii = mark != SlotMark::Label;
         let first = |c: char| match mark {
-            SlotMark::NameTag => c.is_alphabetic(),
-            SlotMark::Hole | SlotMark::TypeSeat => is_name_start(c),
+            SlotMark::Label => c.is_alphabetic(),
+            SlotMark::Hole | SlotMark::TypeSlot => is_name_start(c),
         };
         let first_text = self.text_at(i);
         let valid_start = match first_kind {

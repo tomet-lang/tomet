@@ -76,7 +76,7 @@ fn colon_before_brace_is_not_a_scope_and_wraps_brace_in_error() {
     let src = "book: {\n  title: \"a\"\n}\n";
     let root = crate::parse_cst_value(src);
     assert_eq!(root.text().to_string(), src);
-    assert_eq!(kinds(&root), [K::MAP_ENTRY]);
+    assert_eq!(kinds(&root), [K::NAMED_ENTRY]);
     assert_eq!(
         root.descendants().filter(|n| n.kind() == K::SCOPE).count(),
         0
@@ -229,10 +229,10 @@ book {
     assert_eq!(
         kinds(&root),
         [
-            K::BLOCK_FORM,
-            K::BLOCK_FORM,
-            K::BLOCK_FORM,
-            K::MAP_ENTRY,
+            K::BLOCK_NEXUS,
+            K::BLOCK_NEXUS,
+            K::BLOCK_NEXUS,
+            K::NAMED_ENTRY,
             K::SCOPE,
         ]
     );
@@ -256,7 +256,7 @@ fn data_file_handles_empty_comment_only_and_multiline_strings_with_colons() {
 
     let multi = "::kind(x)\nmulti: \"first line\n::not_a_decl(1)\nlast line\"\n";
     let root = crate::parse_cst_data_file(multi);
-    assert_eq!(kinds(&root), [K::BLOCK_FORM, K::MAP_ENTRY]);
+    assert_eq!(kinds(&root), [K::BLOCK_NEXUS, K::NAMED_ENTRY]);
 
     assert!(kinds(&crate::parse_cst_data_file("")).is_empty());
     assert!(kinds(&crate::parse_cst_data_file("// only a comment\n")).is_empty());
@@ -267,22 +267,22 @@ fn data_file_keeps_misplaced_declarations_and_trailing_junk_for_lowering() {
     let after_entry = "a: 1\n::kind(x)\n";
     let root = crate::parse_cst_data_file(after_entry);
     assert_eq!(root.text().to_string(), after_entry);
-    assert_eq!(kinds(&root), [K::MAP_ENTRY, K::BLOCK_FORM]);
+    assert_eq!(kinds(&root), [K::NAMED_ENTRY, K::BLOCK_NEXUS]);
 
     let after_scope = "book {\n  title: \"a\"\n}\n  ::kind(shelf)\n";
     let root = crate::parse_cst_data_file(after_scope);
     assert_eq!(root.text().to_string(), after_scope);
-    assert_eq!(kinds(&root), [K::SCOPE, K::BLOCK_FORM]);
+    assert_eq!(kinds(&root), [K::SCOPE, K::BLOCK_NEXUS]);
 
     let trailing = "::kind(x) trailing\na: 1\n";
     let root = crate::parse_cst_data_file(trailing);
     assert_eq!(root.text().to_string(), trailing);
-    assert_eq!(kinds(&root), [K::BLOCK_FORM, K::ERROR, K::MAP_ENTRY]);
+    assert_eq!(kinds(&root), [K::BLOCK_NEXUS, K::ERROR, K::NAMED_ENTRY]);
 
     let in_scope = "book {\n  ::kind(x)\n}\n";
     let root = crate::parse_cst_data_file(in_scope);
     assert_eq!(root.text().to_string(), in_scope);
     assert_eq!(kinds(&root), [K::SCOPE]);
     let scope = root.children().find(|n| n.kind() == K::SCOPE).unwrap();
-    assert_eq!(kinds(&scope), [K::SEQ_ITEM]);
+    assert_eq!(kinds(&scope), [K::POSITIONAL_ENTRY]);
 }

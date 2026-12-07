@@ -5,11 +5,11 @@ use tomet_cst::SyntaxKind;
 use tomet_cst::SyntaxKind as K;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum MapKey {
+enum EntryKey {
     String,
     Name,
     Simple,
-    TypeSeat,
+    TypeSlot,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -46,31 +46,31 @@ impl<'a, 't> CstParser<'a, 't> {
         closed.then(|| self.token_at_offset(cur))
     }
 
-    fn map_key_at(&self, from: usize) -> Option<MapKey> {
+    fn map_key_at(&self, from: usize) -> Option<EntryKey> {
         match self.raw_kind_at(from)? {
             K::QUOTE => {
                 let after = self.quoted_end_token(from)?;
                 let colon_tok = self.skip_ws_from(after);
-                (self.kind_at(colon_tok) == Some(K::COLON)).then_some(MapKey::String)
+                (self.kind_at(colon_tok) == Some(K::COLON)).then_some(EntryKey::String)
             }
             K::INT_NUMBER | K::FLOAT_NUMBER => {
                 let colon_tok = self.skip_ws_from(from + 1);
-                (self.kind_at(colon_tok) == Some(K::COLON)).then_some(MapKey::Simple)
+                (self.kind_at(colon_tok) == Some(K::COLON)).then_some(EntryKey::Simple)
             }
             K::TRUE_KW | K::FALSE_KW | K::NONE_KW | K::AUTO_KW => {
                 let n = self.name_tokens_at(from);
                 if n > 1 {
                     let colon_tok = self.skip_ws_from(from + n);
-                    (self.kind_at(colon_tok) == Some(K::COLON)).then_some(MapKey::Name)
+                    (self.kind_at(colon_tok) == Some(K::COLON)).then_some(EntryKey::Name)
                 } else {
                     let colon_tok = self.skip_ws_from(from + 1);
-                    (self.kind_at(colon_tok) == Some(K::COLON)).then_some(MapKey::Simple)
+                    (self.kind_at(colon_tok) == Some(K::COLON)).then_some(EntryKey::Simple)
                 }
             }
             K::LT => {
-                if let Some((tomet_cst::CstSlotMark::TypeSeat, close)) = self.slot_at(from) {
+                if let Some((tomet_cst::CstSlotMark::TypeSlot, close)) = self.slot_at(from) {
                     let colon_tok = self.skip_ws_from(close + 1);
-                    (self.kind_at(colon_tok) == Some(K::COLON)).then_some(MapKey::TypeSeat)
+                    (self.kind_at(colon_tok) == Some(K::COLON)).then_some(EntryKey::TypeSlot)
                 } else {
                     None
                 }
@@ -79,7 +79,7 @@ impl<'a, 't> CstParser<'a, 't> {
                 let n = self.name_tokens_at(from);
                 if n > 0 {
                     let colon_tok = self.skip_ws_from(from + n);
-                    (self.kind_at(colon_tok) == Some(K::COLON)).then_some(MapKey::Name)
+                    (self.kind_at(colon_tok) == Some(K::COLON)).then_some(EntryKey::Name)
                 } else {
                     None
                 }
@@ -146,7 +146,7 @@ impl<'a, 't> CstParser<'a, 't> {
                 && self.at_line_start()
                 && self.try_parse_root_declaration()
             {
-                // Parsed as a root `BLOCK_FORM` declaration (with optional trailing `ERROR`).
+                // Parsed as a root `BLOCK_NEXUS` declaration (with optional trailing `ERROR`).
             } else {
                 self.parse_entry(close);
             }
@@ -154,8 +154,8 @@ impl<'a, 't> CstParser<'a, 't> {
     }
 
     fn try_parse_root_declaration(&mut self) -> bool {
-        if self.is_block_form_at(self.pos) {
-            self.parse_block_form();
+        if self.is_block_nexus_at(self.pos) {
+            self.parse_block_nexus();
             true
         } else if self.is_double_colon_sigil_at(self.pos)
             && self.groups_follow(self.pos + 2 + self.name_tokens_at(self.pos + 2))
@@ -169,23 +169,23 @@ impl<'a, 't> CstParser<'a, 't> {
 
     fn parse_entry(&mut self, close: SyntaxKind) {
         if let Some(k) = self.map_key_at(self.pos) {
-            self.parse_map_entry(close, k);
+            self.parse_named_entry(close, k);
         } else if let Some(head) = self.scope_head_at(self.pos) {
             self.parse_scope(head);
         } else {
-            self.builder.start_node(K::SEQ_ITEM.into());
+            self.builder.start_node(K::POSITIONAL_ENTRY.into());
             self.parse_value(close);
             self.builder.finish_node();
         }
     }
 
-    fn parse_map_entry(&mut self, close: SyntaxKind, k: MapKey) {
-        self.builder.start_node(K::MAP_ENTRY.into());
+    fn parse_named_entry(&mut self, close: SyntaxKind, k: EntryKey) {
+        self.builder.start_node(K::NAMED_ENTRY.into());
         match k {
-            MapKey::String => self.bump_string_literal(),
-            MapKey::Name => self.bump_name(),
-            MapKey::Simple => self.bump(),
-            MapKey::TypeSeat => self.parse_slot(),
+            EntryKey::String => self.bump_string_literal(),
+            EntryKey::Name => self.bump_name(),
+            EntryKey::Simple => self.bump(),
+            EntryKey::TypeSlot => self.parse_slot(),
         }
         self.bump_while(K::WHITESPACE);
         self.bump(); // ':'
@@ -251,7 +251,7 @@ impl<'a, 't> CstParser<'a, 't> {
             match k {
                 // `{$ expr }` is an expression; `{` that starts a value is an error.
                 K::L_BRACE if self.gate_at(self.pos) => {
-                    self.try_parse_inline_form();
+                    self.try_parse_expr();
                     is_first = false;
                 }
                 K::L_BRACE if is_first => {
@@ -262,7 +262,7 @@ impl<'a, 't> CstParser<'a, 't> {
                     is_first = false;
                 }
                 // `[ ... ]` as a value is blocks, the same `[content]` a
-                // form takes, and not a list: read as a list it would close at
+                // nexus takes, and not a list: read as a list it would close at
                 // the first `]`, even one inside `` `code` ``.
                 K::L_BRACKET => {
                     self.parse_content_group();
@@ -282,7 +282,7 @@ impl<'a, 't> CstParser<'a, 't> {
                     is_first = false;
                 }
                 _ => {
-                    if !self.try_parse_inline_form() {
+                    if !(self.try_parse_expr() || self.try_parse_inline_nexus()) {
                         if self.name_at(self.pos) {
                             self.bump_name();
                         } else {

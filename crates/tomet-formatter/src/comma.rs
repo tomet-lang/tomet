@@ -11,7 +11,7 @@ use crate::clean::collect_raw_spans;
 use crate::edit::{Edit, apply_keeping, is_formattable_map_group};
 
 /// Formats optional line-ending and trailing commas in multi-line `(...)` (`K::ARGS`),
-/// `{...}` (`K::VALUE_DATA`), and `name { ... }` (`K::SCOPE`) groups in a `.tmt` document
+/// `{...}` (`K::META`), and `name { ... }` (`K::SCOPE`) groups in a `.tmt` document
 /// according to `map.multiline_comma` (`never`, `between`, or `always`). Unset, `src` is returned
 /// unchanged.
 ///
@@ -56,7 +56,7 @@ where
     let root = parse_cst_fn(src);
     let mut edits = Vec::new();
     for node in root.descendants() {
-        if !matches!(node.kind(), K::ARGS | K::VALUE_DATA | K::SCOPE)
+        if !matches!(node.kind(), K::ARGS | K::META | K::SCOPE)
             || !is_formattable_map_group(&node)
         {
             continue;
@@ -79,7 +79,7 @@ where
 fn collect_group_edits(group: &SyntaxNode, style: MultilineComma, edits: &mut Vec<Edit>) {
     let (open_kind, close_kind) = match group.kind() {
         K::ARGS => (K::L_PAREN, K::R_PAREN),
-        K::VALUE_DATA | K::SCOPE => (K::L_BRACE, K::R_BRACE),
+        K::META | K::SCOPE => (K::L_BRACE, K::R_BRACE),
         _ => return,
     };
     if group
@@ -109,7 +109,9 @@ fn collect_group_edits(group: &SyntaxNode, style: MultilineComma, edits: &mut Ve
     let mut groups: Vec<(SyntaxNode, Vec<SyntaxElement>)> = Vec::new();
     for el in inner {
         match el {
-            SyntaxElement::Node(n) if matches!(n.kind(), K::MAP_ENTRY | K::SEQ_ITEM | K::SCOPE) => {
+            SyntaxElement::Node(n)
+                if matches!(n.kind(), K::NAMED_ENTRY | K::POSITIONAL_ENTRY | K::SCOPE) =>
+            {
                 groups.push((n.clone(), Vec::new()));
             }
             _ => {

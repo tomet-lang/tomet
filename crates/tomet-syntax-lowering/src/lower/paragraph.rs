@@ -4,7 +4,7 @@
 //! inline nodes in it: emphasis and its kin, code spans, autolinks and inline forms.
 
 use super::error_node::lower_error;
-use super::form::{LoweredSlot, lower_element, lower_slot, slot_of};
+use super::nexus::{LoweredSlot, lower_element, lower_slot, slot_of};
 use super::{range_of, unsupported};
 use crate::error::Result;
 use crate::inline::{DELIMITERS, push_soft_break, push_text, trim_edges};
@@ -60,22 +60,14 @@ fn paragraph_bounds(node: &SyntaxNode) -> Option<(usize, usize)> {
     }
 }
 
-/// A paragraph: running text, with the elements, spans and interpolations in it.
+/// A paragraph: running text, with the elements, spans and expressions in it.
 pub(super) fn lower_paragraph(node: &SyntaxNode) -> Result<Option<Block>> {
     let Some((start, end)) = paragraph_bounds(node) else {
         return Ok(None);
     };
-    let mut content = lower_inlines(node, start, end)?;
+    let content = lower_inlines(node, start, end)?;
     if content.is_empty() {
         return Ok(None);
-    }
-    // An interpolation that is the whole of its line, with nothing folded into it, is
-    // a block of its own.
-    if matches!(content.as_slice(), [Inline::Interp(_)]) {
-        let Some(Inline::Interp(interp)) = content.pop() else {
-            unreachable!()
-        };
-        return Ok(Some(Block::Interp(interp)));
     }
     Ok(Some(Block::Paragraph(Paragraph::new(
         content,
@@ -273,7 +265,8 @@ pub(super) fn lower_inlines(parent: &SyntaxNode, from: usize, to: usize) -> Resu
 /// One inline node of running text.
 fn lower_inline(node: &SyntaxNode) -> Result<Inline> {
     match node.kind() {
-        K::INLINE_FORM => lower_inline_form(node),
+        K::INLINE_NEXUS => lower_inline_nexus(node),
+        K::EXPR => crate::interp::lower_interpolation(node).map(Inline::Interp),
         K::EMPHASIS | K::STRONG | K::STRIKEOUT => lower_delimited(node).map(Inline::Element),
         K::CODE_SPAN => lower_code_span(node).map(Inline::Element),
         K::AUTOLINK => Ok(Inline::Element(lower_autolink(node))),
@@ -282,13 +275,10 @@ fn lower_inline(node: &SyntaxNode) -> Result<Inline> {
     }
 }
 
-/// `@name(...)[...]` in running text, or an interpolation.
-fn lower_inline_form(node: &SyntaxNode) -> Result<Inline> {
+/// `@name(...)[...]` or a marked slot in running text.
+fn lower_inline_nexus(node: &SyntaxNode) -> Result<Inline> {
     if let Some(slot) = slot_of(node) {
         return lower_slot(&slot).map(LoweredSlot::into_inline);
-    }
-    if crate::element::is_interpolation(node) {
-        return crate::interp::lower_interpolation(node).map(Inline::Interp);
     }
     let sigil = node
         .children()
@@ -297,7 +287,7 @@ fn lower_inline_form(node: &SyntaxNode) -> Result<Inline> {
         .map(|t| t.kind());
     match sigil {
         Some(K::AT) => lower_element(node).map(Inline::Element),
-        _ => Err(unsupported("an inline form with this sigil")),
+        _ => Err(unsupported("an inline nexus with this sigil")),
     }
 }
 

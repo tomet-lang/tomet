@@ -101,7 +101,8 @@ impl<'a, 't> CstParser<'a, 't> {
             if !(self.try_parse_escape()
                 || self.try_parse_code_span()
                 || self.try_parse_autolink(stop)
-                || self.try_parse_inline_form()
+                || self.try_parse_expr()
+                || self.try_parse_inline_nexus()
                 || self.try_parse_delimited())
             {
                 if self.current_kind() == Some(K::QUOTE) {

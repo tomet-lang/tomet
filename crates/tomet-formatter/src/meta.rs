@@ -43,7 +43,7 @@ where
     let root = parse_cst_fn(src);
     let edits: Vec<Edit> = root
         .descendants()
-        .filter(|node| node.kind() == K::BLOCK_FORM && is_declaration_named(node, "meta"))
+        .filter(|node| node.kind() == K::BLOCK_NEXUS && is_declaration_named(node, "meta"))
         .filter_map(|meta| edit(src, &meta, layout, comma))
         .collect();
     if edits.is_empty() {
@@ -97,7 +97,7 @@ fn edit(src: &str, form: &SyntaxNode, layout: GroupLayout, comma: MultilineComma
     for element in args.children_with_tokens() {
         match element.kind() {
             K::L_PAREN | K::R_PAREN | K::COMMA | K::WHITESPACE | K::NEWLINE => {}
-            K::MAP_ENTRY => fields.push(field_text(element.as_node()?)?),
+            K::NAMED_ENTRY => fields.push(field_text(element.as_node()?)?),
             K::SCOPE => fields.push(scope_text(element.as_node()?)?),
             _ => return None,
         }

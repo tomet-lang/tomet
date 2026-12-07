@@ -108,8 +108,8 @@ impl<'a, 't> CstParser<'a, 't> {
                 && self.kind_at(self.pos - 1) != Some(K::WHITESPACE);
             if combine {
                 self.allow_connect = true;
-                if !self.try_parse_inline_form() {
-                    self.parse_bare_combine_form();
+                if !self.try_parse_inline_nexus() {
+                    self.parse_bare_combine_nexus();
                 }
             }
             self.allow_connect = false;

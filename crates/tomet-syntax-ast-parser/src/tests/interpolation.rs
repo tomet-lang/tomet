@@ -859,7 +859,7 @@ fn the_cst_keeps_a_brace_inside_an_interpolation_within_it() {
         let root = tomet_cst_parser::parse_cst(src);
         let interps: Vec<String> = root
             .descendants()
-            .filter(|n| n.kind() == SyntaxKind::INTERP_EXPR)
+            .filter(|n| n.kind() == SyntaxKind::EXPR)
             .map(|n| n.text().to_string())
             .collect();
         assert_eq!(interps, [expected], "{src:?}");

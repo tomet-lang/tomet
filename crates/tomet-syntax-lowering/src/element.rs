@@ -1,14 +1,14 @@
 //! The values a group holds.
 //!
-//! Lowering of group values: `(args)` ([`lower_paren_value`]), `{value}`
-//! ([`lower_value_group`]) and `#(id)` ([`lower_hash_id`]).
+//! Lowering of group values: `(args)` ([`lower_paren_value`]), `{meta}`
+//! ([`lower_meta_group`]) and `#(id)` ([`lower_hash_id`]).
 //! They fold CST nodes into AST values and groups without re-reading source text.
 
 use crate::error::{Error, Result};
 use crate::interp::unescape;
 use crate::lower::error_node::lower_error;
-use crate::lower::form::{LoweredSlot, lower_element_with, lower_slot, slot_of};
 use crate::lower::groups::{lower_content, lower_embedded};
+use crate::lower::nexus::{LoweredSlot, lower_element_with, lower_slot, slot_of};
 use tomet_ast::cotomet::NotDataReason;
 use tomet_ast::{
     Block, Connect, Data, Declaration, Entry, EntryKey, Group, Id, Placement, Tuple, TupleEntry,
@@ -87,7 +87,12 @@ pub(crate) fn lower_paren_value(node: &SyntaxNode, policy: DataPolicy) -> Result
             && node.text().to_string().trim_end().ends_with(')'));
     let entry_children: Vec<SyntaxNode> = node
         .children()
-        .filter(|c| matches!(c.kind(), K::MAP_ENTRY | K::SEQ_ITEM | K::SCOPE | K::ERROR))
+        .filter(|c| {
+            matches!(
+                c.kind(),
+                K::NAMED_ENTRY | K::POSITIONAL_ENTRY | K::SCOPE | K::ERROR
+            )
+        })
         .collect();
 
     if entry_children.is_empty() {
@@ -220,8 +225,8 @@ pub(crate) fn lower_hash_id(node: &SyntaxNode) -> Result<Id> {
     Ok(Id(trimmed.to_string()))
 }
 
-/// Lowers a `{...}` value group (`VALUE_DATA`) into a [`Group`].
-pub(crate) fn lower_value_group(node: &SyntaxNode, policy: DataPolicy) -> Result<Group> {
+/// Lowers a `{...}` metadata group (`META`) into a [`Group`].
+pub(crate) fn lower_meta_group(node: &SyntaxNode, policy: DataPolicy) -> Result<Group> {
     enum GroupSlot {
         Pair(String),
         Other(Entry),
@@ -230,7 +235,12 @@ pub(crate) fn lower_value_group(node: &SyntaxNode, policy: DataPolicy) -> Result
     let closed = node.children_with_tokens().any(|e| e.kind() == K::R_BRACE);
     let entry_children: Vec<SyntaxNode> = node
         .children()
-        .filter(|c| matches!(c.kind(), K::MAP_ENTRY | K::SEQ_ITEM | K::SCOPE | K::ERROR))
+        .filter(|c| {
+            matches!(
+                c.kind(),
+                K::NAMED_ENTRY | K::POSITIONAL_ENTRY | K::SCOPE | K::ERROR
+            )
+        })
         .collect();
 
     let mut scope = ScopeBuilder::new();
@@ -248,7 +258,7 @@ pub(crate) fn lower_value_group(node: &SyntaxNode, policy: DataPolicy) -> Result
     for (i, child) in entry_children.iter().enumerate() {
         match child.kind() {
             K::ERROR => return Err(lower_error(child)),
-            K::MAP_ENTRY => {
+            K::NAMED_ENTRY => {
                 let (path, value, offset) = lower_map_entry_path(child, false, policy)?;
                 let first_seg = match &path {
                     Some(EntryPath::Single(EntryKey::Name(key))) => key.clone(),
@@ -276,7 +286,7 @@ pub(crate) fn lower_value_group(node: &SyntaxNode, policy: DataPolicy) -> Result
                     lower_scope_entry(child, &mut scope, &mut path_prefix, true, false, policy)?;
                 push_pair_slot(&mut slots, first_seg);
             }
-            K::SEQ_ITEM => {
+            K::POSITIONAL_ENTRY => {
                 let first_non_trivia = child.children_with_tokens().find(|e| !e.kind().is_trivia());
                 match first_non_trivia {
                     Some(SyntaxElement::Node(n)) if n.kind() == K::ARGS => {
@@ -286,8 +296,19 @@ pub(crate) fn lower_value_group(node: &SyntaxNode, policy: DataPolicy) -> Result
                             "a '{...}' group takes no nameless entry: write a named element, '@name(...)[...]', as an entry",
                         ));
                     }
+                    Some(SyntaxElement::Node(n)) if n.kind() == K::EXPR => {
+                        if let Some(msg) = policy.interp_error() {
+                            return Err(err(usize::from(n.text_range().start()), msg));
+                        }
+                        let offset = usize::from(child.text_range().start());
+                        return Err(err(
+                            offset,
+                            "a '{...}' group holds 'key: value' entries or elements; \
+                             write a bare value in '(args)' instead",
+                        ));
+                    }
                     Some(SyntaxElement::Node(n))
-                        if matches!(n.kind(), K::INLINE_FORM | K::BLOCK_FORM) =>
+                        if matches!(n.kind(), K::INLINE_NEXUS | K::BLOCK_NEXUS) =>
                     {
                         let n_end = usize::from(n.text_range().end());
                         let mut trailing = child
@@ -296,11 +317,6 @@ pub(crate) fn lower_value_group(node: &SyntaxNode, policy: DataPolicy) -> Result
                         if let Some(t) = trailing.find(|e| !e.kind().is_trivia()) {
                             let pos = usize::from(t.text_range().start());
                             return Err(err(pos, "expected a value"));
-                        }
-                        if is_interpolation(&n)
-                            && let Some(msg) = policy.interp_error()
-                        {
-                            return Err(err(usize::from(n.text_range().start()), msg));
                         }
                         let block = is_block_placed_in_group(&n);
                         let (value, _) = lower_embedded(&n, policy)?;
@@ -388,9 +404,12 @@ pub(crate) fn lower_value(root: &SyntaxNode) -> Result<Value> {
 }
 
 pub(crate) fn lower_value_with_policy(root: &SyntaxNode, policy: DataPolicy) -> Result<Value> {
-    let has_entries = root
-        .children()
-        .any(|c| matches!(c.kind(), K::MAP_ENTRY | K::SEQ_ITEM | K::SCOPE | K::ERROR));
+    let has_entries = root.children().any(|c| {
+        matches!(
+            c.kind(),
+            K::NAMED_ENTRY | K::POSITIONAL_ENTRY | K::SCOPE | K::ERROR
+        )
+    });
     if !has_entries {
         return Ok(Value::Tuple(Tuple::new()));
     }
@@ -429,7 +448,7 @@ pub(crate) fn lower_root_entries(
 
     for child in root.children() {
         match child.kind() {
-            K::BLOCK_FORM if crate::lower::is_declaration(&child) => {
+            K::BLOCK_NEXUS if crate::lower::is_declaration(&child) => {
                 if seen_body {
                     return Err(err(
                         usize::from(child.text_range().start()),
@@ -441,7 +460,7 @@ pub(crate) fn lower_root_entries(
             K::ERROR => {
                 return Err(lower_error(&child));
             }
-            K::MAP_ENTRY | K::SEQ_ITEM | K::SCOPE => {
+            K::NAMED_ENTRY | K::POSITIONAL_ENTRY | K::SCOPE => {
                 if let Some(prev) = &prev_body_node {
                     check_entry_separator(prev, &child)?;
                 }
@@ -482,7 +501,7 @@ pub(crate) fn lower_root_entries(
     Ok((header, body))
 }
 
-/// Key path of a `MAP_ENTRY` or `SCOPE` before insertion into a [`ScopeBuilder`].
+/// Key path of a `NAMED_ENTRY` or `SCOPE` before insertion into a [`ScopeBuilder`].
 pub(crate) enum EntryPath {
     /// A single unsplit key (from a quoted key, numeric/keyword key, or type seat).
     Single(EntryKey),
@@ -718,7 +737,7 @@ impl ScopeBuilder {
     }
 }
 
-/// Lowers child `MAP_ENTRY`, `SEQ_ITEM`, and `SCOPE` nodes into a [`Tuple`].
+/// Lowers child `NAMED_ENTRY`, `POSITIONAL_ENTRY`, and `SCOPE` nodes into a [`Tuple`].
 fn lower_tuple_entries_with(
     node: &SyntaxNode,
     keyed_only: bool,
@@ -751,7 +770,12 @@ fn lower_entries_into(
 ) -> Result<()> {
     let entry_children: Vec<SyntaxNode> = node
         .children()
-        .filter(|c| matches!(c.kind(), K::MAP_ENTRY | K::SEQ_ITEM | K::SCOPE | K::ERROR))
+        .filter(|c| {
+            matches!(
+                c.kind(),
+                K::NAMED_ENTRY | K::POSITIONAL_ENTRY | K::SCOPE | K::ERROR
+            )
+        })
         .collect();
 
     for (i, child) in entry_children.iter().enumerate() {
@@ -791,11 +815,11 @@ fn lower_entry_node(
     policy: DataPolicy,
 ) -> Result<()> {
     match child.kind() {
-        K::MAP_ENTRY => {
+        K::NAMED_ENTRY => {
             let (path, value, offset) = lower_map_entry_path(child, raw_scalars, policy)?;
             builder.insert_path(path_prefix, path, value, offset, keyed_only)?;
         }
-        K::SEQ_ITEM => {
+        K::POSITIONAL_ENTRY => {
             let offset = usize::from(child.text_range().start());
             let val = lower_single_value_from_children(
                 child.children_with_tokens(),
@@ -948,7 +972,7 @@ fn lower_scope_head(node: &SyntaxNode) -> Result<(EntryPath, usize)> {
     }
 }
 
-/// Lowers one `MAP_ENTRY` node into `(path, value, offset)`.
+/// Lowers one `NAMED_ENTRY` node into `(path, value, offset)`.
 pub(crate) fn lower_map_entry_path(
     node: &SyntaxNode,
     raw_scalars: bool,
@@ -1016,7 +1040,7 @@ pub(crate) fn lower_map_entry_path(
         .find_map(|e| e.into_node().filter(|n| n.kind() == K::SLOT));
 
     let key = if let Some(slot_node) = slot_before_colon
-        && CstSlot::cast(slot_node.clone()).is_some_and(|s| s.mark() == CstSlotMark::TypeSeat)
+        && CstSlot::cast(slot_node.clone()).is_some_and(|s| s.mark() == CstSlotMark::TypeSlot)
     {
         if policy.rejects_non_data() {
             return Err(err(
@@ -1083,18 +1107,14 @@ fn check_non_data_node(n: &SyntaxNode, policy: DataPolicy) -> Result<()> {
             usize::from(n.text_range().start()),
             NotDataReason::Blocks.describe(),
         )),
-        K::INTERP_EXPR => {
+        K::EXPR => {
             if let Some(msg) = policy.interp_error() {
                 return Err(err(usize::from(n.text_range().start()), msg));
             }
             Ok(())
         }
-        K::INLINE_FORM | K::BLOCK_FORM => {
-            if is_interpolation(n) {
-                if let Some(msg) = policy.interp_error() {
-                    return Err(err(usize::from(n.text_range().start()), msg));
-                }
-            } else if policy.rejects_non_data()
+        K::INLINE_NEXUS | K::BLOCK_NEXUS => {
+            if policy.rejects_non_data()
                 && let Some(slot) = slot_of(n)
             {
                 let cst = CstSlot::cast(slot.clone()).expect("a SLOT node");
@@ -1105,13 +1125,13 @@ fn check_non_data_node(n: &SyntaxNode, policy: DataPolicy) -> Result<()> {
                             NotDataReason::Hole.describe(),
                         ));
                     }
-                    CstSlotMark::TypeSeat => {
+                    CstSlotMark::TypeSlot => {
                         return Err(err(
                             usize::from(slot.text_range().start()),
                             NotDataReason::TypeSeat.describe(),
                         ));
                     }
-                    CstSlotMark::NameTag => {}
+                    CstSlotMark::Label => {}
                 }
             }
             Ok(())
@@ -1179,7 +1199,7 @@ fn lower_single_value_from_children(
             SyntaxElement::Token(t) => t.kind() == K::STRING_LITERAL,
             SyntaxElement::Node(n) => matches!(
                 n.kind(),
-                K::CONTENT | K::SLOT | K::INLINE_FORM | K::BLOCK_FORM | K::INTERP_EXPR | K::ARGS
+                K::CONTENT | K::SLOT | K::INLINE_NEXUS | K::BLOCK_NEXUS | K::EXPR | K::ARGS
             ),
         };
         if is_standalone {
@@ -1188,10 +1208,7 @@ fn lower_single_value_from_children(
             if matches!(next_elem.kind(), K::R_BRACE | K::R_BRACKET) {
                 return Err(err(pos, "expected ')'"));
             }
-            let is_expr = first.kind() == K::INTERP_EXPR
-                || (first.kind() == K::INLINE_FORM
-                    && first.as_node().is_some_and(is_interpolation));
-            if is_expr && next_elem.kind() == K::COLON {
+            if first.kind() == K::EXPR && next_elem.kind() == K::COLON {
                 return Err(err(
                     usize::from(first.text_range().start()),
                     "an expression cannot be a key",
@@ -1218,17 +1235,15 @@ fn lower_single_value_from_children(
                         n.text().to_string(),
                     )));
                 }
-                K::INLINE_FORM | K::BLOCK_FORM => {
+                K::INLINE_NEXUS | K::BLOCK_NEXUS => {
                     check_non_data_node(n, policy)?;
-                    return if is_interpolation(n) {
-                        Ok(Value::Interp(crate::interp::lower_interpolation(n)?))
-                    } else if let Some(slot) = slot_of(n) {
+                    return if let Some(slot) = slot_of(n) {
                         lower_slot(&slot).map(LoweredSlot::into_value)
                     } else {
                         Ok(Value::Element(Box::new(lower_element_with(n, policy)?)))
                     };
                 }
-                K::INTERP_EXPR => {
+                K::EXPR => {
                     check_non_data_node(n, policy)?;
                     return Ok(Value::Interp(crate::interp::lower_interpolation(n)?));
                 }
@@ -1341,17 +1356,6 @@ pub(crate) fn unescape_quoted_string(text: &str, offset: usize) -> Result<String
         return Err(err(offset, "unterminated string"));
     }
     Ok(out)
-}
-
-/// Whether `node` is an interpolation: `{$ expr }` and `$(ref)` are an `INTERP_EXPR`, and
-/// `$name(args)` is a sigil that opens with `$`.
-pub(crate) fn is_interpolation(node: &SyntaxNode) -> bool {
-    node.children().any(|n| n.kind() == K::INTERP_EXPR)
-        || node
-            .children()
-            .find(|n| n.kind() == K::SIGIL)
-            .and_then(|n| n.first_token())
-            .is_some_and(|t| t.kind() == K::DOLLAR)
 }
 
 /// Whether an element inside a `{...}` group stands as a block on its own line.

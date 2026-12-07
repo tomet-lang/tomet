@@ -288,12 +288,12 @@ fn own_tag(token: &SyntaxToken, fences: &HashSet<usize>) -> Option<Tag> {
     }
 }
 
-/// The tag of the head of the box `slot`, which its mark tells: a hole, a type seat or a label.
+/// The tag of the head of the slot `slot`, which its mark tells: a hole, a type slot or a label.
 fn slot_tag(slot: &SyntaxNode) -> Tag {
     match CstSlot::cast(slot.clone()).map(|slot| slot.mark()) {
         Some(CstSlotMark::Hole) => Tag::Hole,
-        Some(CstSlotMark::TypeSeat) => Tag::TypeSeat,
-        Some(CstSlotMark::NameTag) | None => Tag::Label,
+        Some(CstSlotMark::TypeSlot) => Tag::TypeSeat,
+        Some(CstSlotMark::Label) | None => Tag::Label,
     }
 }
 
@@ -302,8 +302,19 @@ fn slot_tag(slot: &SyntaxNode) -> Tag {
 fn is_group_bracket(kind: K) -> bool {
     matches!(
         kind,
-        K::ARGS | K::VALUE_DATA | K::CONTENT | K::ID_GROUP | K::SCOPE | K::INTERP_EXPR
+        K::ARGS | K::META | K::CONTENT | K::ID_GROUP | K::SCOPE | K::EXPR
     )
+}
+
+/// Whether `node` contributes a level of bracket nesting depth.
+/// For `EXPR`, only bracketed expressions (`{$ ... }` and `$(...)`) own brackets directly;
+/// call expressions (`$name(args)`) hold their brackets in their `ARGS` child.
+fn is_bracket_container(node: &SyntaxNode) -> bool {
+    match node.kind() {
+        K::ARGS | K::META | K::CONTENT | K::ID_GROUP | K::SCOPE => true,
+        K::EXPR => node.children().all(|c| c.kind() != K::ARGS),
+        _ => false,
+    }
 }
 
 /// The nodes whose colons, commas and `#` are punctuation delimiters. Those of a
@@ -312,22 +323,22 @@ fn is_group_punctuation(kind: K) -> bool {
     matches!(
         kind,
         K::ARGS
-            | K::VALUE_DATA
+            | K::META
             | K::CONTENT
             | K::ID_GROUP
             | K::CONNECT
-            | K::MAP_ENTRY
+            | K::NAMED_ENTRY
             | K::SCOPE
-            | K::INTERP_EXPR
+            | K::EXPR
     )
 }
 
-/// The nesting depth of enclosing groups (`ARGS`, `CONTENT`, `VALUE_DATA`,
-/// `ID_GROUP`, `INTERP_EXPR`). Top-level tokens have depth `0`.
+/// The nesting depth of enclosing groups (`ARGS`, `CONTENT`, `META`,
+/// `ID_GROUP`, `SCOPE`, bracketed `EXPR`). Top-level tokens have depth `0`.
 fn group_depth(token: &SyntaxToken) -> u8 {
     let count = token
         .parent_ancestors()
-        .filter(|node| is_group_bracket(node.kind()))
+        .filter(|node| is_bracket_container(node))
         .count();
     count.min(u8::MAX as usize) as u8
 }
@@ -360,7 +371,7 @@ fn is_key(token: &SyntaxToken) -> bool {
         return false;
     };
     let delimiter = match parent.kind() {
-        K::MAP_ENTRY => K::COLON,
+        K::NAMED_ENTRY => K::COLON,
         K::SCOPE => K::L_BRACE,
         _ => return false,
     };
@@ -383,12 +394,12 @@ fn in_value(token: &SyntaxToken) -> bool {
     for node in token.parent_ancestors() {
         match node.kind() {
             K::ARGS
-            | K::VALUE_DATA
+            | K::META
             | K::ID_GROUP
-            | K::MAP_ENTRY
+            | K::NAMED_ENTRY
             | K::SCOPE
-            | K::SEQ_ITEM
-            | K::INTERP_EXPR => {
+            | K::POSITIONAL_ENTRY
+            | K::EXPR => {
                 return true;
             }
             K::PARAGRAPH

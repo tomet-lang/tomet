@@ -149,14 +149,14 @@ fn validate_scope(node: &SyntaxNode, parent_scope: &mut HashMap<String, ScopeSlo
         .filter(|c| {
             matches!(
                 c.kind(),
-                K::MAP_ENTRY | K::SEQ_ITEM | K::SCOPE | K::ERROR | K::TOO_DEEP
+                K::NAMED_ENTRY | K::POSITIONAL_ENTRY | K::SCOPE | K::ERROR | K::TOO_DEEP
             )
         })
         .collect();
 
     for (i, child) in entry_children.iter().enumerate() {
         match child.kind() {
-            K::MAP_ENTRY => {
+            K::NAMED_ENTRY => {
                 let Some(segs) = map_entry_segments(child) else {
                     return false;
                 };
@@ -186,7 +186,7 @@ fn validate_args_group(node: &SyntaxNode) -> bool {
         .filter(|c| {
             matches!(
                 c.kind(),
-                K::MAP_ENTRY | K::SEQ_ITEM | K::SCOPE | K::ERROR | K::TOO_DEEP
+                K::NAMED_ENTRY | K::POSITIONAL_ENTRY | K::SCOPE | K::ERROR | K::TOO_DEEP
             )
         })
         .collect();
@@ -202,7 +202,7 @@ fn validate_args_group(node: &SyntaxNode) -> bool {
     for (i, child) in entry_children.iter().enumerate() {
         match child.kind() {
             K::ERROR => return false,
-            K::MAP_ENTRY => {
+            K::NAMED_ENTRY => {
                 let Some(segs) = map_entry_segments(child) else {
                     return false;
                 };
@@ -215,7 +215,7 @@ fn validate_args_group(node: &SyntaxNode) -> bool {
                     return false;
                 }
             }
-            K::SEQ_ITEM => {}
+            K::POSITIONAL_ENTRY => {}
             _ => return false,
         }
         if i + 1 < entry_children.len() && !has_entry_separator(child, &entry_children[i + 1]) {
@@ -225,7 +225,7 @@ fn validate_args_group(node: &SyntaxNode) -> bool {
     true
 }
 
-fn validate_value_group(node: &SyntaxNode) -> bool {
+fn validate_meta_group(node: &SyntaxNode) -> bool {
     let closed = node.children_with_tokens().any(|e| e.kind() == K::R_BRACE);
     if !closed {
         return false;
@@ -236,7 +236,7 @@ fn validate_value_group(node: &SyntaxNode) -> bool {
         .filter(|c| {
             matches!(
                 c.kind(),
-                K::MAP_ENTRY | K::SEQ_ITEM | K::SCOPE | K::ERROR | K::TOO_DEEP
+                K::NAMED_ENTRY | K::POSITIONAL_ENTRY | K::SCOPE | K::ERROR | K::TOO_DEEP
             )
         })
         .collect();
@@ -244,7 +244,7 @@ fn validate_value_group(node: &SyntaxNode) -> bool {
     for (i, child) in entry_children.iter().enumerate() {
         match child.kind() {
             K::ERROR => return false,
-            K::MAP_ENTRY => {
+            K::NAMED_ENTRY => {
                 let Some(segs) = map_entry_segments(child) else {
                     return false;
                 };
@@ -257,11 +257,14 @@ fn validate_value_group(node: &SyntaxNode) -> bool {
                     return false;
                 }
             }
-            K::SEQ_ITEM => {
+            K::POSITIONAL_ENTRY => {
                 let first_non_trivia = child.children_with_tokens().find(|e| !e.kind().is_trivia());
                 match first_non_trivia {
                     Some(tomet_cst::SyntaxElement::Node(n))
-                        if matches!(n.kind(), K::ARGS | K::INLINE_FORM | K::BLOCK_FORM) => {}
+                        if matches!(
+                            n.kind(),
+                            K::ARGS | K::INLINE_NEXUS | K::BLOCK_NEXUS | K::EXPR
+                        ) => {}
                     _ => return false,
                 }
             }
@@ -340,8 +343,8 @@ fn validate_connect(node: &SyntaxNode) -> bool {
                     }
                     group_count += 1;
                 }
-                K::VALUE_DATA => {
-                    if !validate_value_group(&child) {
+                K::META => {
+                    if !validate_meta_group(&child) {
                         return false;
                     }
                     group_count += 1;
@@ -361,8 +364,8 @@ fn validate_connect(node: &SyntaxNode) -> bool {
                         return false;
                     }
                 }
-                K::VALUE_DATA => {
-                    if !validate_value_group(&child) {
+                K::META => {
+                    if !validate_meta_group(&child) {
                         return false;
                     }
                 }
@@ -384,14 +387,15 @@ pub(super) fn is_valid_tail_group_list(groups: &[SyntaxNode]) -> bool {
         return false;
     }
     let mut seen_args = false;
-    let mut seen_value = false;
+    let mut seen_meta = false;
     let mut seen_id = false;
 
     for child in groups {
         match child.kind() {
             K::SIGIL | K::SECTION_HEADING | K::NAME | K::BODY => {}
             K::LIST
-            | K::INLINE_FORM
+            | K::INLINE_NEXUS
+            | K::EXPR
             | K::SLOT
             | K::ESCAPE
             | K::EMPHASIS
@@ -407,11 +411,11 @@ pub(super) fn is_valid_tail_group_list(groups: &[SyntaxNode]) -> bool {
                 }
                 seen_args = true;
             }
-            K::VALUE_DATA => {
-                if seen_value || !validate_value_group(child) {
+            K::META => {
+                if seen_meta || !validate_meta_group(child) {
                     return false;
                 }
-                seen_value = true;
+                seen_meta = true;
             }
             K::ID_GROUP => {
                 if seen_id || !validate_id_group(child) {
@@ -433,7 +437,7 @@ pub(super) fn is_valid_tail_group_list(groups: &[SyntaxNode]) -> bool {
 pub(super) fn tail_claims_something(groups: &[SyntaxNode]) -> bool {
     groups
         .iter()
-        .any(|g| matches!(g.kind(), K::ARGS | K::VALUE_DATA | K::ID_GROUP | K::CONNECT))
+        .any(|g| matches!(g.kind(), K::ARGS | K::META | K::ID_GROUP | K::CONNECT))
 }
 
 #[cfg(test)]
@@ -449,7 +453,7 @@ mod tests {
             .expect("section heading");
         heading
             .children()
-            .filter(|c| matches!(c.kind(), K::ARGS | K::VALUE_DATA | K::ID_GROUP | K::CONNECT))
+            .filter(|c| matches!(c.kind(), K::ARGS | K::META | K::ID_GROUP | K::CONNECT))
             .collect()
     }
 

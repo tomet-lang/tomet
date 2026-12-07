@@ -13,11 +13,11 @@ fn slots(src: &str) -> Vec<SyntaxNode> {
     root.descendants().filter(|n| n.kind() == K::SLOT).collect()
 }
 
-/// The text of the type seats of `src`.
-fn seats(src: &str) -> Vec<String> {
+/// The text of the type slots of `src`.
+fn type_slots(src: &str) -> Vec<String> {
     slots(src)
         .into_iter()
-        .filter(|n| CstSlot::cast(n.clone()).unwrap().mark() == CstSlotMark::TypeSeat)
+        .filter(|n| CstSlot::cast(n.clone()).unwrap().mark() == CstSlotMark::TypeSlot)
         .map(|n| n.text().to_string())
         .collect()
 }
@@ -60,35 +60,31 @@ fn a_type_seat_is_the_mark_a_name_and_optional_arguments() {
         assert_eq!(parts(&found[0]), expected, "{src:?}");
         assert_eq!(
             CstSlot::cast(found[0].clone()).unwrap().mark(),
-            CstSlotMark::TypeSeat
+            CstSlotMark::TypeSlot
         );
     }
 }
 
 #[test]
-fn the_mark_tells_the_three_boxes_apart() {
+fn the_mark_tells_the_three_slots_apart() {
     let marks: Vec<CstSlotMark> = slots("<PATH> <?int> <$int>")
         .into_iter()
         .map(|n| CstSlot::cast(n).unwrap().mark())
         .collect();
     assert_eq!(
         marks,
-        [
-            CstSlotMark::NameTag,
-            CstSlotMark::Hole,
-            CstSlotMark::TypeSeat
-        ]
+        [CstSlotMark::Label, CstSlotMark::Hole, CstSlotMark::TypeSlot]
     );
 }
 
 #[test]
-fn a_type_seat_is_a_form_of_the_tree_and_a_name_tag_is_not() {
+fn a_type_slot_is_a_nexus_of_the_tree_and_a_label_is_not() {
     // As a block, alone on its line.
     let root = parse_cst("<$uuid>\n");
-    let [form] = root.children().collect::<Vec<_>>().try_into().unwrap();
-    assert_eq!(form.kind(), K::BLOCK_FORM);
+    let [nexus] = root.children().collect::<Vec<_>>().try_into().unwrap();
+    assert_eq!(nexus.kind(), K::BLOCK_NEXUS);
     assert_eq!(
-        form.children().map(|n| n.kind()).collect::<Vec<_>>(),
+        nexus.children().map(|n| n.kind()).collect::<Vec<_>>(),
         [K::SLOT]
     );
 
@@ -99,20 +95,20 @@ fn a_type_seat_is_a_form_of_the_tree_and_a_name_tag_is_not() {
         .find(|n| n.kind() == K::PARAGRAPH)
         .unwrap();
     let kinds: Vec<K> = para.children().map(|n| n.kind()).collect();
-    assert_eq!(kinds, [K::INLINE_FORM, K::SLOT], "a name tag stands bare");
+    assert_eq!(kinds, [K::INLINE_NEXUS, K::SLOT], "a label stands bare");
 
     // As a value.
     let root = parse_cst("@a(<$date>)\n");
     let args = root.descendants().find(|n| n.kind() == K::ARGS).unwrap();
     let item = args.children().next().unwrap();
-    assert_eq!(item.kind(), K::SEQ_ITEM);
-    let form = item.children().next().unwrap();
-    assert_eq!(form.kind(), K::INLINE_FORM);
-    assert_eq!(seats("@a(k: <$uuid>)\n"), ["<$uuid>"]);
+    assert_eq!(item.kind(), K::POSITIONAL_ENTRY);
+    let nexus = item.children().next().unwrap();
+    assert_eq!(nexus.kind(), K::INLINE_NEXUS);
+    assert_eq!(type_slots("@a(k: <$uuid>)\n"), ["<$uuid>"]);
 }
 
 #[test]
-fn a_type_seat_closes_at_the_first_closer_outside_parentheses_and_strings() {
+fn a_type_slot_closes_at_the_first_closer_outside_parentheses_and_strings() {
     for src in [
         "<$list(string, length: 6)>",
         "<$list(list(string), length: 6)>",
@@ -127,15 +123,15 @@ fn a_type_seat_closes_at_the_first_closer_outside_parentheses_and_strings() {
         // The arguments may run over lines.
         "<$list(\n  string,\n  length: 6\n)>",
     ] {
-        assert_eq!(seats(src), [src], "one seat in {src:?}");
+        assert_eq!(type_slots(src), [src], "one type slot in {src:?}");
     }
-    // The first `>` outside them ends the seat: the rest is text.
-    assert_eq!(seats("<$x>y>"), ["<$x>"]);
-    assert_eq!(seats("<$x(a)> > <$y>"), ["<$x(a)>", "<$y>"]);
+    // The first `>` outside them ends the slot: the rest is text.
+    assert_eq!(type_slots("<$x>y>"), ["<$x>"]);
+    assert_eq!(type_slots("<$x(a)> > <$y>"), ["<$x(a)>", "<$y>"]);
 }
 
 #[test]
-fn what_is_not_a_type_seat_is_no_box() {
+fn what_is_not_a_type_slot_is_no_slot() {
     for src in [
         // No name, or not a name.
         "<$>",
@@ -150,7 +146,7 @@ fn what_is_not_a_type_seat_is_no_box() {
         "<$x",
         "<$x\n>",
         "<$x(a) >",
-        // A seat takes no `{value}`, no `[content]`, no `#(id)`, and one `(args)`.
+        // A type slot takes no `{meta}`, no `[content]`, no `#(id)`, and one `(args)`.
         "<$x{a: 1}>",
         "<$x[t]>",
         "<$x#(id)>",
@@ -160,25 +156,29 @@ fn what_is_not_a_type_seat_is_no_box() {
         // Escaped.
         "\\<$x>",
     ] {
-        assert_eq!(seats(src), Vec::<String>::new(), "no seat in {src:?}");
-        assert_eq!(slots(src).len(), 0, "no box at all in {src:?}");
+        assert_eq!(
+            type_slots(src),
+            Vec::<String>::new(),
+            "no type slot in {src:?}"
+        );
+        assert_eq!(slots(src).len(), 0, "no slot at all in {src:?}");
     }
 }
 
-/// A `(` that does not close is no seat, and not text either: `$x(` is read as the head of an
-/// interpolation that never closes, which `parse_file` refuses (`tomet-ast-parser`'s tests).
+/// A `(` that does not close is no type slot, and not text either: `$x(` is read as the head of an
+/// expression that never closes, which `parse_file` refuses (`tomet-ast-parser`'s tests).
 #[test]
-fn an_unclosed_paren_is_no_seat_and_the_rest_reads_as_an_interpolation() {
+fn an_unclosed_paren_is_no_type_slot_and_the_rest_reads_as_an_expr() {
     for src in ["<$x(a>", "<$x(", "<$x(\"a>", "x <$x(a> y"] {
-        assert_eq!(slots(src).len(), 0, "no box in {src:?}");
+        assert_eq!(slots(src).len(), 0, "no slot in {src:?}");
         let root = parse_cst(src);
-        // The `<` is text; what follows it is a form, an interpolation head with its `(` open.
-        let form = root
+        // The `<` is text; what follows it is an `EXPR` with its `(` open.
+        let expr = root
             .descendants()
-            .find(|n| n.kind() == K::INLINE_FORM)
-            .unwrap_or_else(|| panic!("an interpolation form in {src:?}"));
-        assert_eq!(form.text().to_string().chars().next(), Some('$'), "{src:?}");
-        let args = form
+            .find(|n| n.kind() == K::EXPR)
+            .unwrap_or_else(|| panic!("an EXPR node in {src:?}"));
+        assert_eq!(expr.text().to_string().chars().next(), Some('$'), "{src:?}");
+        let args = expr
             .children()
             .find(|n| n.kind() == K::ARGS)
             .unwrap_or_else(|| panic!("an argument group in {src:?}"));
@@ -190,20 +190,20 @@ fn an_unclosed_paren_is_no_seat_and_the_rest_reads_as_an_interpolation() {
 }
 
 #[test]
-fn a_type_seat_takes_no_content() {
-    // A hole takes the `[content]` after its `>`; a seat's `>` ends it.
+fn a_type_slot_takes_no_content() {
+    // A hole takes the `[content]` after its `>`; a type slot's `>` ends it.
     let found = slots("<?x>[t]");
     assert_eq!(found[0].text().to_string(), "<?x>[t]");
 
     for src in ["<$x>[t]\n", "a <$x>[t]\n"] {
-        assert_eq!(seats(src), ["<$x>"], "{src:?}");
+        assert_eq!(type_slots(src), ["<$x>"], "{src:?}");
         let root = parse_cst(src);
         assert!(
             root.descendants().all(|n| n.kind() != K::CONTENT),
             "no content in {src:?}"
         );
     }
-    // Alone on its line with text after it, the seat starts a paragraph.
+    // Alone on its line with text after it, the type slot starts a paragraph.
     let root = parse_cst("<$x>[t]\n");
     assert_eq!(
         root.children().map(|n| n.kind()).collect::<Vec<_>>(),
@@ -212,43 +212,43 @@ fn a_type_seat_takes_no_content() {
 }
 
 #[test]
-fn the_arguments_of_a_type_seat_are_structured_entries() {
+fn the_arguments_of_a_type_slot_are_structured_entries() {
     // The `(args)` is read as arguments, so the entries are structured.
     let found = slots("<$nanoid(length: 8, prefix: \"note-\")>");
     let args = found[0].children().find(|n| n.kind() == K::ARGS).unwrap();
     let entries: Vec<String> = args
         .children()
-        .filter(|n| n.kind() == K::MAP_ENTRY)
+        .filter(|n| n.kind() == K::NAMED_ENTRY)
         .map(|n| n.text().to_string())
         .collect();
     assert_eq!(entries, ["length: 8", "prefix: \"note-\""]);
 }
 
 #[test]
-fn type_seat_in_map_key_position_is_parsed_as_map_entry() {
+fn type_slot_in_map_key_position_is_parsed_as_named_entry() {
     let root = crate::parse_cst_value("<$string>: <$int>\n");
     let entries: Vec<_> = root
         .children()
-        .filter(|n| n.kind() == K::MAP_ENTRY)
+        .filter(|n| n.kind() == K::NAMED_ENTRY)
         .collect();
     assert_eq!(entries.len(), 1);
     let key_slot = entries[0].children().next().unwrap();
     assert_eq!(key_slot.kind(), K::SLOT);
     assert_eq!(key_slot.text().to_string(), "<$string>");
 
-    // A type seat in value position (no colon) stays a SEQ_ITEM, not a MAP_ENTRY.
+    // A type slot in value position (no colon) stays a POSITIONAL_ENTRY, not a NAMED_ENTRY.
     let seq_root = crate::parse_cst_value("<$string>\n");
     assert_eq!(
         seq_root
             .children()
-            .filter(|n| n.kind() == K::MAP_ENTRY)
+            .filter(|n| n.kind() == K::NAMED_ENTRY)
             .count(),
         0
     );
     assert_eq!(
         seq_root
             .children()
-            .filter(|n| n.kind() == K::SEQ_ITEM)
+            .filter(|n| n.kind() == K::POSITIONAL_ENTRY)
             .count(),
         1
     );

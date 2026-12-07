@@ -71,7 +71,7 @@ fn collect(src: &str, config: &PrinterConfig, list: Option<ContentLayout>) -> Ve
             continue;
         }
         let edit = match node.kind() {
-            K::BLOCK_FORM if is_element(&node) => {
+            K::BLOCK_NEXUS if is_element(&node) => {
                 let name = node
                     .children()
                     .find(|child| child.kind() == K::SIGIL)

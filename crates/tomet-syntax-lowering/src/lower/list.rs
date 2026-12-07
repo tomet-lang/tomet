@@ -1,6 +1,6 @@
 //! Lists: items, the sublist under each, and the spans of both from the tree's own facts.
 
-use super::form::lower_element;
+use super::nexus::lower_element;
 use super::groups::lower_groups;
 use super::paragraph::lower_inlines;
 use super::{range_of, unsupported};
@@ -154,10 +154,10 @@ fn lower_list_item(node: &SyntaxNode) -> Result<tomet_ast::ListItem> {
     let is_group = |n: &SyntaxNode| {
         matches!(
             n.kind(),
-            K::ARGS | K::VALUE_DATA | K::CONTENT | K::ID_GROUP | K::CONNECT
+            K::ARGS | K::META | K::CONTENT | K::ID_GROUP | K::CONNECT
         )
     };
-    let combine = node.children().find(|n| n.kind() == K::INLINE_FORM);
+    let combine = node.children().find(|n| n.kind() == K::INLINE_NEXUS);
     let body = node.children().find(|n| n.kind() == K::BODY);
 
     let mut item = if let Some(element) = combine {
@@ -183,7 +183,7 @@ fn lower_list_item(node: &SyntaxNode) -> Result<tomet_ast::ListItem> {
         let full_form = node
             .children()
             .take_while(|n| n.kind() != K::BODY)
-            .any(|n| matches!(n.kind(), K::VALUE_DATA | K::CONTENT | K::ID_GROUP));
+            .any(|n| matches!(n.kind(), K::META | K::CONTENT | K::ID_GROUP));
         let attrs = read.data.value.map(|v| v.as_data());
         let content = if full_form {
             let mut blocks = read.content.unwrap_or_default();

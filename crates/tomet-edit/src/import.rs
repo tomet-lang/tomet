@@ -52,7 +52,7 @@ pub(crate) fn import_block_node(doc: &mut EditDoc, node: &SyntaxNode) -> NodeId 
             inlines = parse_inline_items(&raw);
             NodeKind::Paragraph { text: raw.clone() }
         }
-        K::BLOCK_FORM => {
+        K::BLOCK_NEXUS => {
             let (form_kind, form_slots) = import_block_form(doc, node);
             slots = form_slots;
             form_kind
@@ -218,7 +218,7 @@ fn import_block_form(doc: &mut EditDoc, node: &SyntaxNode) -> (NodeKind, FormSlo
                     args_slot = Some(import_attr_slot(&child));
                     pieces.push(FormPiece::Args);
                 }
-                K::VALUE_DATA => {
+                K::META => {
                     data_slot = Some(import_attr_slot(&child));
                     pieces.push(FormPiece::Data);
                 }
@@ -314,7 +314,7 @@ fn import_content_children(doc: &mut EditDoc, content_node: &SyntaxNode) -> Vec<
     children
 }
 
-/// Imports an `ARGS`, `VALUE_DATA`, or `SCOPE` CST node into an [`AttrSlot`].
+/// Imports an `ARGS`, `META`, or `SCOPE` CST node into an [`AttrSlot`].
 ///
 /// For `K::SCOPE` (`name { ... }`), the slot represents the `{ ... }` body itself
 /// starting at the opening `{`.
@@ -375,7 +375,10 @@ fn import_slot_elems(elems: &[SyntaxElement]) -> AttrSlot {
                 pending_trivia.push_str(t.text());
             }
             NodeOrToken::Node(entry_node)
-                if matches!(entry_node.kind(), K::MAP_ENTRY | K::SEQ_ITEM | K::SCOPE) =>
+                if matches!(
+                    entry_node.kind(),
+                    K::NAMED_ENTRY | K::POSITIONAL_ENTRY | K::SCOPE
+                ) =>
             {
                 let (lead_ws, mut entry, trail_ws) = if entry_node.kind() == K::SCOPE {
                     import_scope_entry(entry_node)
@@ -528,7 +531,7 @@ fn import_attr_entry(entry_node: &SyntaxNode) -> (String, AttrEntry, String) {
     let mut inner: Vec<SyntaxElement> = entry_node.children_with_tokens().collect();
     let (lead_ws, trailing_comment, trail_ws) = pop_outer_trivia(&mut inner);
 
-    let (key, key_raw, sep_raw, val_elems) = if entry_node.kind() == K::MAP_ENTRY {
+    let (key, key_raw, sep_raw, val_elems) = if entry_node.kind() == K::NAMED_ENTRY {
         let mut idx = 0;
         let (key, key_raw) = match inner.get(idx) {
             Some(NodeOrToken::Token(t)) => {
@@ -606,7 +609,7 @@ fn import_edit_value(elems: &[SyntaxElement]) -> EditValue {
             K::ARGS
                 if node
                     .children()
-                    .any(|c| matches!(c.kind(), K::MAP_ENTRY | K::SCOPE)) =>
+                    .any(|c| matches!(c.kind(), K::NAMED_ENTRY | K::SCOPE)) =>
             {
                 return EditValue {
                     raw,
@@ -614,20 +617,20 @@ fn import_edit_value(elems: &[SyntaxElement]) -> EditValue {
                     kind: EditValueKind::Map(import_attr_slot(node)),
                 };
             }
-            K::INLINE_FORM => {
+            K::INLINE_NEXUS => {
                 let sigil_raw = node
                     .children()
                     .find(|c| c.kind() == K::SIGIL)
                     .map(|c| c.text().to_string())
                     .unwrap_or_default();
-                let name = sigil_raw.trim_start_matches(['@', ':', '$']).to_string();
+                let name = sigil_raw.trim_start_matches(['@', ':']).to_string();
                 let args = node
                     .children()
                     .find(|c| c.kind() == K::ARGS)
                     .map(|c| import_attr_slot(&c));
                 let data = node
                     .children()
-                    .find(|c| c.kind() == K::VALUE_DATA)
+                    .find(|c| c.kind() == K::META)
                     .map(|c| import_attr_slot(&c));
                 let content_raw = node
                     .children()
@@ -660,7 +663,7 @@ fn import_edit_value(elems: &[SyntaxElement]) -> EditValue {
 pub fn parse_edit_value_str(raw: &str) -> EditValue {
     let wrapped = format!("::v{{ k: {raw} }}");
     let cst = tomet_cst_parser::parse_cst(&wrapped);
-    if let Some(entry_node) = cst.descendants().find(|n| n.kind() == K::MAP_ENTRY) {
+    if let Some(entry_node) = cst.descendants().find(|n| n.kind() == K::NAMED_ENTRY) {
         let (_, entry, _) = import_attr_entry(&entry_node);
         if entry.value.raw == raw {
             return entry.value;
@@ -693,7 +696,7 @@ pub fn parse_inline_items(src: &str) -> Vec<InlineItem> {
     let mut inline_forms: Vec<(usize, usize, SyntaxNode)> = Vec::new();
     for child in cst.children() {
         for sub in child.children() {
-            if sub.kind() == K::INLINE_FORM {
+            if sub.kind() == K::INLINE_NEXUS {
                 let start = usize::from(sub.text_range().start());
                 let end = usize::from(sub.text_range().end());
                 if end <= body.len() {

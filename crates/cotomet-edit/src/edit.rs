@@ -141,9 +141,9 @@ fn update_exact_match(
     rel_target_path: &[String],
     value: &Value,
 ) -> String {
-    if node.kind() == K::MAP_ENTRY {
+    if node.kind() == K::NAMED_ENTRY {
         let (start, end) =
-            map_entry_value_span(node).expect("valid cotomet MAP_ENTRY has a value span");
+            map_entry_value_span(node).expect("valid cotomet NAMED_ENTRY has a value span");
         let replacement = cotomet_print::print_inline_value(value);
         return apply_edits(
             src,
@@ -181,7 +181,7 @@ fn update_exact_match(
 
 fn replacement_span(node: &SyntaxNode) -> (usize, usize) {
     let start = usize::from(node.text_range().start());
-    if node.kind() == K::MAP_ENTRY
+    if node.kind() == K::NAMED_ENTRY
         && let Some((_, val_end)) = map_entry_value_span(node)
     {
         return (start, val_end);
@@ -398,7 +398,7 @@ fn best_dotted_sibling(container: &SyntaxNode, rem: &[&str]) -> Option<SyntaxNod
     let mut best_shared = 0usize;
     let mut best_node = None;
     for child in entry_children(container) {
-        if !matches!(child.kind(), K::MAP_ENTRY | K::SCOPE) {
+        if !matches!(child.kind(), K::NAMED_ENTRY | K::SCOPE) {
             continue;
         }
         let Some(segs) = entry_segments(&child) else {
@@ -632,7 +632,7 @@ fn insert_after_sibling_in_container(
         }
         matches!(
             elem.kind(),
-            K::MAP_ENTRY | K::SCOPE | K::SEQ_ITEM | K::R_BRACE | K::R_PAREN | K::ERROR
+            K::NAMED_ENTRY | K::SCOPE | K::POSITIONAL_ENTRY | K::R_BRACE | K::R_PAREN | K::ERROR
         )
     });
 

@@ -2,7 +2,7 @@
 
 use tomet_cst::{SyntaxElement, SyntaxKind as K, SyntaxNode, SyntaxToken};
 
-/// Kind of CST container that holds `MAP_ENTRY` and `SCOPE` children.
+/// Kind of CST container that holds `NAMED_ENTRY` and `SCOPE` children.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ContainerKind {
     Root,
@@ -40,15 +40,15 @@ pub(crate) fn container_kind(node: &SyntaxNode) -> Option<ContainerKind> {
     }
 }
 
-/// Returns the direct `MAP_ENTRY`, `SCOPE`, and `SEQ_ITEM` children of `container`.
+/// Returns the direct `NAMED_ENTRY`, `SCOPE`, and `POSITIONAL_ENTRY` children of `container`.
 pub(crate) fn entry_children(container: &SyntaxNode) -> Vec<SyntaxNode> {
     container
         .children()
-        .filter(|c| matches!(c.kind(), K::MAP_ENTRY | K::SCOPE | K::SEQ_ITEM))
+        .filter(|c| matches!(c.kind(), K::NAMED_ENTRY | K::SCOPE | K::POSITIONAL_ENTRY))
         .collect()
 }
 
-/// Extracts the logical key path segments of a `MAP_ENTRY` or `SCOPE` node relative to its
+/// Extracts the logical key path segments of a `NAMED_ENTRY` or `SCOPE` node relative to its
 /// immediate parent container.
 ///
 /// Mirrors `tomet_lowering` rules: bare dotted names split on `.`, while quoted keys (`"a.b"`)
@@ -56,7 +56,7 @@ pub(crate) fn entry_children(container: &SyntaxNode) -> Vec<SyntaxNode> {
 pub(crate) fn entry_segments(node: &SyntaxNode) -> Option<Vec<String>> {
     match node.kind() {
         K::SCOPE => scope_head_segments(node),
-        K::MAP_ENTRY => map_entry_segments(node),
+        K::NAMED_ENTRY => map_entry_segments(node),
         _ => None,
     }
 }
@@ -157,7 +157,7 @@ pub(crate) fn unescape_quoted_string(raw: &str) -> Option<String> {
     None
 }
 
-/// Returns the byte span `(start, end)` of the value expression inside a `MAP_ENTRY`,
+/// Returns the byte span `(start, end)` of the value expression inside a `NAMED_ENTRY`,
 /// excluding leading trivia after `:`, trailing whitespace, and trailing comments.
 pub(crate) fn map_entry_value_span(entry: &SyntaxNode) -> Option<(usize, usize)> {
     let after_colon = entry
@@ -219,8 +219,8 @@ pub(crate) fn map_entry_inline_args(entry: &SyntaxNode) -> Option<SyntaxNode> {
 /// Returns `true` if `args` represents an all-named (or empty) map tuple without positional items.
 fn is_named_map_args(args: &SyntaxNode) -> bool {
     !args.children().any(|c| match c.kind() {
-        K::SEQ_ITEM => true,
-        K::MAP_ENTRY => entry_segments(&c).is_some_and(|segs| segs.len() == 1 && segs[0] == "0"),
+        K::POSITIONAL_ENTRY => true,
+        K::NAMED_ENTRY => entry_segments(&c).is_some_and(|segs| segs.len() == 1 && segs[0] == "0"),
         _ => false,
     })
 }
@@ -320,7 +320,7 @@ fn collect_matches_in(container: &SyntaxNode, rem: &[&str], out: &mut Vec<Matche
             let next_rem = &rem[segs.len()..];
             match child.kind() {
                 K::SCOPE => collect_matches_in(&child, next_rem, out),
-                K::MAP_ENTRY => {
+                K::NAMED_ENTRY => {
                     if let Some(args) = map_entry_inline_args(&child) {
                         collect_matches_in(&args, next_rem, out);
                     }
@@ -358,7 +358,7 @@ fn find_deepest_in(
             let next_depth = depth + segs.len();
             let sub = match child.kind() {
                 K::SCOPE => Some((child, ContainerKind::Scope)),
-                K::MAP_ENTRY => map_entry_inline_args(&child).map(|a| (a, ContainerKind::Args)),
+                K::NAMED_ENTRY => map_entry_inline_args(&child).map(|a| (a, ContainerKind::Args)),
                 _ => None,
             };
             if let Some((sub_node, sub_kind)) = sub {
@@ -428,7 +428,7 @@ pub(crate) fn detect_child_indent(
     for elem in container.children_with_tokens() {
         let is_candidate = matches!(
             elem.kind(),
-            K::MAP_ENTRY | K::SCOPE | K::SEQ_ITEM | K::COMMENT
+            K::NAMED_ENTRY | K::SCOPE | K::POSITIONAL_ENTRY | K::COMMENT
         );
         if !is_candidate {
             continue;

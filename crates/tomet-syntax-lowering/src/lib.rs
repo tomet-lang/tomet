@@ -15,7 +15,7 @@
 //! - (Named Scopes & Dotted Keys)
 //!   -| Named `name { ... }` `SCOPE` nodes are allowed everywhere named `key: value` entries
 //!    | can appear: cotomet roots/nested scopes, `(...)` tuples/calls/declarations/element
-//!    | args (`ARGS`), and `.tmt` `{ ... }` groups (`VALUE_DATA`). Both dotted scope heads
+//!    | args (`ARGS`), and `.tmt` `{ ... }` metadata groups (`META`). Both dotted scope heads
 //!    | (`a.b { ... }`) and bare dotted `key: value` entries (`a.b: value`) expand uniformly
 //!    | into hierarchical `Tuple`s across `.tmt` and cotomet, while quoted keys (`"a.b"`),
 //!    | numeric keys (`1.0`), value keywords (`true`, `false`, `none`, `auto`), and type seats

@@ -18,7 +18,7 @@ pub fn lower_error(node: &SyntaxNode) -> Error {
     ) && node.parent().is_some_and(|p| {
         matches!(
             p.kind(),
-            K::BLOCK_FORM | K::INLINE_FORM | K::SECTION_HEADING | K::SLOT | K::CONNECT
+            K::BLOCK_NEXUS | K::INLINE_NEXUS | K::SECTION_HEADING | K::SLOT | K::CONNECT
         )
     }) {
         return second_group(node);

@@ -21,9 +21,9 @@
 
 use self::code_block::lower_code_block;
 use self::error_node::lower_error;
-use self::form::{lower_block_form, require_primary_group};
 use self::groups::lower_groups_with;
 use self::list::lower_list;
+use self::nexus::{lower_block_nexus, require_primary_group};
 use self::paragraph::lower_paragraph;
 use self::section::lower_section;
 use self::thematic_break::lower_thematic_break;
@@ -36,9 +36,9 @@ use tomet_span::Span;
 mod code_block;
 mod connect;
 pub(crate) mod error_node;
-pub(crate) mod form;
 pub(crate) mod groups;
 mod list;
+pub(crate) mod nexus;
 mod paragraph;
 mod section;
 mod thematic_break;
@@ -153,7 +153,8 @@ fn lower_blocks(node: &SyntaxNode) -> Result<Vec<Block>> {
 fn lower_block(node: &SyntaxNode) -> Result<Option<Block>> {
     match node.kind() {
         K::PARAGRAPH => lower_paragraph(node),
-        K::BLOCK_FORM => lower_block_form(node).map(Some),
+        K::BLOCK_NEXUS => lower_block_nexus(node).map(Some),
+        K::EXPR => crate::interp::lower_interpolation(node).map(|i| Some(Block::Interp(i))),
         K::SECTION => lower_section(node).map(Some),
         K::LIST => lower_list(node).map(|l| Some(Block::List(l))),
         K::THEMATIC_BREAK => lower_thematic_break(node).map(Some),
@@ -166,7 +167,7 @@ fn lower_block(node: &SyntaxNode) -> Result<Option<Block>> {
 
 /// Whether `node` is a `::name(...)` block declaration.
 pub fn is_declaration(node: &SyntaxNode) -> bool {
-    node.kind() == K::BLOCK_FORM
+    node.kind() == K::BLOCK_NEXUS
         && node
             .children()
             .find(|n| n.kind() == K::SIGIL)

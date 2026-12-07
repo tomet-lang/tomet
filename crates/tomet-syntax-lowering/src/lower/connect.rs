@@ -8,7 +8,7 @@
 //! entry's key is its position among the unnamed entries, so `(a)` and `(b)` clash at position 0
 //! exactly as `(k: a)` and `(k: b)` clash at `k`.
 
-use super::form::require_primary_group;
+use super::nexus::require_primary_group;
 use super::groups::lower_groups_with;
 use super::{name_of, range_of, unsupported};
 use crate::element::{DataPolicy, EntryPath, Groups};
@@ -105,8 +105,8 @@ pub(super) fn merge_connect(
                 });
                 read.args_writers.push(child);
             }
-            K::VALUE_DATA => {
-                let value = crate::element::lower_value_group(&child, policy)?;
+            K::META => {
+                let value = crate::element::lower_meta_group(&child, policy)?;
                 merge_value_group(read, value, &child)?;
             }
             K::CONTENT => {
@@ -282,7 +282,7 @@ impl Writers<'_> {
 }
 
 fn is_entry(node: &SyntaxNode) -> bool {
-    matches!(node.kind(), K::MAP_ENTRY | K::SEQ_ITEM | K::SCOPE)
+    matches!(node.kind(), K::NAMED_ENTRY | K::POSITIONAL_ENTRY | K::SCOPE)
 }
 
 fn match_segments(path: &[String], segs: &[String]) -> Option<usize> {
@@ -301,7 +301,7 @@ fn entry_at(within: &SyntaxNode, path: &[String]) -> Option<SyntaxNode> {
     let mut unnamed_count = 0usize;
     for entry in holder.children().filter(is_entry) {
         let consumed = match entry.kind() {
-            K::MAP_ENTRY => {
+            K::NAMED_ENTRY => {
                 let entry_path =
                     crate::element::lower_map_entry_path(&entry, false, DataPolicy::AllowAll)
                         .ok()
@@ -319,7 +319,7 @@ fn entry_at(within: &SyntaxNode, path: &[String]) -> Option<SyntaxNode> {
                     }
                 }
             }
-            K::SEQ_ITEM => {
+            K::POSITIONAL_ENTRY => {
                 let k = unnamed_count.to_string();
                 unnamed_count += 1;
                 match_segments(path, &[k])

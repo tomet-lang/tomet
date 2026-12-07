@@ -16,7 +16,7 @@
 //!   all resolve along the same logical key path. Quoted keys (`"a.b"`) and
 //!   numeric keys (`1.0`) remain single-segment literal keys.
 //! - **Updating existing keys ([`Document::set`])**: Updates only the value
-//!   expression span on `MAP_ENTRY` targets (keeping key spelling, whitespace,
+//!   expression span on `NAMED_ENTRY` targets (keeping key spelling, whitespace,
 //!   and trailing inline `// comments`), and updates `SCOPE` blocks cleanly via
 //!   [`cotomet_print::print_scope_block`] or `<key>: <inline_value>`.
 //! - **Adding new keys ([`Document::set`])**: Inserts inside the deepest

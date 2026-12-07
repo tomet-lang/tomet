@@ -124,68 +124,95 @@ fn thematic_breaks() {
 }
 
 #[test]
-fn inline_forms_are_structured() {
+fn inline_nexuses_and_exprs_are_structured() {
     let src = "See @link[label](ref:x) and @ftn(1) and $(a.b) and $sum(1, 2) and {$ a + b }.\n";
     let root = parse_cst(src);
     let para = find(&root, K::PARAGRAPH).unwrap();
-    let forms: Vec<_> = para
+    let nexuses: Vec<_> = para
         .children()
-        .filter(|n| n.kind() == K::INLINE_FORM)
+        .filter(|n| n.kind() == K::INLINE_NEXUS)
         .collect();
-    assert_eq!(forms.len(), 5);
+    assert_eq!(nexuses.len(), 2);
 
-    assert_eq!(child_kinds(&forms[0]), [K::SIGIL, K::CONTENT, K::ARGS]);
-    assert_eq!(forms[0].text().to_string(), "@link[label](ref:x)");
-    assert_eq!(child_kinds(&forms[1]), [K::SIGIL, K::ARGS]);
-    assert_eq!(forms[1].text().to_string(), "@ftn(1)");
-    // `$(ref)` and `{$ expr }` are one `INTERP_EXPR`, the whole form.
-    assert_eq!(child_kinds(&forms[2]), [K::INTERP_EXPR]);
-    assert_eq!(forms[2].text().to_string(), "$(a.b)");
-    assert_eq!(child_kinds(&forms[3]), [K::SIGIL, K::ARGS]);
-    assert_eq!(child_kinds(&forms[4]), [K::INTERP_EXPR]);
-    assert_eq!(forms[4].text().to_string(), "{$ a + b }");
+    assert_eq!(child_kinds(&nexuses[0]), [K::SIGIL, K::CONTENT, K::ARGS]);
+    assert_eq!(nexuses[0].text().to_string(), "@link[label](ref:x)");
+    assert_eq!(child_kinds(&nexuses[1]), [K::SIGIL, K::ARGS]);
+    assert_eq!(nexuses[1].text().to_string(), "@ftn(1)");
+
+    // Every `$` expression is a standalone `EXPR` node — not wrapped in `INLINE_NEXUS`.
+    let exprs: Vec<_> = para.children().filter(|n| n.kind() == K::EXPR).collect();
+    assert_eq!(exprs.len(), 3);
+    assert_eq!(child_kinds(&exprs[0]), Vec::<SyntaxKind>::new());
+    assert_eq!(exprs[0].text().to_string(), "$(a.b)");
+    assert_eq!(child_kinds(&exprs[1]), [K::SIGIL, K::ARGS]);
+    assert_eq!(exprs[1].text().to_string(), "$sum(1, 2)");
+    assert_eq!(child_kinds(&exprs[2]), Vec::<SyntaxKind>::new());
+    assert_eq!(exprs[2].text().to_string(), "{$ a + b }");
 
     // `ref:x` is a structured entry.
-    let entry = find(&forms[0], K::MAP_ENTRY).unwrap();
+    let entry = find(&nexuses[0], K::NAMED_ENTRY).unwrap();
     assert_eq!(entry.text().to_string(), "ref:x");
+}
+
+#[test]
+fn block_vs_inline_expr_placement_in_cst() {
+    // Standing alone on its line, every `$` expression is a direct `EXPR` child of `ROOT`.
+    for src in ["$(a.b)\n", "{$ a + b }\n", "$sum(1, 2)\n"] {
+        let root = parse_cst(src);
+        assert_eq!(child_kinds(&root), [K::EXPR], "{src:?}");
+        assert_eq!(count(&root, K::BLOCK_NEXUS), 0, "{src:?}");
+        assert_eq!(count(&root, K::INLINE_NEXUS), 0, "{src:?}");
+    }
+
+    // With trailing text or a following line that folds into it, `EXPR` lives inside `PARAGRAPH`.
+    for src in ["$(a) text\n", "$(a) $(b)\n", "$(a)\n$(b)\n", "$(a)\ntext\n"] {
+        let root = parse_cst(src);
+        assert_eq!(child_kinds(&root), [K::PARAGRAPH], "{src:?}");
+        assert_eq!(count(&root, K::INLINE_NEXUS), 0, "{src:?}");
+        assert!(count(&root, K::EXPR) >= 1, "{src:?}");
+    }
+
+    // Semicolon-separated lines stay separate block-level `EXPR` nodes.
+    let root = parse_cst(";$(a)\n;$(b)\n");
+    assert_eq!(child_kinds(&root), [K::EXPR, K::EXPR]);
 }
 
 #[test]
 fn an_expression_closes_at_the_bracket_that_opened_it_and_counts_only_that_pair() {
     // In `{$ ... }` only braces count: an unclosed `(` does not swallow the `}`.
     let root = parse_cst("a {$ (a } b\n");
-    let form = find(&root, K::INTERP_EXPR).unwrap();
-    assert_eq!(form.text().to_string(), "{$ (a }");
+    let expr = find(&root, K::EXPR).unwrap();
+    assert_eq!(expr.text().to_string(), "{$ (a }");
     // A nested brace pair is counted, and a `)` closes nothing.
     let root = parse_cst("a {$ f({x}) } b\n");
-    let form = find(&root, K::INTERP_EXPR).unwrap();
-    assert_eq!(form.text().to_string(), "{$ f({x}) }");
+    let expr = find(&root, K::EXPR).unwrap();
+    assert_eq!(expr.text().to_string(), "{$ f({x}) }");
 
     // In `$( ... )` only parentheses count: a stray `}` closes nothing.
     let root = parse_cst("a $(x } y) b\n");
-    let form = find(&root, K::INTERP_EXPR).unwrap();
-    assert_eq!(form.text().to_string(), "$(x } y)");
+    let expr = find(&root, K::EXPR).unwrap();
+    assert_eq!(expr.text().to_string(), "$(x } y)");
     // A nested pair is counted.
     let root = parse_cst("a $(f(x)) b\n");
-    let form = find(&root, K::INTERP_EXPR).unwrap();
-    assert_eq!(form.text().to_string(), "$(f(x))");
+    let expr = find(&root, K::EXPR).unwrap();
+    assert_eq!(expr.text().to_string(), "$(f(x))");
 
     // A string closes nothing, whichever bracket it holds.
-    for (src, form_text) in [
+    for (src, expr_text) in [
         ("a {$ \"}\" } b\n", "{$ \"}\" }"),
         ("a $(\")\") b\n", "$(\")\")"),
         ("a $(\"(\") b\n", "$(\"(\")"),
     ] {
         let root = parse_cst(src);
-        let form = find(&root, K::INTERP_EXPR).unwrap();
-        assert_eq!(form.text().to_string(), form_text, "{src:?}");
+        let expr = find(&root, K::EXPR).unwrap();
+        assert_eq!(expr.text().to_string(), expr_text, "{src:?}");
     }
 
-    // Two forms on a line stay two.
+    // Two expressions on a line stay two.
     let root = parse_cst("{$ (a } and {$ b }\n");
     let texts: Vec<String> = root
         .descendants()
-        .filter(|n| n.kind() == K::INTERP_EXPR)
+        .filter(|n| n.kind() == K::EXPR)
         .map(|n| n.text().to_string())
         .collect();
     assert_eq!(texts, ["{$ (a }", "{$ b }"]);
@@ -202,17 +229,18 @@ fn plain_at_and_dollar_are_text() {
         "@name\n\n",
     ] {
         let root = parse_cst(src);
-        assert_eq!(count(&root, K::INLINE_FORM), 0, "{src:?}");
+        assert_eq!(count(&root, K::INLINE_NEXUS), 0, "{src:?}");
+        assert_eq!(count(&root, K::EXPR), 0, "{src:?}");
     }
 }
 
 #[test]
-fn inline_forms_nest_in_content() {
+fn inline_nexuses_nest_in_content() {
     let root = parse_cst("@note[ see @link[x](ref:y) ]{ k: v }\n");
-    let el = find(&root, K::BLOCK_FORM).unwrap();
-    assert_eq!(child_kinds(&el), [K::SIGIL, K::CONTENT, K::VALUE_DATA]);
+    let el = find(&root, K::BLOCK_NEXUS).unwrap();
+    assert_eq!(child_kinds(&el), [K::SIGIL, K::CONTENT, K::META]);
     let content = find(&el, K::CONTENT).unwrap();
-    assert_eq!(count(&content, K::INLINE_FORM), 1);
+    assert_eq!(count(&content, K::INLINE_NEXUS), 1);
 }
 
 #[test]
@@ -224,7 +252,7 @@ fn block_level_constructs_nest_in_content_with_their_own_id() {
     // `tomet-semantics-validator::collect_ids_cst` (the LSP's only
     // duplicate-id check) see a duplicate id nested this way.
     let root = parse_cst("@outer[\n=[ Heading ]#(x)\n\nbody\n]\n");
-    let el = find(&root, K::BLOCK_FORM).unwrap();
+    let el = find(&root, K::BLOCK_NEXUS).unwrap();
     let content = find(&el, K::CONTENT).unwrap();
     let section = find(&content, K::SECTION).unwrap();
     assert_eq!(child_kinds(&section), [K::SECTION_HEADING, K::PARAGRAPH]);
@@ -258,16 +286,16 @@ fn bare_paragraph_content_spanning_lines_does_not_swallow_the_close() {
 }
 
 #[test]
-fn block_form_needs_a_bare_line() {
+fn block_nexus_needs_a_bare_line() {
     // Ends its line: a block. Text follows: part of a paragraph.
     assert_eq!(
         child_kinds(&parse_cst("@card(id: a){ p: 1 }\n")),
-        [K::BLOCK_FORM]
+        [K::BLOCK_NEXUS]
     );
-    assert_eq!(child_kinds(&parse_cst("::meta\n")), [K::BLOCK_FORM]);
+    assert_eq!(child_kinds(&parse_cst("::meta\n")), [K::BLOCK_NEXUS]);
     let root = parse_cst("@link[a](ref:b) trailing\n");
     assert_eq!(child_kinds(&root), [K::PARAGRAPH]);
-    assert_eq!(count(&root, K::INLINE_FORM), 1);
+    assert_eq!(count(&root, K::INLINE_NEXUS), 1);
 }
 
 #[test]
@@ -276,9 +304,14 @@ fn groups_are_structured() {
     let args = find(&root, K::ARGS).unwrap();
     assert_eq!(
         child_kinds(&args),
-        [K::MAP_ENTRY, K::SEQ_ITEM, K::SEQ_ITEM, K::MAP_ENTRY]
+        [
+            K::NAMED_ENTRY,
+            K::POSITIONAL_ENTRY,
+            K::POSITIONAL_ENTRY,
+            K::NAMED_ENTRY
+        ]
     );
-    // `(p, q)` is a sequence, `name(r)` a call: each an ARGS inside its entry.
+    // `(p, q)` is a tuple, `name(r)` a constructor: each an ARGS inside its entry.
     let item = args.children().nth(1).unwrap();
     assert_eq!(item.text().to_string(), "(p, q)");
     assert_eq!(count(&item, K::ARGS), 1);
@@ -288,7 +321,7 @@ fn groups_are_structured() {
     // `[1, 2]` as a value is blocks: a content, not a list.
     assert_eq!(count(&root, K::CONTENT), 1);
     // `(p, q)` and its `p` and `q`, `name(r)` and its `r`.
-    assert_eq!(count(&root, K::SEQ_ITEM), 5);
+    assert_eq!(count(&root, K::POSITIONAL_ENTRY), 5);
 }
 
 #[test]
@@ -298,17 +331,17 @@ fn value_starting_brace_is_error() {
 }
 
 #[test]
-fn value_data_holds_entries() {
+fn meta_holds_entries() {
     let root = parse_cst("::meta{\n  _id: intro\n  tags: [a, b]\n}\n");
-    let data = find(&root, K::VALUE_DATA).unwrap();
-    let entries: Vec<_> = data.children().map(|n| n.text().to_string()).collect();
+    let meta = find(&root, K::META).unwrap();
+    let entries: Vec<_> = meta.children().map(|n| n.text().to_string()).collect();
     assert_eq!(entries, ["_id: intro", "tags: [a, b]"]);
 }
 
 #[test]
-fn connect_joins_the_form() {
+fn connect_joins_the_nexus() {
     let root = parse_cst("@link[x](ref:y)::rule(allow: (a))\n");
-    let el = find(&root, K::BLOCK_FORM).unwrap();
+    let el = find(&root, K::BLOCK_NEXUS).unwrap();
     assert_eq!(
         child_kinds(&el),
         [K::SIGIL, K::CONTENT, K::ARGS, K::CONNECT]
@@ -317,9 +350,9 @@ fn connect_joins_the_form() {
         find(&el, K::CONNECT).unwrap().text().to_string(),
         "::rule(allow: (a))"
     );
-    // A list item's own trailing group is not claimed by its form.
+    // A list item's own trailing group is not claimed by its nexus.
     let root = parse_cst("- @link(ref:x) ::{ id: b }\n");
-    let el = find(&root, K::INLINE_FORM).unwrap();
+    let el = find(&root, K::INLINE_NEXUS).unwrap();
     assert_eq!(count(&el, K::CONNECT), 0);
 }
 
@@ -327,7 +360,7 @@ fn connect_joins_the_form() {
 fn full_form_list_item_claims_its_own_trailing_connect() {
     // A full-form item's own groups reach the connect arm directly
     // (nothing else sits between the closing `]` and the `:`), so this
-    // mirrors a plain form's own connect -- the list item only
+    // mirrors a plain nexus's own connect -- the list item only
     // disables connects for the rest of the line (the sugar/trailing-
     // text scan), not for the item's own groups.
     let root = parse_cst("- [ x ]::rule(allow: (a))\n");
@@ -342,7 +375,7 @@ fn full_form_list_item_claims_its_own_trailing_connect() {
 #[test]
 fn a_connect_opens_with_two_colons() {
     let root = parse_cst("@x(a)::rule(b)::{c: 1}\n");
-    let el = find(&root, K::BLOCK_FORM).unwrap();
+    let el = find(&root, K::BLOCK_NEXUS).unwrap();
     assert_eq!(
         child_kinds(&el),
         [K::SIGIL, K::ARGS, K::CONNECT, K::CONNECT]
@@ -363,7 +396,7 @@ fn a_connect_opens_with_two_colons() {
 fn a_double_colon_name_on_the_next_line_is_a_declaration_not_a_connect() {
     let root = parse_cst("@x(a)\n::rule(b)\n");
     assert_eq!(count(&root, K::CONNECT), 0);
-    assert_eq!(child_kinds(&root), [K::BLOCK_FORM, K::BLOCK_FORM]);
+    assert_eq!(child_kinds(&root), [K::BLOCK_NEXUS, K::BLOCK_NEXUS]);
     // Nameless, it cannot be one, so it is the connect of the line above.
     let root = parse_cst("@x(a)\n::{b: 1}\n");
     assert_eq!(count(&root, K::CONNECT), 1);
@@ -374,7 +407,7 @@ fn each_group_kind_at_most_once() {
     // The second `(...)` is prose, not more args.
     let root = parse_cst("@link[a](ref:b) (see below)\n");
     assert_eq!(child_kinds(&root), [K::PARAGRAPH]);
-    let el = find(&root, K::INLINE_FORM).unwrap();
+    let el = find(&root, K::INLINE_NEXUS).unwrap();
     assert_eq!(count(&el, K::ARGS), 1);
 }
 
@@ -389,7 +422,7 @@ fn paragraph_continuation_and_breaks() {
 fn urls_and_apostrophes_do_not_break_groups() {
     // `//` after `:` is not a comment; `'` inside a word is not a quote.
     let root = parse_cst("@link[it's](url:https://example.com/a)\n=[ S ]\n");
-    assert_eq!(child_kinds(&root), [K::BLOCK_FORM, K::SECTION]);
+    assert_eq!(child_kinds(&root), [K::BLOCK_NEXUS, K::SECTION]);
 }
 
 #[test]
@@ -405,7 +438,7 @@ fn typed_wrappers_walk_the_tree() {
     let id = a
         .heading()
         .unwrap()
-        .value_data()
+        .meta()
         .unwrap()
         .entries()
         .next()
@@ -417,7 +450,7 @@ fn typed_wrappers_walk_the_tree() {
     let el = b
         .syntax()
         .descendants()
-        .find_map(tomet_cst::CstBlockForm::cast)
+        .find_map(tomet_cst::CstBlockNexus::cast)
         .unwrap();
     let entries: Vec<_> = el
         .args()
@@ -433,7 +466,7 @@ fn id_group_is_structured_and_roundtrips() {
     let src = "@memo(a: 1)[ x ]#(myid)\n";
     let root = parse_cst(src);
     assert_eq!(root.text().to_string(), src);
-    let el = find(&root, K::BLOCK_FORM).unwrap();
+    let el = find(&root, K::BLOCK_NEXUS).unwrap();
     assert_eq!(
         child_kinds(&el),
         [K::SIGIL, K::ARGS, K::CONTENT, K::ID_GROUP]
@@ -444,7 +477,7 @@ fn id_group_is_structured_and_roundtrips() {
 
 #[test]
 fn id_group_can_come_before_its_groups() {
-    let el = find(&parse_cst("@memo#(myid)(a: 1)\n"), K::BLOCK_FORM).unwrap();
+    let el = find(&parse_cst("@memo#(myid)(a: 1)\n"), K::BLOCK_NEXUS).unwrap();
     assert_eq!(child_kinds(&el), [K::SIGIL, K::ID_GROUP, K::ARGS]);
 }
 
@@ -465,19 +498,19 @@ fn bare_hash_not_followed_by_paren_is_not_an_id_group() {
     // free text -- confirmed here for the lossless tree too.
     let root = parse_cst("::meta{a: 1}\n#[ Title ]\n");
     assert_eq!(count(&root, K::ID_GROUP), 0);
-    assert_eq!(child_kinds(&root), [K::BLOCK_FORM, K::PARAGRAPH]);
+    assert_eq!(child_kinds(&root), [K::BLOCK_NEXUS, K::PARAGRAPH]);
 }
 
 #[test]
-fn a_document_declaration_is_a_block_form_with_a_double_colon_sigil() {
+fn a_document_declaration_is_a_block_nexus_with_a_double_colon_sigil() {
     let src = "::kind(config)\n::meta{ id: x }\n\n=[ T ]\n";
     let root = parse_cst(src);
     assert_eq!(root.text().to_string(), src);
     assert_eq!(
         child_kinds(&root),
-        [K::BLOCK_FORM, K::BLOCK_FORM, K::SECTION]
+        [K::BLOCK_NEXUS, K::BLOCK_NEXUS, K::SECTION]
     );
-    let kind = find(&root, K::BLOCK_FORM).unwrap();
+    let kind = find(&root, K::BLOCK_NEXUS).unwrap();
     assert_eq!(child_kinds(&kind), [K::SIGIL, K::ARGS]);
     let sigil = find(&kind, K::SIGIL).unwrap();
     assert_eq!(sigil.text().to_string(), "::kind");
@@ -491,18 +524,18 @@ fn a_document_declaration_is_a_block_form_with_a_double_colon_sigil() {
 }
 
 #[test]
-fn a_declaration_takes_groups_and_connects_like_an_at_form() {
+fn a_declaration_takes_groups_and_connects_like_an_at_nexus() {
     let src = "::x(a)[ b ]{ c: 1 }#(i)::rule(allow:(k))\n";
     let root = parse_cst(src);
     assert_eq!(root.text().to_string(), src);
-    let el = find(&root, K::BLOCK_FORM).unwrap();
+    let el = find(&root, K::BLOCK_NEXUS).unwrap();
     assert_eq!(
         child_kinds(&el),
         [
             K::SIGIL,
             K::ARGS,
             K::CONTENT,
-            K::VALUE_DATA,
+            K::META,
             K::ID_GROUP,
             K::CONNECT
         ]
@@ -513,7 +546,7 @@ fn a_declaration_takes_groups_and_connects_like_an_at_form() {
 fn the_next_declaration_is_not_a_connect_of_the_one_before() {
     let root = parse_cst("::kind(config)\n::meta{ id: x }\n");
     assert_eq!(count(&root, K::CONNECT), 0);
-    assert_eq!(count(&root, K::BLOCK_FORM), 2);
+    assert_eq!(count(&root, K::BLOCK_NEXUS), 2);
 }
 
 #[test]
@@ -527,7 +560,7 @@ fn a_double_colon_that_starts_no_declaration_is_text() {
     ] {
         let root = parse_cst(src);
         assert_eq!(root.text().to_string(), src);
-        assert_eq!(count(&root, K::BLOCK_FORM), 0, "{src:?}");
-        assert_eq!(count(&root, K::INLINE_FORM), 0, "{src:?}");
+        assert_eq!(count(&root, K::BLOCK_NEXUS), 0, "{src:?}");
+        assert_eq!(count(&root, K::INLINE_NEXUS), 0, "{src:?}");
     }
 }

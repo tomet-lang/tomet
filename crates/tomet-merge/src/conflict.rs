@@ -132,7 +132,7 @@ pub(crate) fn scan(src: &str) -> Result<Vec<Found>, ConflictError> {
         let WalkEvent::Enter(node) = event else {
             continue;
         };
-        if !matches!(node.kind(), K::BLOCK_FORM | K::INLINE_FORM) {
+        if !matches!(node.kind(), K::BLOCK_NEXUS | K::INLINE_NEXUS) {
             continue;
         }
         let Some(sigil) = node.children().find(|c| c.kind() == K::SIGIL) else {
@@ -178,10 +178,10 @@ fn read(
     // brackets and all.
     let value_position = node
         .parent()
-        .is_some_and(|p| matches!(p.kind(), K::MAP_ENTRY | K::SEQ_ITEM));
+        .is_some_and(|p| matches!(p.kind(), K::NAMED_ENTRY | K::POSITIONAL_ENTRY));
 
     let entries: Vec<SyntaxNode> = args.children().collect();
-    let (a, b) = if entries.iter().all(|e| e.kind() == K::SEQ_ITEM) {
+    let (a, b) = if entries.iter().all(|e| e.kind() == K::POSITIONAL_ENTRY) {
         // `@conflict(x, y)`: the language assigns by written position, `a`
         // first and `b` second.
         match entries.as_slice() {
@@ -194,7 +194,7 @@ fn read(
     } else {
         let (mut a, mut b) = (None, None);
         for entry in &entries {
-            if entry.kind() != K::MAP_ENTRY {
+            if entry.kind() != K::NAMED_ENTRY {
                 return Err(bad(
                     "it takes `a:` and `b:`, or two sides by position, not both",
                 ));
@@ -220,7 +220,7 @@ fn read(
     };
 
     let kind = match (&a, &b) {
-        (Side::Blocks(_), Side::Blocks(_)) if node.kind() == K::BLOCK_FORM => ConflictKind::Block,
+        (Side::Blocks(_), Side::Blocks(_)) if node.kind() == K::BLOCK_NEXUS => ConflictKind::Block,
         (Side::Blocks(_), Side::Blocks(_)) => ConflictKind::Inline,
         (Side::Value(_), Side::Value(_)) => ConflictKind::Value,
         _ => return Err(bad("one side is `[ ... ]` and the other a plain value")),
@@ -266,7 +266,7 @@ fn read_side(
     value_position: bool,
     bad: &impl Fn(&str) -> ConflictError,
 ) -> Result<Side, ConflictError> {
-    let keyed = entry.kind() == K::MAP_ENTRY;
+    let keyed = entry.kind() == K::NAMED_ENTRY;
     let mut parts: Vec<SyntaxElement> = entry
         .children_with_tokens()
         .skip_while(|e| keyed && e.kind() != K::COLON)
