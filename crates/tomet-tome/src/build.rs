@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;
 use std::fmt;
 
-use tomet_ast::File;
+use tomet_ast::Document;
 use tomet_sort::Collator;
 
 use crate::model::{Child, Folder, NamedFile, Tome, Vault};
@@ -52,7 +52,7 @@ impl Tome {
         entry: &str,
         collator: &Collator,
         config: Option<NamedFile>,
-        files: impl IntoIterator<Item = (P, File)>,
+        files: impl IntoIterator<Item = (P, Document)>,
     ) -> Result<Tome, BuildError> {
         let mut root = Draft::default();
         for (path, file) in files {
@@ -82,7 +82,7 @@ struct Draft {
 
 enum Member {
     Folder(Draft),
-    File(File),
+    Document(Document),
 }
 
 impl Draft {
@@ -92,7 +92,7 @@ impl Draft {
         entry: &str,
         rest: &[&str],
         path: &str,
-        file: File,
+        file: Document,
     ) -> Result<(), BuildError> {
         let duplicate = || BuildError::Duplicate(path.to_string());
         let conflict = || BuildError::FileAndFolder(path.to_string());
@@ -110,11 +110,11 @@ impl Draft {
             }
             [name] => match self.members.entry(name.to_string()) {
                 Entry::Vacant(slot) => {
-                    slot.insert(Member::File(file));
+                    slot.insert(Member::Document(file));
                     Ok(())
                 }
                 Entry::Occupied(slot) => Err(match slot.get() {
-                    Member::File(_) => duplicate(),
+                    Member::Document(_) => duplicate(),
                     Member::Folder(_) => conflict(),
                 }),
             },
@@ -125,7 +125,7 @@ impl Draft {
                     .or_insert_with(|| Member::Folder(Draft::default()));
                 match member {
                     Member::Folder(folder) => folder.insert(entry, rest, path, file),
-                    Member::File(_) => Err(conflict()),
+                    Member::Document(_) => Err(conflict()),
                 }
             }
         }
@@ -138,7 +138,7 @@ impl Draft {
             .into_iter()
             .map(|(name, member)| match member {
                 Member::Folder(draft) => Child::Folder(draft.finish(name, collator)),
-                Member::File(file) => Child::File(NamedFile { name, file }),
+                Member::Document(file) => Child::Document(NamedFile { name, file }),
             })
             .collect();
         collator.sort_by_key(&mut children, Child::name);

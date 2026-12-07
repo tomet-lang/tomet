@@ -24,10 +24,10 @@ use std::fmt::Write as _;
 use std::path::PathBuf;
 
 use tomet_ast::{
-    Block, Connect, Data, Declaration, ElementView, Entry, File, Group, Hole, Inline, InterpExpr,
-    Interpolation, List, ListItem, Placement, Tuple, TypeSeat, Value,
+    Block, Connect, Data, Attribute, ElementView, Entry, Document, MetaGroup, Hole, Inline, Expr,
+    Expression, List, ListItem, Placement, Tuple, TypeSlot, Value,
 };
-use tomet_ast_parser::parse_file;
+use tomet_ast_parser::parse_document;
 use tomet_scalar::Scalar;
 
 /// One documented construct: a heading it files under, a one-line note in
@@ -908,7 +908,7 @@ fn emit_case(out: &mut String, case: &Case, rejected_section: bool) {
     }
     let _ = write!(out, "\n### {}\n\n```tmt\n{}```\n\n", case.note, case.src);
 
-    match parse_file(case.src) {
+    match parse_document(case.src) {
         Ok(doc) => {
             let _ = write!(out, "```\n{}```\n", dump_file(&doc));
             // Parsing and validating are separate on purpose: the parser
@@ -930,7 +930,7 @@ fn emit_case(out: &mut String, case: &Case, rejected_section: bool) {
     // A case in the rejected half that parses anyway is worth calling
     // out: either it means something other than it looks, or it was meant
     // to be gone and is not.
-    if rejected_section && parse_file(case.src).is_ok() {
+    if rejected_section && parse_document(case.src).is_ok() {
         out.push_str("\n> **パースは通る。** 上が実際の結果。\n");
     }
 }
@@ -953,11 +953,11 @@ fn anchor(section: &str) -> String {
 // Compact AST dump
 // ---------------------------------------------------------------------
 //
-// `{:?}` on a `File` is unreadable here: every node carries a `Span`
+// `{:?}` on a `Document` is unreadable here: every node carries a `Span`
 // with three fields, which is most of the output and none of the meaning.
 // This prints the shape only.
 
-fn dump_file(file: &File) -> String {
+fn dump_file(file: &Document) -> String {
     let mut out = String::new();
     for decl in &file.header {
         dump_declaration(&mut out, decl, 0);
@@ -968,9 +968,9 @@ fn dump_file(file: &File) -> String {
     out
 }
 
-fn dump_declaration(out: &mut String, declaration: &Declaration, depth: usize) {
+fn dump_declaration(out: &mut String, declaration: &Attribute, depth: usize) {
     indent(out, depth);
-    let _ = writeln!(out, "Declaration ::{}", declaration.name);
+    let _ = writeln!(out, "Attribute ::{}", declaration.name);
     dump_groups(
         out,
         &declaration.data,
@@ -999,7 +999,7 @@ fn dump_block(out: &mut String, block: &Block, depth: usize) {
             }
         }
         Block::Element(el) => dump_element(out, el.as_view(), depth),
-        Block::Interp(interp) => dump_interp(out, interp, depth),
+        Block::Expr(interp) => dump_interp(out, interp, depth),
         Block::Section(sec) => {
             indent(out, depth);
             let _ = writeln!(out, "Section level={}", sec.level);
@@ -1012,8 +1012,8 @@ fn dump_block(out: &mut String, block: &Block, depth: usize) {
                 indent(out, depth + 1);
                 let _ = writeln!(out, "args    {}", tuple_str(args));
             }
-            match &sec.data.value {
-                Some(Group(entries)) => {
+            match &sec.data.meta {
+                Some(MetaGroup(entries)) => {
                     indent(out, depth + 1);
                     if entries.is_empty() {
                         out.push_str("group   (空)\n");
@@ -1052,7 +1052,7 @@ fn dump_block(out: &mut String, block: &Block, depth: usize) {
         }
         Block::List(list) => dump_list(out, list, depth),
         Block::Hole(hole) => dump_hole(out, hole, depth),
-        Block::TypeSeat(seat) => dump_type_seat(out, seat, depth),
+        Block::TypeSlot(seat) => dump_type_seat(out, seat, depth),
     }
 }
 
@@ -1099,9 +1099,9 @@ fn dump_inline(out: &mut String, inline: &Inline, depth: usize) {
             let _ = writeln!(out, "LineBreak");
         }
         Inline::Element(el) => dump_element(out, el.as_view(), depth),
-        Inline::Interp(interp) => dump_interp(out, interp, depth),
+        Inline::Expr(interp) => dump_interp(out, interp, depth),
         Inline::Hole(hole) => dump_hole(out, hole, depth),
-        Inline::TypeSeat(seat) => dump_type_seat(out, seat, depth),
+        Inline::TypeSlot(seat) => dump_type_seat(out, seat, depth),
     }
 }
 
@@ -1122,14 +1122,14 @@ fn dump_hole(out: &mut String, hole: &Hole, depth: usize) {
 }
 
 /// A type seat's head line, then the type as the expression it is written.
-fn dump_type_seat(out: &mut String, seat: &TypeSeat, depth: usize) {
+fn dump_type_seat(out: &mut String, seat: &TypeSlot, depth: usize) {
     indent(out, depth);
-    out.push_str("TypeSeat <$\n");
+    out.push_str("TypeSlot <$\n");
     indent(out, depth + 1);
     let _ = writeln!(out, "type    {}", interp_str(&seat.expr));
 }
 
-fn dump_interp(out: &mut String, interp: &Interpolation, depth: usize) {
+fn dump_interp(out: &mut String, interp: &Expression, depth: usize) {
     indent(out, depth);
     out.push_str("Interp $\n");
     indent(out, depth + 1);
@@ -1193,8 +1193,8 @@ fn dump_groups(out: &mut String, data: &Data, content: Option<&[Block]>, depth: 
             dump_block(out, block, depth + 2);
         }
     }
-    match &data.value {
-        Some(Group(entries)) => {
+    match &data.meta {
+        Some(MetaGroup(entries)) => {
             indent(out, depth + 1);
             if entries.is_empty() {
                 out.push_str("group   (空)\n");
@@ -1267,11 +1267,11 @@ fn value_str(v: &Value) -> String {
             Scalar::Text(s) => format!("{s:?}"),
         },
         Value::Tuple(tuple) => tuple_str(tuple),
-        Value::Call(name, args) => {
+        Value::Constructor(name, args) => {
             format!("{name}({})", tuple_inner_str(args))
         }
-        Value::Interp(interp) => interp.to_string(),
-        Value::TypeSeat(seat) => seat.to_string(),
+        Value::Expr(interp) => interp.to_string(),
+        Value::TypeSlot(seat) => seat.to_string(),
         Value::Hole(hole) => {
             let matcher = hole
                 .matcher
@@ -1300,8 +1300,8 @@ fn value_str(v: &Value) -> String {
     }
 }
 
-fn interp_str(expr: &InterpExpr) -> String {
-    use tomet_ast::InterpExprKind as K;
+fn interp_str(expr: &Expr) -> String {
+    use tomet_ast::ExprKind as K;
     use tomet_scalar::Scalar;
     match &expr.kind {
         K::Identifier(name) => name.clone(),

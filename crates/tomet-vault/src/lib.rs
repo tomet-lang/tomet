@@ -49,7 +49,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use tomet_ast::File;
+use tomet_ast::Document;
 use tomet_config::PrinterConfig;
 use tomet_expr::{DocRef, EvalContext, EvalValue};
 use tomet_semantics::{Bindings, LoadedDictionaries, LoadedVocabularies};
@@ -62,7 +62,7 @@ pub use tomet_expr::{DirRef, MemoryResolver, NoResolver, Resolver};
 pub use tomet_validator::Diagnostic;
 
 /// Whether `doc` promises `::profile(standalone)`, which is a promise to be read without a vault.
-fn reads_alone<B>(doc: &File<B>) -> bool {
+fn reads_alone<B>(doc: &Document<B>) -> bool {
     tomet_declaration::document_profiles(doc).contains(&tomet_declaration::Profile::Standalone)
 }
 
@@ -104,9 +104,9 @@ pub fn validate_sources(
         .collect();
     let vault = Vault::from_sources(config, ".", &sources);
     let (doc, _) = vault.parse(source).map_err(|e| e.to_string())?;
-    let blueprints: Vec<File> = blueprints
+    let blueprints: Vec<Document> = blueprints
         .iter()
-        .filter_map(|src| tomet_ast_parser::parse_file(src).ok())
+        .filter_map(|src| tomet_ast_parser::parse_document(src).ok())
         .collect();
     Ok(vault.diagnostics(&doc, &blueprints))
 }
@@ -180,7 +180,7 @@ impl Vault {
     /// other file, so nothing but the document's own bytes answers an expression.
     fn reading<'a>(
         &'a self,
-        doc: &File,
+        doc: &Document,
         resolver: &'a dyn Resolver,
     ) -> (&'a Vault, &'a dyn Resolver) {
         if reads_alone(doc) {
@@ -192,7 +192,7 @@ impl Vault {
 
     /// The dictionaries `doc` looks its `@term` mentions up in: the vault's, or, for a document
     /// that reads alone, only itself, when it is a dictionary.
-    fn dictionaries_for(&self, doc: &File) -> std::borrow::Cow<'_, LoadedDictionaries> {
+    fn dictionaries_for(&self, doc: &Document) -> std::borrow::Cow<'_, LoadedDictionaries> {
         use std::borrow::Cow;
         if !reads_alone(doc) {
             return Cow::Borrowed(&self.dictionaries);
@@ -211,7 +211,7 @@ impl Vault {
     /// Only what changes the meaning is taken away. A constraint the vault puts on a document
     /// (a blueprint, the `type:` a metadata field must have) leaves what it means as it is, so it
     /// is still checked.
-    fn seen_by<B>(&self, doc: &File<B>) -> &Vault {
+    fn seen_by<B>(&self, doc: &Document<B>) -> &Vault {
         if reads_alone(doc) {
             self.alone.get_or_init(|| {
                 Box::new(Vault::new(
@@ -254,7 +254,7 @@ impl Vault {
     ) -> Self {
         let mut loaded = LoadedVocabularies::default();
         for (label, src) in vocabularies {
-            match tomet_ast_parser::parse_file(src) {
+            match tomet_ast_parser::parse_document(src) {
                 Ok(doc) => loaded.add(label, &doc),
                 Err(e) => loaded
                     .errors
@@ -274,7 +274,7 @@ impl Vault {
     /// gives. What does need it (an expression that reaches another document,
     /// finding the blueprint's file) is added by whoever has one:
     /// `tomet-load`'s `Vault::findings`.
-    pub fn diagnostics(&self, doc: &File, blueprints: &[File]) -> Vec<Diagnostic> {
+    pub fn diagnostics(&self, doc: &Document, blueprints: &[Document]) -> Vec<Diagnostic> {
         let bindings = self.bindings(doc);
         let mut diagnostics = tomet_validator::validate_document_with(doc, &bindings);
 
@@ -305,7 +305,7 @@ impl Vault {
 
     /// The `@term` mentions in `doc` that name no term of this vault's dictionaries. The `@term`
     /// blocks that define the terms of a `::dictionary` document are not mentions.
-    fn unresolved_terms(&self, doc: &File) -> Vec<Diagnostic> {
+    fn unresolved_terms(&self, doc: &Document) -> Vec<Diagnostic> {
         use tomet_semantics::{Definitions, ElementKind, TermRef, ValueExt};
 
         let own = tomet_declaration::document_dictionary(doc);
@@ -343,13 +343,13 @@ impl Vault {
     /// This is what makes an element name mean something. Matching on a
     /// bare `Element::name` instead is the shortcut that drops the
     /// namespaced spelling of the same element.
-    pub fn bindings<B>(&self, doc: &File<B>) -> Bindings {
+    pub fn bindings<B>(&self, doc: &Document<B>) -> Bindings {
         self.seen_by(doc).loaded.bindings_for(doc)
     }
 
     /// Parses `src` and binds its names against this vault.
-    pub fn parse(&self, src: &str) -> Result<(File, Bindings), tomet_ast_parser::Error> {
-        let doc = tomet_ast_parser::parse_file(src)?;
+    pub fn parse(&self, src: &str) -> Result<(Document, Bindings), tomet_ast_parser::Error> {
+        let doc = tomet_ast_parser::parse_document(src)?;
         let bindings = self.bindings(&doc);
         Ok((doc, bindings))
     }
@@ -359,7 +359,7 @@ impl Vault {
     /// when requested.
     pub fn scope_for<'a>(
         &'a self,
-        doc: &File,
+        doc: &Document,
         path: &Path,
         resolver: &'a dyn Resolver,
     ) -> Scope<'a> {
@@ -371,7 +371,7 @@ impl Vault {
     /// vault, ignoring `::profile(standalone)` (used for selective freezing).
     pub fn scope_for_selected<'a>(
         &'a self,
-        doc: &File,
+        doc: &Document,
         path: &Path,
         resolver: &'a dyn Resolver,
     ) -> Scope<'a> {
@@ -381,7 +381,7 @@ impl Vault {
     fn build_scope<'a>(
         &self,
         vault: &Vault,
-        doc: &File,
+        doc: &Document,
         path: &Path,
         resolver: &'a dyn Resolver,
     ) -> Scope<'a> {
@@ -407,7 +407,7 @@ impl Vault {
     /// Gives every `@term` mention that names a term the term's own text, unless the author wrote
     /// something between the brackets, so that a converter renders a word and need not know what a
     /// dictionary is. A mention that names no term is left as it is; `tomet check` reports it.
-    pub fn fill_terms(&self, doc: &mut File) {
+    pub fn fill_terms(&self, doc: &mut Document) {
         use tomet_ast::{Block, Inline, Paragraph, Text};
         use tomet_semantics::{Definitions, ElementKind, TermRef, ValueExt};
 
@@ -488,7 +488,7 @@ impl Vault {
     /// The document wins a collision, which is the direction every other
     /// scope in this format runs. It lives here and not in a command, so
     /// that every command sees the same macros.
-    fn evaluation_config(&self, doc: &File) -> tomet_semantics::DocumentConfig {
+    fn evaluation_config(&self, doc: &Document) -> tomet_semantics::DocumentConfig {
         let mut config = tomet_semantics::document_config(doc);
         for (name, template) in &self.config.macros {
             config
@@ -644,7 +644,7 @@ mod tests {
         let mut dictionaries = tomet_semantics::LoadedDictionaries::default();
         dictionaries.add(
             "tomet.tmt",
-            &tomet_ast_parser::parse_file(
+            &tomet_ast_parser::parse_document(
                 "::dictionary(tomet)\n\n;@term(\"vault.config.tmt\")#(vault-config)\n| The file that marks a vault.\n",
             )
             .expect("parses"),
@@ -726,7 +726,7 @@ mod tests {
     #[test]
     fn a_standalone_document_is_still_held_to_a_blueprint() {
         let vault = vault_with_a_macro();
-        let blueprint = tomet_ast_parser::parse_file(BLUEPRINT).unwrap();
+        let blueprint = tomet_ast_parser::parse_document(BLUEPRINT).unwrap();
         let src = format!("{PROMISE}::kind(note)\n\n=[ Other ]\n");
         let doc = vault.parse(&src).unwrap().0;
         let found = vault.diagnostics(&doc, &[blueprint]);

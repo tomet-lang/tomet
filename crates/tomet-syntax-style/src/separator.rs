@@ -33,8 +33,8 @@ pub fn stands_like_a_paragraph(block: &Block) -> bool {
         Block::Paragraph(_)
         | Block::Element(_)
         | Block::Hole(_)
-        | Block::TypeSeat(_)
-        | Block::Interp(_) => true,
+        | Block::TypeSlot(_)
+        | Block::Expr(_) => true,
         Block::Section(_) | Block::List(_) => false,
     }
 }

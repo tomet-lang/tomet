@@ -2,7 +2,7 @@
 
 use std::ops::ControlFlow;
 
-use tomet_ast::{Block, Connect, Data, Declaration, File, Id, Inline, Section};
+use tomet_ast::{Block, Connect, Data, Attribute, Document, Id, Inline, Section};
 use tomet_tree::Visit;
 
 use crate::model::{Child, Folder, NamedFile, Tome, Vault};
@@ -13,20 +13,20 @@ use crate::model::{Child, Folder, NamedFile, Tome, Vault};
 pub enum Node<'a> {
     Vault(&'a Vault),
     Folder(&'a Folder),
-    File(&'a NamedFile),
+    Document(&'a NamedFile),
     /// A section of a document, borrowed from that document's AST.
     Section(&'a Section),
 }
 
 /// The heading part of a [`Node`]: what is said about it, as opposed to what sits inside it.
 ///
-/// A borrowed view, assembled by [`Node::heading`]. A Vault, a Folder and a File say nothing but
+/// A borrowed view, assembled by [`Node::heading`]. A Vault, a Folder and a Document say nothing but
 /// declarations, and a Section says everything but declarations, so the parts that a level does
 /// not have are empty.
 #[derive(Debug, Clone, Copy)]
 pub struct Heading<'a> {
     /// The `::name(...)` declarations at the top of the node's document, in source order.
-    pub declarations: &'a [Declaration],
+    pub declarations: &'a [Attribute],
     /// The title of a section.
     pub title: &'a [Inline],
     pub data: &'a Data,
@@ -36,12 +36,12 @@ pub struct Heading<'a> {
 
 static NO_DATA: Data = Data {
     args: None,
-    value: None,
+    meta: None,
 };
 
 impl<'a> Heading<'a> {
     /// A heading that is declarations alone.
-    fn declared(declarations: &'a [Declaration]) -> Self {
+    fn declared(declarations: &'a [Attribute]) -> Self {
         Heading {
             declarations,
             title: &[],
@@ -65,13 +65,13 @@ impl Tome {
 
 impl<'a> Node<'a> {
     /// The heading part of this node: for a Vault its config document's declarations, for a
-    /// Folder its entry document's, for a File its own, and for a Section its title and groups.
+    /// Folder its entry document's, for a Document its own, and for a Section its title and groups.
     #[deny(clippy::wildcard_enum_match_arm)]
     pub fn heading(self) -> Heading<'a> {
         match self {
             Node::Vault(vault) => Heading::of_file(vault.config.as_ref()),
             Node::Folder(folder) => Heading::of_file(folder.entry.as_ref()),
-            Node::File(document) => Heading::declared(&document.file.header),
+            Node::Document(document) => Heading::declared(&document.file.header),
             Node::Section(section) => Heading {
                 declarations: &[],
                 title: &section.title,
@@ -87,7 +87,7 @@ impl<'a> Node<'a> {
 ///
 /// This is the one place that says what is inside what. A Vault holds the sections of its config
 /// document and then its root Folder. A Folder holds the sections of its entry document and then
-/// its children, in their order. A File holds its top-level sections, and a Section the sections
+/// its children, in their order. A Document holds its top-level sections, and a Section the sections
 /// nested in it. A paragraph, a list or any other block is not a node of a Tome.
 #[deny(clippy::wildcard_enum_match_arm)]
 pub fn children<'a>(node: Node<'a>, f: &mut dyn FnMut(Node<'a>)) {
@@ -101,11 +101,11 @@ pub fn children<'a>(node: Node<'a>, f: &mut dyn FnMut(Node<'a>)) {
             for child in &folder.children {
                 f(match child {
                     Child::Folder(folder) => Node::Folder(folder),
-                    Child::File(document) => Node::File(document),
+                    Child::Document(document) => Node::Document(document),
                 });
             }
         }
-        Node::File(document) => sections(&document.file.body, f),
+        Node::Document(document) => sections(&document.file.body, f),
         Node::Section(section) => sections(&section.blocks, f),
     }
 }
@@ -113,7 +113,7 @@ pub fn children<'a>(node: Node<'a>, f: &mut dyn FnMut(Node<'a>)) {
 /// The sections of a document that is a node's own, if it has one.
 fn own_sections<'a>(document: Option<&'a NamedFile>, f: &mut dyn FnMut(Node<'a>)) {
     if let Some(NamedFile {
-        file: File { body, .. },
+        file: Document { body, .. },
         ..
     }) = document
     {

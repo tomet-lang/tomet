@@ -2,7 +2,7 @@ use super::*;
 
 #[test]
 fn parses_emphasis_and_strong() {
-    let doc = parse_file("a *em* b **strong** c _em2_ d __strong2__\n").unwrap();
+    let doc = parse_document("a *em* b **strong** c _em2_ d __strong2__\n").unwrap();
     match &doc.body[0] {
         Block::Paragraph(p) => {
             let kinds: Vec<_> = p
@@ -35,7 +35,7 @@ fn parses_emphasis_and_strong() {
 
 #[test]
 fn underscore_does_not_trigger_inside_a_word() {
-    let doc = parse_file("foo_bar_baz\n").unwrap();
+    let doc = parse_document("foo_bar_baz\n").unwrap();
     match &doc.body[0] {
         Block::Paragraph(p) => {
             assert_eq!(&p.content, &vec![Inline::Text("foo_bar_baz".into())]);
@@ -46,7 +46,7 @@ fn underscore_does_not_trigger_inside_a_word() {
 
 #[test]
 fn unmatched_delimiter_falls_back_to_literal_text() {
-    let doc = parse_file("this *word never closes\n").unwrap();
+    let doc = parse_document("this *word never closes\n").unwrap();
     match &doc.body[0] {
         Block::Paragraph(p) => {
             assert_eq!(
@@ -63,7 +63,7 @@ fn unmatched_delimiter_falls_back_to_literal_text() {
 /// `softbreak_join`, rather than asserting the paragraph parses to a
 /// single merged `Text` (it does not; see `Inline::SoftBreak`).
 fn paragraph_text(src: &str) -> String {
-    let doc = parse_file(src).unwrap();
+    let doc = parse_document(src).unwrap();
     match &doc.body[0] {
         Block::Paragraph(p) => {
             let items = &p.content;
@@ -117,7 +117,7 @@ fn ambiguous_width_counts_as_narrow_at_a_fold() {
 
 #[test]
 fn bare_at_is_plain_text_when_not_an_element() {
-    let doc = parse_file("contact me@example.com please\n").unwrap();
+    let doc = parse_document("contact me@example.com please\n").unwrap();
     match &doc.body[0] {
         Block::Paragraph(p) => {
             assert_eq!(
@@ -131,7 +131,7 @@ fn bare_at_is_plain_text_when_not_an_element() {
 
 #[test]
 fn element_or_span_inside_quotes_in_prose_is_read_as_element_or_span() {
-    let doc = parse_file("He said \"@note[important] and *bold text* here\"\n").unwrap();
+    let doc = parse_document("He said \"@note[important] and *bold text* here\"\n").unwrap();
     let Block::Paragraph(p) = &doc.body[0] else {
         panic!("expected paragraph");
     };
@@ -152,7 +152,7 @@ fn element_or_span_inside_quotes_in_prose_is_read_as_element_or_span() {
 
 #[test]
 fn delimiters_and_names_read_as_before() {
-    let doc = parse_file("__strong__ snake_case_name @my_name(1) ::a-b(2)\n").unwrap();
+    let doc = parse_document("__strong__ snake_case_name @my_name(1) ::a-b(2)\n").unwrap();
     let Block::Paragraph(p) = &doc.body[0] else {
         panic!("expected paragraph");
     };
@@ -194,7 +194,7 @@ fn the_cst_and_the_ast_agree_on_inline_structure() {
         "`*not em*` and _em_\n",
         "x _two words_ y\n",
     ] {
-        let doc = parse_file(src).unwrap();
+        let doc = parse_document(src).unwrap();
         let mut ast = Vec::new();
         for b in &doc.body {
             if let Block::Paragraph(p) = b {
@@ -241,7 +241,7 @@ fn general_backslash_escapes_lower_to_literal_text() {
         "a\\b and C:\\Users\\name and a\\ b"
     );
     // `\\*em*` escapes the backslash and parses `*em*` as emphasis.
-    let doc = parse_file("\\\\*em*\n").unwrap();
+    let doc = parse_document("\\\\*em*\n").unwrap();
     let Block::Paragraph(p) = &doc.body[0] else {
         panic!("expected paragraph");
     };
@@ -250,7 +250,7 @@ fn general_backslash_escapes_lower_to_literal_text() {
     assert!(matches!(&p.content[1], Inline::Element(e) if e.name == Name::bare("em")));
 
     // Escaped brackets inside `@note[...]` stay text.
-    let doc = parse_file("@note[ a \\[ b \\] c ]\n").unwrap();
+    let doc = parse_document("@note[ a \\[ b \\] c ]\n").unwrap();
     let Block::Element(el) = &doc.body[0] else {
         panic!("expected element");
     };
@@ -258,7 +258,7 @@ fn general_backslash_escapes_lower_to_literal_text() {
 
     // Escaped trailing groups on headings and list items stay part of the text.
     let doc =
-        parse_file("= Heading \\#(id) \\:connect(x)\n\n- item \\#(id) \\:connect(x)\n").unwrap();
+        parse_document("= Heading \\#(id) \\:connect(x)\n\n- item \\#(id) \\:connect(x)\n").unwrap();
     let Block::Section(sec) = &doc.body[0] else {
         panic!("expected section");
     };

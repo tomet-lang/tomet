@@ -1,11 +1,11 @@
 //! Deterministic AST part lookup by identifier.
 
-use tomet_ast::File;
+use tomet_ast::Document;
 
 /// Finds the first node with unique id `id` in `doc`, including inside `::connect`
 /// blocks, and maps it via `map`.
 pub fn find_by_id_with<T>(
-    doc: &File,
+    doc: &Document,
     id: &str,
     mut map: impl FnMut(tomet_tree::Node<'_>) -> Option<T>,
 ) -> Option<T> {
@@ -29,7 +29,7 @@ mod tests {
 
     #[test]
     fn finds_nodes_by_id_across_blocks_args_and_holes() {
-        let doc = tomet_ast_parser::parse_file(
+        let doc = tomet_ast_parser::parse_document(
             "=[ T @a()#(in_title) ]\n\n@b(icon: @c()#(in_args))\n\n<?(h)>[@d()#(in_hole)]\n",
         )
         .unwrap();

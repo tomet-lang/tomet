@@ -1,7 +1,7 @@
 //! Reverse URL-to-macro pattern matching and rewriting.
 
 use std::collections::HashMap;
-use tomet_ast::{File, InterpExpr, InterpExprKind, Interpolation, Value};
+use tomet_ast::{Document, Expr, ExprKind, Expression, Value};
 use tomet_scalar::Scalar;
 use tomet_semantics::{ElementKind, classify_std_lenient};
 use tomet_span::Span;
@@ -88,26 +88,26 @@ impl MacroPattern {
 
     /// The call `$macro.<name>(args)` for the arguments `match_url` extracted. An argument that
     /// reads as the integer it is written as stays an integer; every other one is a string.
-    pub fn invocation(&self, args: &[String]) -> Interpolation {
-        let node = |kind| InterpExpr {
+    pub fn invocation(&self, args: &[String]) -> Expression {
+        let node = |kind| Expr {
             kind,
             span: Span::dummy(),
         };
-        let callee = node(InterpExprKind::Member {
-            object: Box::new(node(InterpExprKind::Identifier("macro".into()))),
+        let callee = node(ExprKind::Member {
+            object: Box::new(node(ExprKind::Identifier("macro".into()))),
             member: self.name.clone(),
         });
         let args = args
             .iter()
             .map(|a| {
-                node(InterpExprKind::Literal(match a.parse::<i64>() {
+                node(ExprKind::Literal(match a.parse::<i64>() {
                     Ok(n) if n.to_string() == *a => Scalar::Int(n),
                     _ => Scalar::Text(a.clone()),
                 }))
             })
             .collect();
-        Interpolation {
-            expr: node(InterpExprKind::Call {
+        Expression {
+            expr: node(ExprKind::Call {
                 callee: Box::new(callee),
                 args,
             }),
@@ -146,7 +146,7 @@ impl MacroSet {
     }
 
     /// Rewrites `url` to a macro invocation if any pattern matches.
-    pub fn rewrite_url(&self, url: &str) -> Option<Interpolation> {
+    pub fn rewrite_url(&self, url: &str) -> Option<Expression> {
         self.patterns
             .iter()
             .find_map(|pat| pat.match_url(url).map(|args| pat.invocation(&args)))
@@ -154,7 +154,7 @@ impl MacroSet {
 }
 
 /// Transforms link targets in `doc` matching any macro in `macro_set` into `$macro.<name>(...)` invocations.
-pub fn transform_link_targets_with_macros(doc: &mut File, macro_set: &MacroSet) -> usize {
+pub fn transform_link_targets_with_macros(doc: &mut Document, macro_set: &MacroSet) -> usize {
     let mut count = 0;
     for_each_element_mut(doc, |el| {
         let kind = classify_std_lenient(el.as_view());
@@ -165,7 +165,7 @@ pub fn transform_link_targets_with_macros(doc: &mut File, macro_set: &MacroSet) 
         if let Some(Value::Scalar(Scalar::Text(url))) = el.data.get_attr("target") {
             if let Some(macro_call) = macro_set.rewrite_url(url) {
                 el.data
-                    .transform_prop("target", |_| Value::Interp(macro_call));
+                    .transform_prop("target", |_| Value::Expr(macro_call));
                 count += 1;
             }
         } else if let Some(tuple) = &mut el.data.args
@@ -173,7 +173,7 @@ pub fn transform_link_targets_with_macros(doc: &mut File, macro_set: &MacroSet) 
             && let Some(macro_call) = macro_set.rewrite_url(&url)
         {
             if let Some(v) = tuple.nth_unnamed_mut(0) {
-                *v = Value::Interp(macro_call);
+                *v = Value::Expr(macro_call);
                 count += 1;
             }
         }

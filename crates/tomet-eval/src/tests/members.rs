@@ -84,7 +84,7 @@ fn scalar_zero_member_and_tuple_operations() {
         notes: Default::default(),
     };
     let use_val = evaluate(
-        &tomet_ast_parser::parse_interpolation_str(r#"{$ (("a", version: 3), "b", "c") }"#)
+        &tomet_ast_parser::parse_expr_str(r#"{$ (("a", version: 3), "b", "c") }"#)
             .unwrap()
             .expr,
         &cx,
@@ -103,7 +103,7 @@ fn scalar_zero_member_and_tuple_operations() {
 
     assert_eq!(
         evaluate(
-            &tomet_ast_parser::parse_interpolation_str("{$ var.use.0.0 }")
+            &tomet_ast_parser::parse_expr_str("{$ var.use.0.0 }")
                 .unwrap()
                 .expr,
             &cx_with_use
@@ -113,7 +113,7 @@ fn scalar_zero_member_and_tuple_operations() {
     );
     assert_eq!(
         evaluate(
-            &tomet_ast_parser::parse_interpolation_str("{$ var.use.1.0 }")
+            &tomet_ast_parser::parse_expr_str("{$ var.use.1.0 }")
                 .unwrap()
                 .expr,
             &cx_with_use
@@ -124,7 +124,7 @@ fn scalar_zero_member_and_tuple_operations() {
 
     // len, join, contains, map over (a, b, sep: ",") see two items and .sep reads ","
     let t_val = evaluate(
-        &tomet_ast_parser::parse_interpolation_str(r#"{$ ("a", "b", sep: ",") }"#)
+        &tomet_ast_parser::parse_expr_str(r#"{$ ("a", "b", sep: ",") }"#)
             .unwrap()
             .expr,
         &cx,
@@ -143,7 +143,7 @@ fn scalar_zero_member_and_tuple_operations() {
 
     assert_eq!(
         evaluate(
-            &tomet_ast_parser::parse_interpolation_str("{$ var.t.len() }")
+            &tomet_ast_parser::parse_expr_str("{$ var.t.len() }")
                 .unwrap()
                 .expr,
             &cx_with_t
@@ -153,7 +153,7 @@ fn scalar_zero_member_and_tuple_operations() {
     );
     assert_eq!(
         evaluate(
-            &tomet_ast_parser::parse_interpolation_str(r#"{$ var.t.join("-") }"#)
+            &tomet_ast_parser::parse_expr_str(r#"{$ var.t.join("-") }"#)
                 .unwrap()
                 .expr,
             &cx_with_t
@@ -163,7 +163,7 @@ fn scalar_zero_member_and_tuple_operations() {
     );
     assert_eq!(
         evaluate(
-            &tomet_ast_parser::parse_interpolation_str(r#"{$ var.t.contains("a") }"#)
+            &tomet_ast_parser::parse_expr_str(r#"{$ var.t.contains("a") }"#)
                 .unwrap()
                 .expr,
             &cx_with_t
@@ -173,7 +173,7 @@ fn scalar_zero_member_and_tuple_operations() {
     );
     assert_eq!(
         evaluate(
-            &tomet_ast_parser::parse_interpolation_str(r#"{$ var.t.contains(",") }"#)
+            &tomet_ast_parser::parse_expr_str(r#"{$ var.t.contains(",") }"#)
                 .unwrap()
                 .expr,
             &cx_with_t
@@ -183,7 +183,7 @@ fn scalar_zero_member_and_tuple_operations() {
     );
     assert_eq!(
         evaluate(
-            &tomet_ast_parser::parse_interpolation_str(r#"{$ var.t.has("sep") }"#)
+            &tomet_ast_parser::parse_expr_str(r#"{$ var.t.has("sep") }"#)
                 .unwrap()
                 .expr,
             &cx_with_t
@@ -193,7 +193,7 @@ fn scalar_zero_member_and_tuple_operations() {
     );
     assert_eq!(
         evaluate(
-            &tomet_ast_parser::parse_interpolation_str(r#"{$ var.t.has("0") }"#)
+            &tomet_ast_parser::parse_expr_str(r#"{$ var.t.has("0") }"#)
                 .unwrap()
                 .expr,
             &cx_with_t
@@ -203,7 +203,7 @@ fn scalar_zero_member_and_tuple_operations() {
     );
     assert_eq!(
         evaluate(
-            &tomet_ast_parser::parse_interpolation_str(r#"{$ var.t.has(0) }"#)
+            &tomet_ast_parser::parse_expr_str(r#"{$ var.t.has(0) }"#)
                 .unwrap()
                 .expr,
             &cx_with_t
@@ -213,7 +213,7 @@ fn scalar_zero_member_and_tuple_operations() {
     );
     assert_eq!(
         evaluate(
-            &tomet_ast_parser::parse_interpolation_str("{$ var.t.sep }")
+            &tomet_ast_parser::parse_expr_str("{$ var.t.sep }")
                 .unwrap()
                 .expr,
             &cx_with_t
@@ -223,7 +223,7 @@ fn scalar_zero_member_and_tuple_operations() {
     );
     assert_eq!(
         evaluate(
-            &tomet_ast_parser::parse_interpolation_str(r#"{$ var.t.get("sep", "default") }"#)
+            &tomet_ast_parser::parse_expr_str(r#"{$ var.t.get("sep", "default") }"#)
                 .unwrap()
                 .expr,
             &cx_with_t
@@ -233,7 +233,7 @@ fn scalar_zero_member_and_tuple_operations() {
     );
     assert_eq!(
         evaluate(
-            &tomet_ast_parser::parse_interpolation_str(r#"{$ var.t.get("0", "default") }"#)
+            &tomet_ast_parser::parse_expr_str(r#"{$ var.t.get("0", "default") }"#)
                 .unwrap()
                 .expr,
             &cx_with_t
@@ -243,7 +243,7 @@ fn scalar_zero_member_and_tuple_operations() {
     );
     assert_eq!(
         evaluate(
-            &tomet_ast_parser::parse_interpolation_str(r#"{$ var.t.get(0, "default") }"#)
+            &tomet_ast_parser::parse_expr_str(r#"{$ var.t.get(0, "default") }"#)
                 .unwrap()
                 .expr,
             &cx_with_t
@@ -253,7 +253,7 @@ fn scalar_zero_member_and_tuple_operations() {
     );
     assert_eq!(
         evaluate(
-            &tomet_ast_parser::parse_interpolation_str(r#"{$ var.t.get("unknown", "default") }"#)
+            &tomet_ast_parser::parse_expr_str(r#"{$ var.t.get("unknown", "default") }"#)
                 .unwrap()
                 .expr,
             &cx_with_t
@@ -263,7 +263,7 @@ fn scalar_zero_member_and_tuple_operations() {
     );
     assert_eq!(
         evaluate(
-            &tomet_ast_parser::parse_interpolation_str("{$ var.t.item(0) }")
+            &tomet_ast_parser::parse_expr_str("{$ var.t.item(0) }")
                 .unwrap()
                 .expr,
             &cx_with_t
@@ -273,7 +273,7 @@ fn scalar_zero_member_and_tuple_operations() {
     );
     assert_eq!(
         evaluate(
-            &tomet_ast_parser::parse_interpolation_str("{$ var.t.item(1) }")
+            &tomet_ast_parser::parse_expr_str("{$ var.t.item(1) }")
                 .unwrap()
                 .expr,
             &cx_with_t
@@ -283,7 +283,7 @@ fn scalar_zero_member_and_tuple_operations() {
     );
     assert_eq!(
         evaluate(
-            &tomet_ast_parser::parse_interpolation_str("{$ var.t.item(2) }")
+            &tomet_ast_parser::parse_expr_str("{$ var.t.item(2) }")
                 .unwrap()
                 .expr,
             &cx_with_t
@@ -293,7 +293,7 @@ fn scalar_zero_member_and_tuple_operations() {
     );
     assert_eq!(
         evaluate(
-            &tomet_ast_parser::parse_interpolation_str("{$ var.t.positional().len() }")
+            &tomet_ast_parser::parse_expr_str("{$ var.t.positional().len() }")
                 .unwrap()
                 .expr,
             &cx_with_t
@@ -303,7 +303,7 @@ fn scalar_zero_member_and_tuple_operations() {
     );
     assert_eq!(
         evaluate(
-            &tomet_ast_parser::parse_interpolation_str("{$ var.t.named().len() }")
+            &tomet_ast_parser::parse_expr_str("{$ var.t.named().len() }")
                 .unwrap()
                 .expr,
             &cx_with_t
@@ -313,7 +313,7 @@ fn scalar_zero_member_and_tuple_operations() {
     );
     assert_eq!(
         evaluate(
-            &tomet_ast_parser::parse_interpolation_str("{$ var.t.named().sep }")
+            &tomet_ast_parser::parse_expr_str("{$ var.t.named().sep }")
                 .unwrap()
                 .expr,
             &cx_with_t
@@ -324,7 +324,7 @@ fn scalar_zero_member_and_tuple_operations() {
 
     // Old or removed method on tuple returns UnknownMember with exact message
     let err = evaluate(
-        &tomet_ast_parser::parse_interpolation_str("{$ var.t.keys() }")
+        &tomet_ast_parser::parse_expr_str("{$ var.t.keys() }")
             .unwrap()
             .expr,
         &cx_with_t,

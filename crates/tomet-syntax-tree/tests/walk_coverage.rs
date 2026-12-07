@@ -5,7 +5,7 @@
 //! below are exact: a walker that starts to miss a position, or to reach a new
 //! one, fails here. Where two walkers differ, the comment says which is meant.
 
-use tomet_ast::{Block, Entry, File, Inline, Value};
+use tomet_ast::{Block, Entry, Document, Inline, Value};
 use tomet_tree::*;
 
 const SRC: &str = "\
@@ -31,8 +31,8 @@ text <?(h2)>[@s_hole_inline_content()]
   - sub @s_sub()#(i_in_sub)
 ";
 
-fn doc() -> File {
-    tomet_ast_parser::parse_file(SRC).expect("the walk document parses")
+fn doc() -> Document {
+    tomet_ast_parser::parse_document(SRC).expect("the walk document parses")
 }
 
 fn sentinel(el: &tomet_ast::Element) -> Option<String> {
@@ -210,7 +210,7 @@ fn the_other_walkers_count() {
     for_each_list(&doc, |_| lists += 1);
     for_each_list_item(&doc, |_| items += 1);
     for_each_hole(&doc, |_| holes += 1);
-    for_each_declaration(&doc, |_| decls += 1);
+    for_each_attribute(&doc, |_| decls += 1);
     // The sublist is a list of its own; a hole in running text and one standing as a block.
     assert_eq!((sections, lists, items, holes, decls), (1, 2, 2, 2, 2));
 }

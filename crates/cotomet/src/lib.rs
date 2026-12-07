@@ -4,11 +4,11 @@
 //! syntax for values, maps and sequences. This is the crate to depend on when
 //! using cotomet from Rust.
 //!
-//! - [`parse_file`] reads standalone `.ctmt` data files (declarations, `key: value` entries,
+//! - [`parse_document`] reads standalone `.ctmt` data files (declarations, `key: value` entries,
 //!   `name { ... }` scopes, and bare dotted keys expanded into nested `Tuple`s) into a
 //!   pure 4-variant [`File`] (`Scalar`, `Tuple`, `Call`, `Element`), rejecting expressions
-//!   (`$...`), type seats (`<$...>`), holes (`<?...>`), and block content (`[...]`).
-//! - [`parse_file_with_expressions`] reads `.ctmt` files into [`tomet_ast::File<tomet_ast::Value>`]
+//!   (`$...`), type slots (`<$...>`), holes (`<?...>`), and block content (`[...]`).
+//! - [`parse_document_with_expressions`] reads `.ctmt` files into [`tomet_ast::Document<tomet_ast::Value>`]
 //!   for expression evaluation, formatting, or blueprint validation.
 //! - [`mod@print`] and [`print_value`] (from `cotomet-print`, always available without `serde`)
 //!   render pure cotomet [`Value`]s back into `.ctmt` data text with `name { ... }`
@@ -34,12 +34,12 @@ pub use serde_cotomet::{
     to_string, to_value,
 };
 pub use tomet_ast::cotomet::{NotData, NotDataReason, Tuple, TupleEntry, Value};
-pub use tomet_ast::{Declaration, DuplicateKey, Element, Name, PlainValue};
+pub use tomet_ast::{Attribute, DuplicateKey, Element, Name, PlainValue};
 pub use tomet_ast_parser::{Error, Result};
 pub use tomet_scalar::Scalar;
 
 /// A parsed standalone cotomet data file (`.ctmt`) whose body holds pure cotomet [`Value`]s.
-pub type File = tomet_ast::File<Value>;
+pub type Document = tomet_ast::Document<Value>;
 
 /// Comment- and format-preserving CST editor for `.ctmt` documents (opt-in feature `edit`).
 #[cfg(feature = "edit")]
@@ -109,42 +109,42 @@ pub use cotomet_eval as eval;
 /// Parse a standalone cotomet file (`.ctmt`): declarations, then
 /// `key: value` entries and `name { ... }` scopes (with bare dotted-key expansion).
 ///
-/// Unquoted `$` expressions, type seats (`<$type>`), holes (`<?...>`), and block
+/// Unquoted `$` expressions, type slots (`<$type>`), holes (`<?...>`), and block
 /// content (`[...]`) are rejected at their source position (this reader reads data only).
-pub fn parse_file(src: &str) -> Result<File> {
-    tomet_ast_parser::parse_cotomet_file(src)
+pub fn parse_document(src: &str) -> Result<Document> {
+    tomet_ast_parser::parse_cotomet_document(src)
 }
 
 /// Parse an entire source string as a single pure cotomet [`Value`]
 /// (supporting `name { ... }` scopes and bare dotted-key expansion).
 ///
-/// Rejects expressions, type seats, holes, and block content.
+/// Rejects expressions, type slots, holes, and block content.
 pub fn parse_value(src: &str) -> Result<Value> {
     tomet_ast_parser::parse_cotomet_value(src)
 }
 
 /// Parse a standalone cotomet file (`.ctmt`) allowing unquoted `{$ ... }` expressions
-/// and type seats (`<$type>`) (e.g. for expression evaluation, formatting, or blueprints).
-pub fn parse_file_with_expressions(src: &str) -> Result<tomet_ast::File<tomet_ast::Value>> {
-    tomet_ast_parser::parse_data_file(src)
+/// and type slots (`<$type>`) (e.g. for expression evaluation, formatting, or blueprints).
+pub fn parse_document_with_expressions(src: &str) -> Result<tomet_ast::Document<tomet_ast::Value>> {
+    tomet_ast_parser::parse_data_document(src)
 }
 
-/// Parse an entire source string as a [`tomet_ast::Value`] allowing expressions and type seats.
+/// Parse an entire source string as a [`tomet_ast::Value`] allowing expressions and type slots.
 pub fn parse_value_with_expressions(src: &str) -> Result<tomet_ast::Value> {
     tomet_ast_parser::parse_value(src)
 }
 
 pub mod syntax {
     pub use crate::{
-        Declaration, Error, File, Result, Tuple, TupleEntry, Value, parse_file,
-        parse_file_with_expressions, parse_value, parse_value_with_expressions,
+        Attribute, Error, Document, Result, Tuple, TupleEntry, Value, parse_document,
+        parse_document_with_expressions, parse_value, parse_value_with_expressions,
     };
 
-    pub fn parse_file_with<H>(
+    pub fn parse_document_with<H>(
         _src: &str,
         _hook: &mut H,
-    ) -> Result<tomet_ast::File<tomet_ast::Value>> {
-        crate::parse_file_with_expressions(_src)
+    ) -> Result<tomet_ast::Document<tomet_ast::Value>> {
+        crate::parse_document_with_expressions(_src)
     }
 }
 
@@ -163,8 +163,8 @@ mod tests {
         ))
     }
 
-    fn declared(file: &File) -> Vec<(String, Option<Tuple>, Option<Tuple>)> {
-        file.header
+    fn declared(doc: &Document) -> Vec<(String, Option<Tuple>, Option<Tuple>)> {
+        doc.header
             .iter()
             .map(|d| {
                 (
@@ -174,7 +174,7 @@ mod tests {
                         .as_ref()
                         .map(|t| Tuple::try_from(t.clone()).expect("pure cotomet header args")),
                     d.data
-                        .value
+                        .meta
                         .as_ref()
                         .map(|v| Tuple::try_from(v.as_data()).expect("pure cotomet header value")),
                 )
@@ -191,7 +191,7 @@ list: (a, b)
 call: enum(card, 2)
 element: @icon(flame, color: "#f97316")
 "##;
-        let file = parse_file(src).unwrap();
+        let file = parse_document(src).unwrap();
         let root = file.body.as_tuple().expect("tuple root");
         assert_eq!(root.len(), 5);
         assert!(!root.is_empty());
@@ -202,7 +202,7 @@ element: @icon(flame, color: "#f97316")
             list.unnamed().filter_map(Value::as_str).collect::<Vec<_>>(),
             ["a", "b"]
         );
-        let (callee, args) = root.get("call").and_then(Value::as_call).unwrap();
+        let (callee, args) = root.get("call").and_then(Value::as_constructor).unwrap();
         assert_eq!(callee, "enum");
         assert_eq!(args.nth_unnamed(0).and_then(Value::as_str), Some("card"));
         assert_eq!(args.nth_unnamed(1).and_then(Value::as_i64), Some(2));
@@ -216,7 +216,7 @@ element: @icon(flame, color: "#f97316")
 
     #[test]
     fn unquoted_expression_errors_in_data_only() {
-        let res = parse_file("a: $macro.vocab(\"writ\", \"1.0.0\")\n");
+        let res = parse_document("a: $macro.vocab(\"writ\", \"1.0.0\")\n");
         assert!(res.is_err());
         let err = res.unwrap_err();
         assert!(
@@ -235,16 +235,16 @@ element: @icon(flame, color: "#f97316")
             ("a: (1, <$uuid()>)\n", 1, 8),
             ("m: (k: <$list(string)>)\n", 1, 8),
         ] {
-            let err = parse_file(src).unwrap_err();
+            let err = parse_document(src).unwrap_err();
             assert!(
-                err.message.contains("a type seat (`<$type>`) is not read"),
+                err.message.contains("a type slot (`<$type>`) is not read"),
                 "{src:?}: {}",
                 err.message
             );
             assert_eq!((err.line, err.column), (line, col), "{src:?}: {err:?}");
         }
         // Only a seat is refused: text shaped like one in a string is a string.
-        assert!(parse_file("a: \"<$date>\"\n").is_ok());
+        assert!(parse_document("a: \"<$date>\"\n").is_ok());
     }
 
     #[test]
@@ -287,7 +287,7 @@ element: @icon(flame, color: "#f97316")
                 11,
             ),
         ] {
-            let err = parse_file(src).expect_err(src);
+            let err = parse_document(src).expect_err(src);
             assert!(
                 err.message.contains(msg_part),
                 "{src:?}: got {:?}",
@@ -297,7 +297,7 @@ element: @icon(flame, color: "#f97316")
             // Non-declaration cases still parse when expressions/seats/holes/blocks are allowed.
             if !src.starts_with("::meta") {
                 assert!(
-                    parse_file_with_expressions(src).is_ok(),
+                    parse_document_with_expressions(src).is_ok(),
                     "{src:?} should parse in expression mode"
                 );
             }
@@ -322,7 +322,7 @@ element: @icon(flame, color: "#f97316")
 
     #[test]
     fn a_file_may_open_with_declarations() {
-        let f = parse_file(
+        let f = parse_document(
             "// header\n::kind(catalog, 2)\n::use(deck)\n::meta(id: x, n: 1)\n\n\"a/b\": 1\nm: (k: v)\n",
         )
         .unwrap();
@@ -363,7 +363,7 @@ element: @icon(flame, color: "#f97316")
 
     #[test]
     fn a_declaration_may_have_both_groups_and_a_comment_after_it() {
-        let f = parse_file("::x(a, b){ c: 1 } // note\n").unwrap();
+        let f = parse_document("::x(a, b){ c: 1 } // note\n").unwrap();
         assert_eq!(
             declared(&f),
             [(
@@ -375,7 +375,7 @@ element: @icon(flame, color: "#f97316")
                 )]))
             )]
         );
-        let f = parse_file("::x{ c: 1 }(a)\n").unwrap();
+        let f = parse_document("::x{ c: 1 }(a)\n").unwrap();
         assert_eq!(
             f.header[0].data.args,
             Some(tomet_ast::Tuple::from_unnamed([tomet_ast::Value::Scalar(
@@ -383,17 +383,17 @@ element: @icon(flame, color: "#f97316")
             )]))
         );
         // `()` is a declaration's primary group, empty: `::draft` alone does not parse.
-        let f = parse_file("::draft()\n").unwrap();
+        let f = parse_document("::draft()\n").unwrap();
         assert_eq!(
             declared(&f),
             [("draft".to_string(), Some(Tuple::new()), None)]
         );
-        assert!(parse_file("::draft\n").is_err());
+        assert!(parse_document("::draft\n").is_err());
     }
 
     #[test]
     fn a_declaration_reads_mixed_args_like_tmt() {
-        let f = parse_file("::kind(note, version: 2)\n").unwrap();
+        let f = parse_document("::kind(note, version: 2)\n").unwrap();
         assert_eq!(
             f.header[0].data.args,
             Some(tomet_ast::Tuple::from_entries([
@@ -407,14 +407,14 @@ element: @icon(flame, color: "#f97316")
 
     #[test]
     fn a_file_with_only_a_header_has_an_empty_body() {
-        let f = parse_file("::kind(catalog)\n").unwrap();
+        let f = parse_document("::kind(catalog)\n").unwrap();
         assert_eq!(f.body, Value::Tuple(Tuple::new()));
         assert_eq!(f.header.len(), 1);
     }
 
     #[test]
     fn a_declaration_records_where_it_starts() {
-        let f = parse_file("// c\n::kind(a)\n  ::use(b)\n").unwrap();
+        let f = parse_document("// c\n::kind(a)\n  ::use(b)\n").unwrap();
         assert_eq!(f.header[0].span, Span::new(5, 14));
         assert_eq!(f.header[1].span, Span::new(17, 25));
     }
@@ -422,7 +422,7 @@ element: @icon(flame, color: "#f97316")
     #[test]
     fn a_declaration_span_ends_at_the_last_group_delimiter() {
         let src = "::kind(a)   // comment\nkey: 1\n";
-        let f = parse_file(src).unwrap();
+        let f = parse_document(src).unwrap();
         assert_eq!(f.header[0].span, Span::new(0, 9));
         assert_eq!(
             &src[f.header[0].span.start..f.header[0].span.end],
@@ -432,67 +432,71 @@ element: @icon(flame, color: "#f97316")
 
     #[test]
     fn a_declaration_below_the_first_entry_is_an_error_that_says_where_it_goes() {
-        let err = parse_file("a: 1\n::kind(x)\n").unwrap_err();
-        assert!(err.message.contains("top of the file"), "{}", err.message);
+        let err = parse_document("a: 1\n::kind(x)\n").unwrap_err();
+        assert!(
+            err.message.contains("top of the document"),
+            "{}",
+            err.message
+        );
         assert_eq!((err.line, err.column), (2, 1));
     }
 
     #[test]
     fn what_is_not_a_declaration_is_what_it_was() {
-        assert!(parse_file("::(x)\n").is_err());
-        assert!(parse_file("::\n").is_err());
+        assert!(parse_document("::(x)\n").is_err());
+        assert!(parse_document("::\n").is_err());
         assert_eq!(
-            parse_file("a: std::vec\n").unwrap().body,
+            parse_document("a: std::vec\n").unwrap().body,
             map(&[("a", text("std::vec"))])
         );
-        assert!(parse_file("::kind(x)\nstray\n").is_err());
+        assert!(parse_document("::kind(x)\nstray\n").is_err());
     }
 
     #[test]
     fn something_after_a_declaration_on_its_line_is_an_error() {
-        assert!(parse_file("::kind(x) trailing\n").is_err());
-        assert!(parse_file("::kind(x\n").is_err());
+        assert!(parse_document("::kind(x) trailing\n").is_err());
+        assert!(parse_document("::kind(x\n").is_err());
     }
 
     #[test]
     fn two_files_with_one_meaning_are_equal_whatever_their_offsets() {
-        let a = parse_file("::kind(x)\na: 1\n").unwrap();
-        let b = parse_file("\n\n::kind(x)   // c\n\na: 1\n").unwrap();
+        let a = parse_document("::kind(x)\na: 1\n").unwrap();
+        let b = parse_document("\n\n::kind(x)   // c\n\na: 1\n").unwrap();
         assert_eq!(a, b);
     }
 
     #[test]
     fn a_file_is_a_map_of_keyed_entries() {
         assert_eq!(
-            parse_file("a: 1\n// note\n\"b/c\": (x)\n").unwrap().body,
+            parse_document("a: 1\n// note\n\"b/c\": (x)\n").unwrap().body,
             map(&[
                 ("a", Value::Scalar(Scalar::Int(1))),
                 ("b/c", Value::Tuple(Tuple::from_unnamed([text("x")]))),
             ])
         );
-        assert_eq!(parse_file("").unwrap().body, Value::Tuple(Tuple::new()));
+        assert_eq!(parse_document("").unwrap().body, Value::Tuple(Tuple::new()));
         assert_eq!(
-            parse_file("// only a comment\n").unwrap().body,
+            parse_document("// only a comment\n").unwrap().body,
             Value::Tuple(Tuple::new())
         );
-        assert!(parse_file("a: 1\n").unwrap().header.is_empty());
+        assert!(parse_document("a: 1\n").unwrap().header.is_empty());
     }
 
     #[test]
     fn type_seat_in_key_position_is_rejected_in_data_mode_and_allowed_with_expressions() {
         let src = "<$string>: <$int>\n";
-        let err = parse_file(src).unwrap_err();
-        assert!(err.message.contains("type seat"), "{}", err.message);
+        let err = parse_document(src).unwrap_err();
+        assert!(err.message.contains("type slot"), "{}", err.message);
         assert_eq!((err.line, err.column), (1, 1));
 
-        let file = parse_file_with_expressions(src).unwrap();
+        let file = parse_document_with_expressions(src).unwrap();
         let tomet_ast::Value::Tuple(tuple) = &file.body else {
             panic!("expected tuple body");
         };
         assert_eq!(
             tuple
                 .nth(0)
-                .and_then(|e| e.type_seat_key())
+                .and_then(|e| e.type_slot_key())
                 .map(|s| s.to_string())
                 .as_deref(),
             Some("<$string>")
@@ -517,7 +521,7 @@ ui.hero_chips: (
 }
 empty {}
 "#;
-        let file = parse_file(src).unwrap();
+        let file = parse_document(src).unwrap();
         let val = parse_value(src).unwrap();
         assert_eq!(file.body, val);
 
@@ -561,29 +565,29 @@ empty {}
             ),
             (
                 "::kind(shelf)\nui.markers {\n  date: <$date>\n}\n",
-                "a type seat",
+                "a type slot",
                 3,
                 9,
             ),
             (
                 "::kind(shelf)\nbook {\n  <$string>: 1\n}\n",
-                "a type seat",
+                "a type slot",
                 3,
                 3,
             ),
         ] {
-            let err = parse_file(src).expect_err(src);
+            let err = parse_document(src).expect_err(src);
             assert!(err.message.contains(msg_part), "{src:?}: {}", err.message);
             assert_eq!((err.line, err.column), (line, col), "{src:?}: {err:?}");
             assert!(
-                parse_file_with_expressions(src).is_ok(),
+                parse_document_with_expressions(src).is_ok(),
                 "{src:?} should parse in expression mode"
             );
         }
     }
 
     #[test]
-    fn scope_errors_and_conflicts_in_cotomet_parse_file() {
+    fn scope_errors_and_conflicts_in_cotomet_parse_document() {
         for (src, msg_part, line, col) in [
             (
                 "book { title: \"a\" }\nbook.title: \"b\"\n",
@@ -613,12 +617,12 @@ empty {}
                 6,
             ),
         ] {
-            let err = parse_file(src).expect_err(src);
+            let err = parse_document(src).expect_err(src);
             assert!(err.message.contains(msg_part), "{src:?}: {}", err.message);
             assert_eq!((err.line, err.column), (line, col), "{src:?}: {err:?}");
         }
 
-        let ok = parse_file(
+        let ok = parse_document(
             "::constructor(git { args.url { type: string } })\ncustom: (book { title: \"a\" })\n",
         )
         .unwrap();
@@ -651,7 +655,7 @@ empty {}
             "book {\n  title: Guide\n  lang: en\n}\ntags: (a, b)"
         );
         assert_eq!(print::print_inline_value(&text("hi")), "hi");
-        assert_eq!(parse_file(&printed).unwrap().body, doc);
+        assert_eq!(parse_document(&printed).unwrap().body, doc);
     }
 
     #[cfg(feature = "serde")]

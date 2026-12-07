@@ -50,7 +50,7 @@ pub enum Tag {
     Hole,
     /// The head of a type seat, `<$list` and the `>` that closes it, as for a hole: the `(args)`
     /// inside keep their own tags, so the box reads as one range, `<$uuid>`.
-    TypeSeat,
+    TypeSlot,
     /// A name tag, `<PATH>`: a label for the reader that tomet gives no meaning.
     Label,
     /// A list item's `-` (and the `.` of an ordered one).
@@ -94,7 +94,7 @@ impl Tag {
             Tag::Heading => "heading",
             Tag::TagName => "tagName",
             Tag::Hole => "hole",
-            Tag::TypeSeat => "typeSeat",
+            Tag::TypeSlot => "typeSeat",
             Tag::Label => "label",
             Tag::List => "list",
             Tag::String => "string",
@@ -292,7 +292,7 @@ fn own_tag(token: &SyntaxToken, fences: &HashSet<usize>) -> Option<Tag> {
 fn slot_tag(slot: &SyntaxNode) -> Tag {
     match CstSlot::cast(slot.clone()).map(|slot| slot.mark()) {
         Some(CstSlotMark::Hole) => Tag::Hole,
-        Some(CstSlotMark::TypeSlot) => Tag::TypeSeat,
+        Some(CstSlotMark::TypeSlot) => Tag::TypeSlot,
         Some(CstSlotMark::Label) | None => Tag::Label,
     }
 }

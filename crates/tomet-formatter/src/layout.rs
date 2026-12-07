@@ -1,7 +1,7 @@
 //! Laying out the content of a callout, or of a list item, that runs over several lines according
 //! to `callout.style.content` and `list.multiline.style.content`.
 
-use tomet_ast_parser::parse_file;
+use tomet_ast_parser::parse_document;
 use tomet_config::PrinterConfig;
 use tomet_cst::{SyntaxKind as K, SyntaxNode};
 use tomet_cst_parser::parse_cst;
@@ -41,7 +41,7 @@ pub fn format_content_layouts(src: &str, config: &PrinterConfig) -> String {
     if !has_element_layouts && list.is_none() {
         return src.to_string();
     }
-    if parse_file(src).is_err() {
+    if parse_document(src).is_err() {
         return src.to_string();
     }
 
@@ -243,7 +243,7 @@ mod tests {
         let src = "@callout(info)[ one\n``` \n  code\n```\n]\n";
         let out = lay_out(src, ContentLayout::Box);
         assert_eq!(
-            parse_file(&out).map(|f| f == parse_file(src).unwrap()),
+            parse_document(&out).map(|f| f == parse_document(src).unwrap()),
             Ok(true),
             "{out:?}"
         );

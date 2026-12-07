@@ -116,7 +116,7 @@ impl ser::Serializer for ValueSerializer {
         variant: &'static str,
         value: &T,
     ) -> Result<Value> {
-        Ok(Value::Call(
+        Ok(Value::Constructor(
             variant.to_string(),
             Tuple::from_unnamed([value.serialize(ValueSerializer)?]),
         ))
@@ -188,7 +188,7 @@ pub struct SeqSerializer {
 fn finish_seq(s: SeqSerializer) -> Result<Value> {
     let tuple = Tuple::from_unnamed(s.items);
     match s.variant {
-        Some(variant) => Ok(Value::Call(variant, tuple)),
+        Some(variant) => Ok(Value::Constructor(variant, tuple)),
         None => Ok(Value::Tuple(tuple)),
     }
 }
@@ -255,7 +255,7 @@ fn finish_map(s: MapSerializer) -> Result<Value> {
     )
     .map_err(|e| Error::msg(e.to_string()))?;
     match s.variant {
-        Some(variant) => Ok(Value::Call(variant, tuple)),
+        Some(variant) => Ok(Value::Constructor(variant, tuple)),
         None => Ok(Value::Tuple(tuple)),
     }
 }

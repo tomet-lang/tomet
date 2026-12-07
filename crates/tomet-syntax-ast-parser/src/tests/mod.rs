@@ -3,14 +3,14 @@
 mod comments;
 mod connects;
 mod cost;
-mod document_declarations;
+mod document_attributes;
 mod elements;
 mod fences;
 mod groups;
 mod holes;
 mod id;
 mod inline;
-mod interpolation;
+mod expr;
 mod limits;
 mod lists;
 mod nexus;
@@ -19,13 +19,13 @@ mod scope;
 mod sections;
 mod slots;
 mod thematic;
-mod type_seats;
+mod type_slots;
 mod urls;
 mod values;
 
 use super::*;
 use tomet_ast::{
-    Block, Element, Group, Inline, InterpExpr, InterpExprKind, Name, Paragraph, Placement,
+    Block, Element, MetaGroup, Inline, Expr, ExprKind, Name, Paragraph, Placement,
     SoftBreak, Tuple, TupleEntry, Value,
 };
 pub(crate) use tomet_cst_parser::parse_cst;
@@ -61,7 +61,7 @@ fn first_para(blocks: &[Block]) -> &[Inline] {
 }
 
 /// A list item's trailing `{value}` attrs, if any -- mirrors how
-/// `Element::list_item` stores them under `value` as `Group::Data`.
+/// `Element::list_item` stores them under `value` as `MetaGroup::Data`.
 fn item_attrs(item: &tomet_ast::ListItem) -> Option<Tuple> {
-    item.data.value.as_ref().map(|v| v.as_data())
+    item.data.meta.as_ref().map(|v| v.as_data())
 }

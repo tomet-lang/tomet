@@ -1,58 +1,58 @@
 use super::*;
 
-/// `{$ ... }` parses to an `Interpolation`, not an `Element`. A standalone
-/// `$(x)` line is a `Block::Interp` of its own (what it evaluates to may be
-/// blocks), which is why these tests destructure `Block::Interp` rather than
+/// `{$ ... }` parses to an `Expression`, not an `Element`. A standalone
+/// `$(x)` line is a `Block::Expr` of its own (what it evaluates to may be
+/// blocks), which is why these tests destructure `Block::Expr` rather than
 /// `Block::Paragraph`.
-fn interp_expr(block: &Block) -> &InterpExpr {
+fn interp_expr(block: &Block) -> &Expr {
     match block {
-        Block::Interp(interp) => &interp.expr,
+        Block::Expr(interp) => &interp.expr,
         other => {
-            panic!("expected a standalone interpolation to be a Block::Interp, got {other:?}")
+            panic!("expected a standalone interpolation to be a Block::Expr, got {other:?}")
         }
     }
 }
 
-/// Renders an `InterpExpr` to a canonical, span-free string (e.g.
+/// Renders an `Expr` to a canonical, span-free string (e.g.
 /// `Call(Identifier(sum), [Identifier(a)])`) so tests can assert
 /// against a plain string instead of hand-building an expected tree
 /// with matching spans (which `derive(PartialEq)` would otherwise
 /// require field-for-field, spans included).
-pub(super) fn describe(expr: &InterpExpr) -> String {
+pub(super) fn describe(expr: &Expr) -> String {
     match &expr.kind {
-        InterpExprKind::Identifier(name) => format!("Identifier({name})"),
-        InterpExprKind::Id(name) => format!("Id({name})"),
-        InterpExprKind::Literal(tomet_scalar::Scalar::Int(i)) => format!("Int({i})"),
-        InterpExprKind::Literal(tomet_scalar::Scalar::Float(f)) => format!("Float({f})"),
-        InterpExprKind::Literal(tomet_scalar::Scalar::Number(n)) => format!("Number({n})"),
-        InterpExprKind::Literal(tomet_scalar::Scalar::Text(s)) => format!("String({s:?})"),
-        InterpExprKind::Literal(tomet_scalar::Scalar::Bool(b)) => format!("Bool({b})"),
-        InterpExprKind::Literal(tomet_scalar::Scalar::None) => "None".to_string(),
-        InterpExprKind::Literal(tomet_scalar::Scalar::Auto) => "Auto".to_string(),
-        InterpExprKind::Binary { op, lhs, rhs } => {
+        ExprKind::Identifier(name) => format!("Identifier({name})"),
+        ExprKind::Id(name) => format!("Id({name})"),
+        ExprKind::Literal(tomet_scalar::Scalar::Int(i)) => format!("Int({i})"),
+        ExprKind::Literal(tomet_scalar::Scalar::Float(f)) => format!("Float({f})"),
+        ExprKind::Literal(tomet_scalar::Scalar::Number(n)) => format!("Number({n})"),
+        ExprKind::Literal(tomet_scalar::Scalar::Text(s)) => format!("String({s:?})"),
+        ExprKind::Literal(tomet_scalar::Scalar::Bool(b)) => format!("Bool({b})"),
+        ExprKind::Literal(tomet_scalar::Scalar::None) => "None".to_string(),
+        ExprKind::Literal(tomet_scalar::Scalar::Auto) => "Auto".to_string(),
+        ExprKind::Binary { op, lhs, rhs } => {
             format!("({} {} {})", describe(lhs), op.symbol(), describe(rhs))
         }
-        InterpExprKind::Group(inner) => format!("Group({})", describe(inner)),
-        InterpExprKind::Seq(items) => {
+        ExprKind::Group(inner) => format!("Group({})", describe(inner)),
+        ExprKind::Seq(items) => {
             let items: Vec<_> = items.iter().map(describe).collect();
             format!("Seq([{}])", items.join(", "))
         }
-        InterpExprKind::DocId { doc, id } => format!("DocId({}, {id})", describe(doc)),
-        InterpExprKind::Addr { text, raw } => format!("Addr({text:?}, raw={raw})"),
-        InterpExprKind::Lambda { params, body } => {
+        ExprKind::DocId { doc, id } => format!("DocId({}, {id})", describe(doc)),
+        ExprKind::Addr { text, raw } => format!("Addr({text:?}, raw={raw})"),
+        ExprKind::Lambda { params, body } => {
             format!("Lambda([{}], {})", params.join(", "), describe(body))
         }
-        InterpExprKind::Call { callee, args } => {
+        ExprKind::Call { callee, args } => {
             let args: Vec<_> = args.iter().map(describe).collect();
             format!("Call({}, [{}])", describe(callee), args.join(", "))
         }
-        InterpExprKind::Member { object, member } => {
+        ExprKind::Member { object, member } => {
             format!("Member({}, {member})", describe(object))
         }
-        InterpExprKind::Connect { object, member } => {
+        ExprKind::Connect { object, member } => {
             format!("Connect({}, {member})", describe(object))
         }
-        InterpExprKind::NamedArg { name, value } => {
+        ExprKind::NamedArg { name, value } => {
             format!("NamedArg({name}, {})", describe(value))
         }
     }
@@ -60,19 +60,19 @@ pub(super) fn describe(expr: &InterpExpr) -> String {
 
 #[test]
 fn parses_hash_id_interpolation() {
-    let doc1 = parse_file("$(#intro)\n").unwrap();
+    let doc1 = parse_document("$(#intro)\n").unwrap();
     assert_eq!(describe(interp_expr(&doc1.body[0])), "Id(intro)");
 
-    let doc2 = parse_file("$(#(intro))\n").unwrap();
+    let doc2 = parse_document("$(#(intro))\n").unwrap();
     assert_eq!(describe(interp_expr(&doc2.body[0])), "Id(intro)");
 
-    let doc3 = parse_file("$(#intro.tags)\n").unwrap();
+    let doc3 = parse_document("$(#intro.tags)\n").unwrap();
     assert_eq!(
         describe(interp_expr(&doc3.body[0])),
         "Member(Id(intro), tags)"
     );
 
-    let doc4 = parse_file("{$ #intro.tags.item(0) }\n").unwrap();
+    let doc4 = parse_document("{$ #intro.tags.item(0) }\n").unwrap();
     assert_eq!(
         describe(interp_expr(&doc4.body[0])),
         "Call(Member(Member(Id(intro), tags), item), [Int(0)])"
@@ -99,27 +99,27 @@ fn a_double_colon_goes_from_a_node_and_a_dot_reads_inside_it() {
             "Call(Member(Connect(Identifier(vault), docs), item), [Int(0)])",
         ),
     ] {
-        let doc = parse_file(&format!("{source}\n")).unwrap();
+        let doc = parse_document(&format!("{source}\n")).unwrap();
         assert_eq!(describe(interp_expr(&doc.body[0])), expected, "{source}");
     }
     // A single colon is still not an operator, and `::` needs a name after it.
-    assert!(parse_file("{$ a: }\n").is_err());
-    assert!(parse_file("{$ a:: }\n").is_err());
-    assert!(parse_file("{$ a::1 }\n").is_err());
+    assert!(parse_document("{$ a: }\n").is_err());
+    assert!(parse_document("{$ a:: }\n").is_err());
+    assert!(parse_document("{$ a::1 }\n").is_err());
     // The printed expression reads back as the same tree.
-    let doc = parse_file("$(#u1::meta.tag)\n").unwrap();
+    let doc = parse_document("$(#u1::meta.tag)\n").unwrap();
     assert_eq!(interp_expr(&doc.body[0]).to_string(), "#u1::meta.tag");
 }
 
 #[test]
 fn parses_bare_identifier_interpolation() {
-    let doc = parse_file("$(id)\n").unwrap();
+    let doc = parse_document("$(id)\n").unwrap();
     assert_eq!(describe(interp_expr(&doc.body[0])), "Identifier(id)");
 }
 
 #[test]
 fn parses_dotted_member_interpolation() {
-    let doc = parse_file("$(a.b.c)\n").unwrap();
+    let doc = parse_document("$(a.b.c)\n").unwrap();
     assert_eq!(
         describe(interp_expr(&doc.body[0])),
         "Member(Member(Identifier(a), b), c)"
@@ -128,23 +128,23 @@ fn parses_dotted_member_interpolation() {
 
 #[test]
 fn parses_dotted_positional_members_as_separate_steps() {
-    let doc = parse_file("$(use.0.0)\n").unwrap();
+    let doc = parse_document("$(use.0.0)\n").unwrap();
     assert_eq!(
         describe(interp_expr(&doc.body[0])),
         "Member(Member(Identifier(use), 0), 0)"
     );
 
-    let doc2 = parse_file("$(x.1.0)\n").unwrap();
+    let doc2 = parse_document("$(x.1.0)\n").unwrap();
     assert_eq!(
         describe(interp_expr(&doc2.body[0])),
         "Member(Member(Identifier(x), 1), 0)"
     );
 
     // Float literals in value position are still parsed as floats
-    let doc3 = parse_file("{$ 1.5 }\n").unwrap();
+    let doc3 = parse_document("{$ 1.5 }\n").unwrap();
     assert_eq!(describe(interp_expr(&doc3.body[0])), "Float(1.5)");
 
-    let doc4 = parse_file("{$ x == 0.0 }\n").unwrap();
+    let doc4 = parse_document("{$ x == 0.0 }\n").unwrap();
     assert_eq!(
         describe(interp_expr(&doc4.body[0])),
         "(Identifier(x) == Float(0))"
@@ -153,7 +153,7 @@ fn parses_dotted_positional_members_as_separate_steps() {
 
 #[test]
 fn parses_call_interpolation_with_nested_call() {
-    let doc = parse_file("$sum(a, mul(b, c))\n").unwrap();
+    let doc = parse_document("$sum(a, mul(b, c))\n").unwrap();
     assert_eq!(
         describe(interp_expr(&doc.body[0])),
         "Call(Identifier(sum), [Identifier(a), Call(Identifier(mul), [Identifier(b), Identifier(c)])])"
@@ -162,12 +162,12 @@ fn parses_call_interpolation_with_nested_call() {
 
 #[test]
 fn parses_member_access_on_a_calls_result() {
-    // The whole point of `Member`/`Call` both wrapping `Box<InterpExpr>`
+    // The whole point of `Member`/`Call` both wrapping `Box<Expr>`
     // instead of a flat `Path` + a bare-`String` callee: `b(x).id`
     // (access a member of a call's return value) needs a `Call` node
     // nested *inside* a `Member`'s `object`, which a flat `Path`
     // couldn't represent at all.
-    let doc = parse_file("{$ b(x).id }\n").unwrap();
+    let doc = parse_document("{$ b(x).id }\n").unwrap();
     assert_eq!(
         describe(interp_expr(&doc.body[0])),
         "Member(Call(Identifier(b), [Identifier(x)]), id)"
@@ -177,7 +177,7 @@ fn parses_member_access_on_a_calls_result() {
 #[test]
 fn parses_call_on_a_members_result() {
     // The other direction: `a.b(x)` -- call member `b` of `a`.
-    let doc = parse_file("$a.b(x)\n").unwrap();
+    let doc = parse_document("$a.b(x)\n").unwrap();
     assert_eq!(
         describe(interp_expr(&doc.body[0])),
         "Call(Member(Identifier(a), b), [Identifier(x)])"
@@ -193,7 +193,7 @@ fn parses_literals_in_interpolation() {
         ("{$ \"hi\" }", "String(\"hi\")"),
     ];
     for (src, expected) in cases {
-        let doc = parse_file(&format!("{src}\n")).unwrap();
+        let doc = parse_document(&format!("{src}\n")).unwrap();
         assert_eq!(
             describe(interp_expr(&doc.body[0])),
             expected,
@@ -204,19 +204,19 @@ fn parses_literals_in_interpolation() {
 
 #[test]
 fn parses_dollar_func_call_syntax() {
-    let doc = parse_file("$date(\"YYYY-MM-DD\")\n").unwrap();
+    let doc = parse_document("$date(\"YYYY-MM-DD\")\n").unwrap();
     assert_eq!(
         describe(interp_expr(&doc.body[0])),
         "Call(Identifier(date), [String(\"YYYY-MM-DD\")])"
     );
 
-    let doc2 = parse_file("$emoji(\"sparkles\")\n").unwrap();
+    let doc2 = parse_document("$emoji(\"sparkles\")\n").unwrap();
     assert_eq!(
         describe(interp_expr(&doc2.body[0])),
         "Call(Identifier(emoji), [String(\"sparkles\")])"
     );
 
-    let doc3 = parse_file("$tm(\"guide/intro\", \"install\")\n").unwrap();
+    let doc3 = parse_document("$tm(\"guide/intro\", \"install\")\n").unwrap();
     assert_eq!(
         describe(interp_expr(&doc3.body[0])),
         "Call(Identifier(tm), [String(\"guide/intro\"), String(\"install\")])"
@@ -225,7 +225,7 @@ fn parses_dollar_func_call_syntax() {
 
 #[test]
 fn bare_dollar_without_parens_is_plain_text() {
-    let doc = parse_file("Price is $100 or $PATH or $foo.\n").unwrap();
+    let doc = parse_document("Price is $100 or $PATH or $foo.\n").unwrap();
     match &doc.body[0] {
         Block::Paragraph(p) => {
             assert_eq!(
@@ -239,13 +239,13 @@ fn bare_dollar_without_parens_is_plain_text() {
 
 #[test]
 fn interpolation_allows_inline_whitespace() {
-    let doc = parse_file("$sum(a, b)\n").unwrap();
+    let doc = parse_document("$sum(a, b)\n").unwrap();
     assert_eq!(
         describe(interp_expr(&doc.body[0])),
         "Call(Identifier(sum), [Identifier(a), Identifier(b)])"
     );
 
-    let doc = parse_file("{$ a . b }\n").unwrap();
+    let doc = parse_document("{$ a . b }\n").unwrap();
     assert_eq!(
         describe(interp_expr(&doc.body[0])),
         "Member(Identifier(a), b)"
@@ -254,22 +254,22 @@ fn interpolation_allows_inline_whitespace() {
 
 #[test]
 fn unclosed_interpolation_is_an_error() {
-    assert!(parse_file("{$ id\n").is_err());
+    assert!(parse_document("{$ id\n").is_err());
 }
 
 #[test]
 fn empty_interpolation_is_an_error() {
-    assert!(parse_file("{$ }\n").is_err());
+    assert!(parse_document("{$ }\n").is_err());
 }
 
 #[test]
 fn interpolation_with_bad_leading_char_is_an_error() {
-    assert!(parse_file("{$ +x }\n").is_err());
+    assert!(parse_document("{$ +x }\n").is_err());
 }
 
 #[test]
 fn dollar_not_followed_by_brace_is_plain_text() {
-    let doc = parse_file("costs $5 or $ {x} today\n").unwrap();
+    let doc = parse_document("costs $5 or $ {x} today\n").unwrap();
     match &doc.body[0] {
         Block::Paragraph(p) => {
             assert_eq!(
@@ -287,14 +287,14 @@ fn interp_trigger_on_next_line_does_not_end_paragraph() {
     // with text before/after it on the same line stays inline content in
     // the running paragraph. This case has trailing text
     // after `$(id)`, so it is not a standalone line, which is the only
-    // place `{$ ... }` becomes a `Block::Interp`.
-    let doc = parse_file("first line\n$(id) second line\n").unwrap();
+    // place `{$ ... }` becomes a `Block::Expr`.
+    let doc = parse_document("first line\n$(id) second line\n").unwrap();
     match &doc.body[0] {
         Block::Paragraph(p) => {
             assert_eq!(p.content.len(), 4);
             assert!(matches!(p.content[0], Inline::Text(_)));
             assert!(matches!(p.content[1], Inline::SoftBreak(_)));
-            assert!(matches!(p.content[2], Inline::Interp(_)));
+            assert!(matches!(p.content[2], Inline::Expr(_)));
             assert!(matches!(p.content[3], Inline::Text(_)));
         }
         other => panic!("expected a single paragraph, got {other:?}"),
@@ -303,17 +303,17 @@ fn interp_trigger_on_next_line_does_not_end_paragraph() {
 
 #[test]
 fn interpolation_inside_element_content_and_section() {
-    let doc = parse_file("@memo[ total: $sum(a, b) ]\n\n=[ $(x) ]\n").unwrap();
+    let doc = parse_document("@memo[ total: $sum(a, b) ]\n\n=[ $(x) ]\n").unwrap();
     match &doc.body[0] {
         Block::Element(el) => {
             let content = first_para(el.content.as_ref().expect("content"));
-            assert!(content.iter().any(|i| matches!(i, Inline::Interp(_))));
+            assert!(content.iter().any(|i| matches!(i, Inline::Expr(_))));
         }
         other => panic!("expected element, got {other:?}"),
     }
     match &doc.body[1] {
         Block::Section(sec) => {
-            assert!(sec.title.iter().any(|i| matches!(i, Inline::Interp(_))));
+            assert!(sec.title.iter().any(|i| matches!(i, Inline::Expr(_))));
         }
         other => panic!("expected section, got {other:?}"),
     }
@@ -321,13 +321,13 @@ fn interpolation_inside_element_content_and_section() {
 
 /// Parses `{$ src }` as a standalone line and returns its description.
 fn described(src: &str) -> String {
-    let doc = parse_file(&format!("{{$ {src} }}\n")).unwrap();
+    let doc = parse_document(&format!("{{$ {src} }}\n")).unwrap();
     describe(interp_expr(&doc.body[0]))
 }
 
 /// Parses `{$ src }` and prints the expression back with `Display`.
 fn printed(src: &str) -> String {
-    let doc = parse_file(&format!("{{$ {src} }}\n")).unwrap();
+    let doc = parse_document(&format!("{{$ {src} }}\n")).unwrap();
     interp_expr(&doc.body[0]).to_string()
 }
 
@@ -337,7 +337,7 @@ fn true_false_none_and_auto_are_literals() {
     assert_eq!(described("false"), "Bool(false)");
     assert_eq!(described("none"), "None");
     assert_eq!(described("auto"), "Auto");
-    let err = parse_file("{$ null }\n").unwrap_err();
+    let err = parse_document("{$ null }\n").unwrap_err();
     assert!(err.to_string().contains("write `none`"));
 }
 
@@ -409,7 +409,7 @@ fn a_dash_without_white_space_is_part_of_a_name() {
 #[test]
 fn plus_and_minus_without_white_space_on_both_sides_are_refused_with_the_fix() {
     for src in ["a +b", "a+ b", "a+b", "a -b", "a- b - c", "1 -1", "n -3"] {
-        let err = parse_file(&format!("{{$ {src} }}\n")).unwrap_err();
+        let err = parse_document(&format!("{{$ {src} }}\n")).unwrap_err();
         // `a- b` reads as the name `a-` followed by `b`, which is not an expression;
         // every other one names the white space.
         if src != "a- b - c" {
@@ -445,9 +445,9 @@ fn additive_binds_tighter_than_comparison_and_looser_than_postfix() {
 #[test]
 fn the_three_spellings_each_take_what_their_role_allows() {
     let spelled = |src: &str| {
-        let doc = parse_file(&format!("{src}\n")).unwrap();
+        let doc = parse_document(&format!("{src}\n")).unwrap();
         match &doc.body[0] {
-            Block::Interp(interp) => interp.to_string(),
+            Block::Expr(interp) => interp.to_string(),
             other => panic!("{src}: {other:?}"),
         }
     };
@@ -490,7 +490,7 @@ fn a_reference_form_refuses_what_is_not_a_reference_and_says_where_it_goes() {
         "$((a))",
         "$()",
     ] {
-        let err = parse_file(&format!("{src}\n")).unwrap_err();
+        let err = parse_document(&format!("{src}\n")).unwrap_err();
         assert!(
             err.message.contains("reference") || err.message.contains("empty"),
             "{src}: {}",
@@ -498,7 +498,7 @@ fn a_reference_form_refuses_what_is_not_a_reference_and_says_where_it_goes() {
         );
     }
     assert!(
-        parse_file("$(a + b)\n")
+        parse_document("$(a + b)\n")
             .unwrap_err()
             .message
             .contains("{$ ... }")
@@ -537,7 +537,7 @@ fn postfix_binds_tighter_than_any_operator() {
 
 #[test]
 fn comparisons_do_not_chain() {
-    let err = parse_file("{$ a < b < c }\n").unwrap_err();
+    let err = parse_document("{$ a < b < c }\n").unwrap_err();
     assert!(err.to_string().contains("chained"), "got: {err}");
     // Grouping one side is the way out.
     assert_eq!(
@@ -551,9 +551,9 @@ fn every_binary_operator_is_read_from_its_own_symbol() {
     // The symbol is the node's own (`BinaryOp::symbol`); the parser has to read each one back as
     // that operator, and nothing else, or a printed expression reads as another.
     for op in tomet_ast::BinaryOp::ALL {
-        let doc = parse_file(&format!("{{$ a {} b }}\n", op.symbol())).unwrap();
+        let doc = parse_document(&format!("{{$ a {} b }}\n", op.symbol())).unwrap();
         match &interp_expr(&doc.body[0]).kind {
-            InterpExprKind::Binary { op: read, .. } => {
+            ExprKind::Binary { op: read, .. } => {
                 assert_eq!(*read, op, "{}", op.symbol());
             }
             other => panic!("{}: read as {other:?}", op.symbol()),
@@ -568,7 +568,7 @@ fn a_lone_equals_ampersand_or_bar_is_an_error_that_names_the_fix() {
         ("{$ a & b }", "&&"),
         ("{$ a | b }", "||"),
     ] {
-        let err = parse_file(&format!("{src}\n")).unwrap_err();
+        let err = parse_document(&format!("{src}\n")).unwrap_err();
         assert!(err.to_string().contains(hint), "{src}: got {err}");
     }
 }
@@ -621,13 +621,13 @@ fn a_lambda_head_is_not_confused_with_a_named_argument_or_a_group() {
 fn the_arrow_is_not_a_comparison() {
     // `=>` is the lambda arrow; `>=` is a comparison. A stray arrow in an
     // operand position is a plain syntax error, not a silent comparison.
-    assert!(parse_file("{$ a => }\n").is_err());
+    assert!(parse_document("{$ a => }\n").is_err());
     assert_eq!(described("a >= b"), "(Identifier(a) >= Identifier(b))");
 }
 
 #[test]
 fn operators_work_inside_the_braceless_call_form() {
-    let doc = parse_file("$f(a == b, c && d)\n").unwrap();
+    let doc = parse_document("$f(a == b, c && d)\n").unwrap();
     assert_eq!(
         describe(interp_expr(&doc.body[0])),
         "Call(Identifier(f), [(Identifier(a) == Identifier(b)), (Identifier(c) && Identifier(d))])"
@@ -656,7 +656,7 @@ fn display_gives_back_the_canonical_spelling() {
 
 #[test]
 fn an_operator_inside_a_table_cell_does_not_split_the_cell() {
-    let doc = parse_file("@table\n|[ a ][ {$ x || y } ]\n|[ b ][ {$ p && q } ]\n").unwrap();
+    let doc = parse_document("@table\n|[ a ][ {$ x || y } ]\n|[ b ][ {$ p && q } ]\n").unwrap();
     let rendered = format!("{doc:?}");
     assert!(
         rendered.contains("Or") || rendered.contains("||"),
@@ -699,7 +699,7 @@ fn the_leading_hash_is_still_an_id_on_its_own() {
 
 #[test]
 fn a_hash_after_a_space_is_not_a_document_boundary() {
-    assert!(parse_file("{$ self #intro }\n").is_err());
+    assert!(parse_document("{$ self #intro }\n").is_err());
 }
 
 #[test]
@@ -762,12 +762,12 @@ fn addr_can_be_followed_by_steps_and_used_as_an_argument() {
 
 #[test]
 fn addr_works_in_the_braceless_call_form() {
-    let doc = parse_file("$include(addr(tmt:docs/a.tmt))\n").unwrap();
+    let doc = parse_document("$include(addr(tmt:docs/a.tmt))\n").unwrap();
     assert_eq!(
         describe(interp_expr(&doc.body[0])),
         "Call(Identifier(include), [Addr(\"tmt:docs/a.tmt\", raw=true)])"
     );
-    let doc = parse_file("$addr(dir:docs)\n").unwrap();
+    let doc = parse_document("$addr(dir:docs)\n").unwrap();
     assert_eq!(
         describe(interp_expr(&doc.body[0])),
         "Addr(\"dir:docs\", raw=true)"
@@ -776,9 +776,9 @@ fn addr_works_in_the_braceless_call_form() {
 
 #[test]
 fn addr_that_is_unterminated_or_empty_is_an_error() {
-    assert!(parse_file("{$ addr(tmt:docs/a.tmt }\n").is_err());
-    assert!(parse_file("$addr()\n").is_err());
-    assert!(parse_file("$addr(\"\")\n").is_err());
+    assert!(parse_document("{$ addr(tmt:docs/a.tmt }\n").is_err());
+    assert!(parse_document("$addr()\n").is_err());
+    assert!(parse_document("$addr(\"\")\n").is_err());
 }
 
 #[test]
@@ -805,7 +805,7 @@ fn addr_prints_back_in_the_spelling_it_was_written() {
 
 #[test]
 fn an_expression_may_run_over_several_lines() {
-    let doc = parse_file("{$ xs\n    .filter(d => d.n > 1)\n    .map(d => d.n) }\n").unwrap();
+    let doc = parse_document("{$ xs\n    .filter(d => d.n > 1)\n    .map(d => d.n) }\n").unwrap();
     assert_eq!(
         describe(interp_expr(&doc.body[0])),
         "Call(Member(Call(Member(Identifier(xs), filter), [Lambda([d], (Member(Identifier(d), n) > Int(1)))]), map), [Lambda([d], Member(Identifier(d), n))])"
@@ -814,7 +814,7 @@ fn an_expression_may_run_over_several_lines() {
 
 #[test]
 fn a_call_may_put_its_arguments_on_separate_lines() {
-    let doc = parse_file("$f(\n  1,\n  2\n)\n").unwrap();
+    let doc = parse_document("$f(\n  1,\n  2\n)\n").unwrap();
     assert_eq!(
         describe(interp_expr(&doc.body[0])),
         "Call(Identifier(f), [Int(1), Int(2)])"
@@ -823,7 +823,7 @@ fn a_call_may_put_its_arguments_on_separate_lines() {
 
 #[test]
 fn a_multi_line_expression_in_a_list_item_is_still_one_item() {
-    let doc = parse_file("- {$ xs\n    .len() }\n- next\n").unwrap();
+    let doc = parse_document("- {$ xs\n    .len() }\n- next\n").unwrap();
     let Block::List(list) = &doc.body[0] else {
         panic!("a list, got {:?}", doc.body[0]);
     };
@@ -832,12 +832,12 @@ fn a_multi_line_expression_in_a_list_item_is_still_one_item() {
 
 #[test]
 fn an_unterminated_multi_line_expression_is_still_an_error() {
-    assert!(parse_file("{$ xs\n    .len()\n\nmore text\n").is_err());
+    assert!(parse_document("{$ xs\n    .len()\n\nmore text\n").is_err());
 }
 
 #[test]
 fn a_raw_address_still_ends_at_the_line() {
-    assert!(parse_file("$addr(tmt:a\n.tmt)\n").is_err());
+    assert!(parse_document("$addr(tmt:a\n.tmt)\n").is_err());
 }
 
 /// The CST ends `{$ ... }` at its own closing `}`: braces inside it are
@@ -893,11 +893,11 @@ fn sequence_literals_in_expressions() {
             "{$ ((1, 2), (3, 4)) }",
         ),
     ] {
-        let doc = parse_file(src).unwrap();
+        let doc = parse_document(src).unwrap();
         let expr = interp_expr(&doc.body[0]);
         assert_eq!(describe(expr), expected_desc, "{src}");
-        let Block::Interp(interp) = &doc.body[0] else {
-            panic!("expected Block::Interp");
+        let Block::Expr(interp) = &doc.body[0] else {
+            panic!("expected Block::Expr");
         };
         assert_eq!(interp.to_string(), expected_print, "{src}");
     }

@@ -104,7 +104,7 @@ fn fenced_code_block_content_is_preserved_losslessly() {
 
 #[test]
 fn test_format_fence_lines_marked_and_bare() {
-    use tomet_ast_parser::parse_file;
+    use tomet_ast_parser::parse_document;
     use tomet_style::FenceLines;
 
     let bare_src = "```rust\nfn foo() {\n    let a = 1;\n\n    let b = 2;\n}\n```\n";
@@ -129,15 +129,15 @@ fn test_format_fence_lines_marked_and_bare() {
     let formatted_marked = format_source_with_config(bare_src, &config_marked);
     assert_eq!(formatted_marked, marked_src);
     assert_eq!(
-        parse_file(&formatted_marked).unwrap(),
-        parse_file(bare_src).unwrap()
+        parse_document(&formatted_marked).unwrap(),
+        parse_document(bare_src).unwrap()
     );
 
     let formatted_bare = format_source_with_config(marked_src, &config_bare);
     assert_eq!(formatted_bare, bare_src);
     assert_eq!(
-        parse_file(&formatted_bare).unwrap(),
-        parse_file(marked_src).unwrap()
+        parse_document(&formatted_bare).unwrap(),
+        parse_document(marked_src).unwrap()
     );
 
     // Lines that start with `` or closing fence keep their marker in Bare
@@ -145,8 +145,8 @@ fn test_format_fence_lines_marked_and_bare() {
     let collision_bare = format_source_with_config(collision_marked, &config_bare);
     assert_eq!(collision_bare, "```\n`` `` code\n`` ```\nnormal\n```\n");
     assert_eq!(
-        parse_file(&collision_bare).unwrap(),
-        parse_file(collision_marked).unwrap()
+        parse_document(&collision_bare).unwrap(),
+        parse_document(collision_marked).unwrap()
     );
 }
 
@@ -466,8 +466,8 @@ fn separator_config(separator: Option<ParagraphSeparator>) -> PrinterConfig {
 fn separated(src: &str, separator: Option<ParagraphSeparator>) -> String {
     let out = format_source_with_config(src, &separator_config(separator));
     assert_eq!(
-        tomet_ast_parser::parse_file(&out).unwrap(),
-        tomet_ast_parser::parse_file(src).unwrap(),
+        tomet_ast_parser::parse_document(&out).unwrap(),
+        tomet_ast_parser::parse_document(src).unwrap(),
         "changed the document: {out:?}"
     );
     out
@@ -566,8 +566,8 @@ fn aligned(src: &str) -> String {
     };
     let out = format_source_with_config(src, &config);
     assert_eq!(
-        tomet_ast_parser::parse_file(&out).unwrap(),
-        tomet_ast_parser::parse_file(src).unwrap(),
+        tomet_ast_parser::parse_document(&out).unwrap(),
+        tomet_ast_parser::parse_document(src).unwrap(),
         "changed the document: {out:?}"
     );
     assert_eq!(
@@ -889,8 +889,8 @@ fn collapse_closing_parens_format_source_with_config() {
 ";
     assert_eq!(formatted, expected);
     assert_eq!(
-        tomet_ast_parser::parse_file(&formatted).unwrap(),
-        tomet_ast_parser::parse_file(src).unwrap()
+        tomet_ast_parser::parse_document(&formatted).unwrap(),
+        tomet_ast_parser::parse_document(src).unwrap()
     );
     assert_eq!(format_source_with_config(&formatted, &config), formatted);
 
@@ -916,8 +916,8 @@ fn collapse_closing_parens_format_source_with_config() {
 ";
     assert_eq!(aligned_formatted, aligned_expected);
     assert_eq!(
-        tomet_ast_parser::parse_file(&aligned_formatted).unwrap(),
-        tomet_ast_parser::parse_file(src).unwrap()
+        tomet_ast_parser::parse_document(&aligned_formatted).unwrap(),
+        tomet_ast_parser::parse_document(src).unwrap()
     );
     assert_eq!(
         format_source_with_config(&aligned_formatted, &aligned_config),
@@ -950,8 +950,8 @@ fn multiline_comma_integrates_with_meta_align_and_collapse_parens() {
         let out = format_source_with_config(src, config);
         assert_eq!(out, want);
         assert_eq!(
-            tomet_ast_parser::parse_file(&out).unwrap(),
-            tomet_ast_parser::parse_file(src).unwrap()
+            tomet_ast_parser::parse_document(&out).unwrap(),
+            tomet_ast_parser::parse_document(src).unwrap()
         );
         assert_eq!(format_source_with_config(&out, config), out);
     };

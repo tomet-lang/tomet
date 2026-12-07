@@ -1,7 +1,7 @@
 //! =[ tomet-eval ]
 //!
 //! Expression evaluation and document-level resolution for the `{$ ... }`
-//! expressions of a Tomet document ([`InterpExpr`]), following
+//! expressions of a Tomet document ([`Expr`]), following
 //! `tmtroot/spec/expressions/`.
 //!
 //! Uses `tomet-expr` (Layer 3) for the semantic model, types, and scopes,
@@ -11,7 +11,7 @@
 use std::collections::HashMap;
 
 use tomet_ast::{
-    BinaryOp, Block, File, InterpExpr, InterpExprKind, Placement, Tuple, TupleEntry, Value,
+    BinaryOp, Block, Document, Expr, ExprKind, Placement, Tuple, TupleEntry, Value,
 };
 use tomet_declaration::{Arity, Placeholder, is_ident_placeholder, placeholder_of};
 use tomet_expr::{
@@ -25,7 +25,7 @@ use tomet_transform::{
     ApplyOutcome, Evaluator, Instantiated, SeatProblem, Source, Unresolved, apply_blueprint_with,
     instantiate_blueprint_with, resolve_expressions_where_with, resolve_expressions_with,
 };
-use tomet_tree::fill_interpolations;
+use tomet_tree::fill_exprs;
 
 mod address;
 mod args;
@@ -51,23 +51,23 @@ use ops::{arithmetic, compare, values_equal};
 pub struct Engine;
 
 impl Evaluator for Engine {
-    fn evaluate(&self, expr: &InterpExpr, cx: &EvalContext) -> Result<EvalValue, EvalError> {
+    fn evaluate(&self, expr: &Expr, cx: &EvalContext) -> Result<EvalValue, EvalError> {
         evaluate(expr, cx)
     }
 
-    fn evaluate_data(&self, expr: &InterpExpr, cx: &EvalContext) -> Result<Value, EvalError> {
+    fn evaluate_data(&self, expr: &Expr, cx: &EvalContext) -> Result<Value, EvalError> {
         evaluate_data(expr, cx)
     }
 }
 
 /// Replaces every `{$ ... }` in `doc` with what it stands for.
-pub fn resolve_expressions(doc: &mut File, cx: &EvalContext) -> Vec<Unresolved> {
+pub fn resolve_expressions(doc: &mut Document, cx: &EvalContext) -> Vec<Unresolved> {
     resolve_expressions_with(doc, cx, &Engine)
 }
 
 /// [`resolve_expressions`] for the `{$ ... }` that `selected` picks.
 pub fn resolve_expressions_where(
-    doc: &mut File,
+    doc: &mut Document,
     cx: &EvalContext,
     selected: &dyn Fn(Span) -> bool,
 ) -> Vec<Unresolved> {
@@ -76,7 +76,7 @@ pub fn resolve_expressions_where(
 
 /// Instantiates a blueprint `doc`, filling its type seats from `source` and resolving expressions.
 pub fn instantiate_blueprint(
-    doc: &mut File,
+    doc: &mut Document,
     cx: &EvalContext,
     source: &dyn Source,
 ) -> Result<Instantiated, Vec<SeatProblem>> {
@@ -85,8 +85,8 @@ pub fn instantiate_blueprint(
 
 /// Applies `blueprint` to an existing `doc`.
 pub fn apply_blueprint(
-    doc: &mut File,
-    blueprint: &File,
+    doc: &mut Document,
+    blueprint: &Document,
     cx: &EvalContext,
     source: &dyn Source,
 ) -> Result<ApplyOutcome, Vec<SeatProblem>> {
@@ -94,12 +94,12 @@ pub fn apply_blueprint(
 }
 
 /// Evaluates what a type seat (`<$list(string, length: 6)>`) holds using the full evaluator.
-pub fn evaluate_type(expr: &InterpExpr, cx: &EvalContext) -> Result<tomet_type::Type, EvalError> {
+pub fn evaluate_type(expr: &Expr, cx: &EvalContext) -> Result<tomet_type::Type, EvalError> {
     evaluate_type_with(expr, cx, &mut eval)
 }
 
 /// Evaluates `expr` in `cx`.
-pub fn evaluate(expr: &InterpExpr, cx: &EvalContext) -> Result<EvalValue, EvalError> {
+pub fn evaluate(expr: &Expr, cx: &EvalContext) -> Result<EvalValue, EvalError> {
     eval(expr, cx, &Env::new())
 }
 
@@ -115,7 +115,7 @@ fn refers_to_vault(value: &EvalValue) -> bool {
 }
 
 /// Evaluates `expr` in `cx`, requiring the result to have a data representation.
-pub fn evaluate_data(expr: &InterpExpr, cx: &EvalContext) -> Result<Value, EvalError> {
+pub fn evaluate_data(expr: &Expr, cx: &EvalContext) -> Result<Value, EvalError> {
     let value = evaluate(expr, cx)?;
     value.to_ast().ok_or_else(|| EvalError::NotData {
         type_name: value.type_name(),
@@ -143,15 +143,15 @@ pub(crate) fn apply(
     eval(&f.body, cx, &env)
 }
 
-fn eval(expr: &InterpExpr, cx: &EvalContext, env: &Env) -> Result<EvalValue, EvalError> {
+fn eval(expr: &Expr, cx: &EvalContext, env: &Env) -> Result<EvalValue, EvalError> {
     match &expr.kind {
-        InterpExprKind::Literal(literal) => Ok(EvalValue::from(literal.clone())),
-        InterpExprKind::Group(inner) => eval(inner, cx, env),
-        InterpExprKind::Seq(items) => {
+        ExprKind::Literal(literal) => Ok(EvalValue::from(literal.clone())),
+        ExprKind::Group(inner) => eval(inner, cx, env),
+        ExprKind::Seq(items) => {
             let mut entries = Vec::with_capacity(items.len());
             for item in items {
                 match &item.kind {
-                    InterpExprKind::NamedArg { name, value } => {
+                    ExprKind::NamedArg { name, value } => {
                         entries.push(TupleEntry::named(name.clone(), eval(value, cx, env)?));
                     }
                     _ => {
@@ -163,8 +163,8 @@ fn eval(expr: &InterpExpr, cx: &EvalContext, env: &Env) -> Result<EvalValue, Eva
                 .map(EvalValue::Tuple)
                 .map_err(|e| EvalError::message(format!("duplicate key `{}` in tuple", e.key)))
         }
-        InterpExprKind::Identifier(name) => name_value(name, cx, env),
-        InterpExprKind::Lambda { params, body } => {
+        ExprKind::Identifier(name) => name_value(name, cx, env),
+        ExprKind::Lambda { params, body } => {
             if let Some(reserved) = params
                 .iter()
                 .find(|p| RESERVED_VALUES.contains(&p.as_str()))
@@ -179,9 +179,9 @@ fn eval(expr: &InterpExpr, cx: &EvalContext, env: &Env) -> Result<EvalValue, Eva
                 env: env.clone(),
             }))
         }
-        InterpExprKind::Binary { op, lhs, rhs } => binary(*op, lhs, rhs, cx, env),
-        InterpExprKind::Member { object, member } => {
-            if matches!(&object.kind, InterpExprKind::Identifier(name) if name == "var")
+        ExprKind::Binary { op, lhs, rhs } => binary(*op, lhs, rhs, cx, env),
+        ExprKind::Member { object, member } => {
+            if matches!(&object.kind, ExprKind::Identifier(name) if name == "var")
                 && env.get("var").is_none()
                 && cx.var_unset.iter().any(|unset| unset == member)
             {
@@ -190,20 +190,20 @@ fn eval(expr: &InterpExpr, cx: &EvalContext, env: &Env) -> Result<EvalValue, Eva
             let value = eval(object, cx, env)?;
             member_value(value, member)
         }
-        InterpExprKind::Connect { object, member } => {
+        ExprKind::Connect { object, member } => {
             let value = eval(object, cx, env)?;
             connect_value(value, member, cx)
         }
-        InterpExprKind::Call { callee, args } => call(callee, args, cx, env),
-        InterpExprKind::NamedArg { name, .. } => Err(EvalError::message(format!(
+        ExprKind::Call { callee, args } => call(callee, args, cx, env),
+        ExprKind::NamedArg { name, .. } => Err(EvalError::message(format!(
             "`{name}: ...` is only meaningful as an argument of a call"
         ))),
-        InterpExprKind::Id(id) => parts::part_by_id(&root_doc(cx, env), id, cx),
-        InterpExprKind::DocId { doc, id } => {
+        ExprKind::Id(id) => parts::part_by_id(&root_doc(cx, env), id, cx),
+        ExprKind::DocId { doc, id } => {
             let doc = document_of("`#`", eval(doc, cx, env)?)?;
             parts::part_by_id(&doc, id, cx)
         }
-        InterpExprKind::Addr { text, .. } => address::address_value(text, cx),
+        ExprKind::Addr { text, .. } => address::address_value(text, cx),
     }
 }
 
@@ -274,14 +274,14 @@ fn member_value(value: EvalValue, member: &str) -> Result<EvalValue, EvalError> 
     }
 }
 
-fn eval_args(args: &[InterpExpr], cx: &EvalContext, env: &Env) -> Result<Args, EvalError> {
+fn eval_args(args: &[Expr], cx: &EvalContext, env: &Env) -> Result<Args, EvalError> {
     let mut out = Args {
         positional: Vec::new(),
         named: Vec::new(),
     };
     for arg in args {
         match &arg.kind {
-            InterpExprKind::NamedArg { name, value } => {
+            ExprKind::NamedArg { name, value } => {
                 out.named.push((name.clone(), eval(value, cx, env)?));
             }
             _ => out.positional.push(eval(arg, cx, env)?),
@@ -291,29 +291,29 @@ fn eval_args(args: &[InterpExpr], cx: &EvalContext, env: &Env) -> Result<Args, E
 }
 
 fn call(
-    callee: &InterpExpr,
-    args: &[InterpExpr],
+    callee: &Expr,
+    args: &[Expr],
     cx: &EvalContext,
     env: &Env,
 ) -> Result<EvalValue, EvalError> {
     match &callee.kind {
-        InterpExprKind::Identifier(name) if is_constructor(name) => {
+        ExprKind::Identifier(name) if is_constructor(name) => {
             construct_with(name, args, cx, env, &mut eval).map(EvalValue::Type)
         }
-        InterpExprKind::Identifier(name) => {
+        ExprKind::Identifier(name) => {
             let args = eval_args(args, cx, env)?;
             builtin(name, args, cx)
         }
-        InterpExprKind::Id(name) => {
+        ExprKind::Id(name) => {
             let args = eval_args(args, cx, env)?;
             root_item_call(name, &root_doc(cx, env), args, cx)
         }
-        InterpExprKind::DocId { doc, id } => {
+        ExprKind::DocId { doc, id } => {
             let doc = document_of("`#`", eval(doc, cx, env)?)?;
             let args = eval_args(args, cx, env)?;
             root_item_call(id, &doc, args, cx)
         }
-        InterpExprKind::Member { object, member } => {
+        ExprKind::Member { object, member } => {
             let receiver = eval(object, cx, env)?;
             if matches!(receiver, EvalValue::Namespace(Namespace::Cache)) {
                 return cache_call(member, args, cx, env);
@@ -331,7 +331,7 @@ fn call(
                 other => methods::call_method(other, member, args, cx),
             }
         }
-        InterpExprKind::Connect { member, .. } => Err(EvalError::message(format!(
+        ExprKind::Connect { member, .. } => Err(EvalError::message(format!(
             "`::{member}` is not a method; a method is called with a dot, `.{member}(...)`"
         ))),
         _ => Err(EvalError::message("only a name or a member can be called")),
@@ -340,7 +340,7 @@ fn call(
 
 fn cache_call(
     kind: &str,
-    args: &[InterpExpr],
+    args: &[Expr],
     cx: &EvalContext,
     env: &Env,
 ) -> Result<EvalValue, EvalError> {
@@ -350,7 +350,7 @@ fn cache_call(
 
     for arg in args {
         match &arg.kind {
-            InterpExprKind::NamedArg { name, value } => {
+            ExprKind::NamedArg { name, value } => {
                 let evaluated = eval(value, cx, env)?;
                 match name.as_str() {
                     "local" => {
@@ -417,7 +417,7 @@ fn cache_call(
 
 fn parse_cache_inputs(
     kind: &str,
-    expr: &InterpExpr,
+    expr: &Expr,
     value: EvalValue,
 ) -> Result<Vec<String>, EvalError> {
     match value {
@@ -443,7 +443,7 @@ fn parse_cache_inputs(
             Ok(out)
         }
         // Single-item `("scripts/deploy.sh")` parses as `Group(...)` in expressions.
-        EvalValue::Scalar(Scalar::Text(s)) if matches!(&expr.kind, InterpExprKind::Group(_)) => {
+        EvalValue::Scalar(Scalar::Text(s)) if matches!(&expr.kind, ExprKind::Group(_)) => {
             Ok(vec![s])
         }
         other => Err(EvalError::mismatch(
@@ -478,7 +478,7 @@ fn macro_call(name: &str, args: Args, cx: &EvalContext) -> Result<EvalValue, Eva
             macro_args_fit(name, &Arity::of_body(template), &args)?;
             let fills = macro_fills(name, &args)?;
             let mut body = template.clone();
-            fill_interpolations(&mut body, |interp| {
+            fill_exprs(&mut body, |interp| {
                 placeholder_of(interp).and_then(|place| fills.get(&place).cloned())
             });
             match body {
@@ -654,8 +654,8 @@ fn truth(op: &str, value: EvalValue) -> Result<bool, EvalError> {
 
 fn binary(
     op: BinaryOp,
-    lhs: &InterpExpr,
-    rhs: &InterpExpr,
+    lhs: &Expr,
+    rhs: &Expr,
     cx: &EvalContext,
     env: &Env,
 ) -> Result<EvalValue, EvalError> {

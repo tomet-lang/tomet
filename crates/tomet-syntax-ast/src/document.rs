@@ -1,8 +1,8 @@
-//! The structure of a document: a [`File`] of [`Block`]s, and the [`Inline`]s of a paragraph.
+//! The structure of a document: a [`Document`] of [`Block`]s, and the [`Inline`]s of a paragraph.
 
 use crate::{
-    BodyView, Connect, Data, Declaration, Element, ElementView, Hole, Id, Interpolation, Name,
-    Placement, TypeSeat,
+    Attribute, BodyView, Connect, Data, Element, ElementView, Expression, Hole, Id, Name,
+    Placement, TypeSlot,
 };
 use serde::{Deserialize, Serialize};
 use tomet_span::Span;
@@ -18,12 +18,12 @@ pub enum Block {
     List(List),
     /// A `<?matcher(...)>` hole standing as a block. See [`Hole`].
     Hole(Hole),
-    /// A `<$type(...)>` seat standing as a block. See [`TypeSeat`].
-    TypeSeat(TypeSeat),
+    /// A `<$type(...)>` slot standing as a block. See [`TypeSlot`].
+    TypeSlot(TypeSlot),
     /// A `{$ ... }` that stands alone on its line, in block context. It is a
     /// block of its own, and not a one-item paragraph, because what it
     /// evaluates to may be blocks (an include, a generated table).
-    Interp(Interpolation),
+    Expr(Expression),
 }
 
 impl Block {
@@ -34,8 +34,8 @@ impl Block {
             Block::Section(s) => s.span,
             Block::List(l) => l.span,
             Block::Hole(h) => h.span,
-            Block::TypeSeat(t) => t.span,
-            Block::Interp(i) => i.span,
+            Block::TypeSlot(t) => t.span,
+            Block::Expr(i) => i.span,
         }
     }
 }
@@ -176,12 +176,12 @@ impl Paragraph {
 pub enum Inline {
     Text(Text),
     Element(Element),
-    /// `{$ ... }` / `$name(...)` inside running text. See [`Interpolation`].
-    Interp(Interpolation),
+    /// `{$ ... }` / `$name(...)` inside running text. See [`Expression`].
+    Expr(Expression),
     /// A `<?matcher(...)>` hole inside running text. See [`Hole`].
     Hole(Hole),
-    /// A `<$type(...)>` seat inside running text. See [`TypeSeat`].
-    TypeSeat(TypeSeat),
+    /// A `<$type(...)>` slot inside running text. See [`TypeSlot`].
+    TypeSlot(TypeSlot),
     /// A source line break that is semantically whitespace. Unlike
     /// folding it into a literal `' '` (or nothing, between two
     /// East-Asian-wide characters) at parse time, this keeps the break's
@@ -202,7 +202,7 @@ pub enum Inline {
 
 impl Inline {
     /// The first character of this node's own text, if it has one -- `Text`
-    /// and `Raw` do, `Element`/`Interp`/`Hole`/`TypeSeat`/`SoftBreak`/`LineBreak` don't.
+    /// and `Raw` do, `Element`/`Expr`/`Hole`/`TypeSlot`/`SoftBreak`/`LineBreak` don't.
     ///
     /// Used by renderers reproducing [`softbreak_join`]'s wide-character
     /// check against whatever inline follows a `SoftBreak`: only the
@@ -214,9 +214,9 @@ impl Inline {
             Inline::Text(t) => t.value.chars().next(),
             Inline::Raw(t) => t.value.chars().next(),
             Inline::Element(_)
-            | Inline::Interp(_)
+            | Inline::Expr(_)
             | Inline::Hole(_)
-            | Inline::TypeSeat(_)
+            | Inline::TypeSlot(_)
             | Inline::SoftBreak(_)
             | Inline::LineBreak(_) => None,
         }
@@ -226,9 +226,9 @@ impl Inline {
         match self {
             Inline::Text(t) => t.span,
             Inline::Element(e) => e.span,
-            Inline::Interp(i) => i.span,
+            Inline::Expr(i) => i.span,
             Inline::Hole(h) => h.span,
-            Inline::TypeSeat(t) => t.span,
+            Inline::TypeSlot(t) => t.span,
             Inline::SoftBreak(b) => b.span,
             Inline::LineBreak(b) => b.span,
             Inline::Raw(t) => t.span,
@@ -361,31 +361,31 @@ impl std::ops::DerefMut for Text {
     }
 }
 
-/// A Tomet file: its `::name(...)` declarations in the preamble header, followed by its body.
+/// A Tomet document: its `::name(...)` attributes in the preamble header, followed by its body.
 ///
-/// For prose documents (`.tmt`), `body` is a list of [`Block`]s; for structured data files
+/// For prose documents (`.tmt`), `body` is a list of [`Block`]s; for structured data documents
 /// (`.ctmt`), it is a [`Value`](crate::Value).
 ///
 /// =[ Wire ]
 ///
-/// The serialized form of a file is its AST, losslessly: a file written and read back is the same
-/// file, spans included. Every field is always present, an absent one as `null`. An enum is an
+/// The serialized form of a document is its AST, losslessly: a document written and read back is the same
+/// document, spans included. Every field is always present, an absent one as `null`. An enum is an
 /// object with one key, the variant's name, holding its payload (`{"Paragraph": {...}}`), or just
 /// the name as a string for a variant that has none (`"Block"`). A reader also accepts a missing
 /// optional field as `null`.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[cfg_attr(feature = "schema", schemars(rename = "File"))]
-pub struct File<B = Vec<Block>> {
-    /// The `::name(...)` declarations at the top of the file, in source order.
-    pub header: Vec<Declaration>,
-    /// The main file content (blocks for prose, or a data value for cotomet).
+#[cfg_attr(feature = "schema", schemars(rename = "Document"))]
+pub struct Document<B = Vec<Block>> {
+    /// The `::name(...)` attributes at the top of the document, in source order.
+    pub header: Vec<Attribute>,
+    /// The main document content (blocks for prose, or a data value for cotomet).
     pub body: B,
     pub span: Span,
 }
 
-impl<B> File<B> {
-    pub fn new(header: Vec<Declaration>, body: B, span: Span) -> Self {
+impl<B> Document<B> {
+    pub fn new(header: Vec<Attribute>, body: B, span: Span) -> Self {
         Self { header, body, span }
     }
 }

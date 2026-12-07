@@ -2,15 +2,15 @@
 //! or `[content]`, at the offset where the nexus begins; the tree it reads is the CST's, whole.
 
 use crate::{
-    Error, lower_cotomet_file, lower_cotomet_file_or_value, lower_cotomet_value, lower_data_file,
-    lower_data_file_or_value, lower_declaration, lower_file, lower_value,
+    Error, lower_cotomet_document, lower_cotomet_document_or_value, lower_cotomet_value, lower_data_document,
+    lower_data_document_or_value, lower_attribute, lower_document, lower_value,
 };
 use tomet_ast::{Block, Entry, Tuple, Value};
 use tomet_cst_parser::{parse_cst, parse_cst_data_file, parse_cst_value};
 use tomet_tree::ValueExt;
 
-fn file(src: &str) -> Result<tomet_ast::File, Error> {
-    lower_file(&parse_cst(src))
+fn file(src: &str) -> Result<tomet_ast::Document, Error> {
+    lower_document(&parse_cst(src))
 }
 
 fn value(src: &str) -> Result<Value, Error> {
@@ -75,13 +75,13 @@ fn lower_declaration_holds_to_the_same_rule() {
         ("::meta:(a: 1)\n", "takes no `::connect`"),
     ] {
         let root = parse_cst(src);
-        let node = root.children().next().expect("a declaration");
-        let e = lower_declaration(&node).expect_err(src);
+        let node = root.children().next().expect("an attribute");
+        let e = lower_attribute(&node).expect_err(src);
         assert!(e.message.contains(message), "{src:?}: {}", e.message);
     }
     let root = parse_cst("::vocabulary(ns){ a: 1 }\n");
-    let decl = lower_declaration(&root.children().next().unwrap()).unwrap();
-    assert!(decl.data.args.is_some() && decl.data.value.is_some());
+    let decl = lower_attribute(&root.children().next().unwrap()).unwrap();
+    assert!(decl.data.args.is_some() && decl.data.meta.is_some());
 }
 
 #[test]
@@ -117,7 +117,7 @@ fn a_nexus_inside_a_value_is_held_to_it_too() {
 #[test]
 fn a_data_file_body_is_held_to_it_too() {
     let root = parse_cst_value("k: @name{}\n");
-    let e = lower_data_file(&root, "k: @name{}\n").expect_err("a nexus without a primary group");
+    let e = lower_data_document(&root, "k: @name{}\n").expect_err("a nexus without a primary group");
     assert!(e.message.contains("needs a primary group"), "{}", e.message);
     assert_eq!((e.line, e.column, e.offset), (1, 4, 3));
 }
@@ -182,7 +182,7 @@ fn fenced_code_block_line_markers_lower_identically_to_legacy() {
     let doc_legacy = file(legacy).expect("parse legacy");
 
     // Both spellings produce the exact same text content
-    let extract_raw = |doc: &tomet_ast::File| -> String {
+    let extract_raw = |doc: &tomet_ast::Document| -> String {
         match &doc.body[0] {
             Block::Element(el) => match &el.content.as_ref().unwrap()[0] {
                 Block::Paragraph(p) => match &p.content[0] {
@@ -335,7 +335,7 @@ fn a_group_that_holds_an_element_merges_its_pairs_and_keeps_every_entry() {
     let Block::Element(el) = &doc.body[0] else {
         panic!()
     };
-    let group = el.data.value.as_ref().unwrap();
+    let group = el.data.meta.as_ref().unwrap();
     let written: Vec<String> = group
         .0
         .iter()
@@ -596,7 +596,7 @@ fn cotomet_scopes_and_dotted_keys_lower_to_equivalent_nested_tuples() {
 
     let root = parse_cst_value("ui.markers.enable: true\n");
     assert_eq!(
-        lower_data_file(&root, "ui.markers.enable: true\n")
+        lower_data_document(&root, "ui.markers.enable: true\n")
             .unwrap()
             .body,
         a
@@ -720,7 +720,7 @@ fn cotomet_duplicate_leaf_and_value_vs_scope_conflicts_report_exact_offsets() {
         ),
     ] {
         let root = parse_cst_value(src);
-        let err = lower_data_file(&root, src).expect_err(src);
+        let err = lower_data_document(&root, src).expect_err(src);
         assert!(
             err.message.contains(msg_part),
             "{src:?}: got {:?}",
@@ -779,7 +779,7 @@ fn cotomet_rejects_invalid_braces_unclosed_scopes_and_bare_values_in_scope() {
         ),
     ] {
         let root = parse_cst_value(src);
-        let err = lower_data_file(&root, src).expect_err(src);
+        let err = lower_data_document(&root, src).expect_err(src);
         assert!(
             err.message.contains(msg_part),
             "{src:?}: got {:?}",
@@ -795,7 +795,7 @@ fn cotomet_rejects_invalid_braces_unclosed_scopes_and_bare_values_in_scope() {
 
     let decl_anon = "::constructor({ a: 1 })\n";
     let decl_err =
-        lower_data_file(&parse_cst_data_file(decl_anon), decl_anon).expect_err(decl_anon);
+        lower_data_document(&parse_cst_data_file(decl_anon), decl_anon).expect_err(decl_anon);
     assert!(
         decl_err.message.contains("`{` cannot start a value"),
         "{decl_anon:?}: got {:?}",
@@ -807,7 +807,7 @@ fn cotomet_rejects_invalid_braces_unclosed_scopes_and_bare_values_in_scope() {
 fn single_pass_data_file_preserves_exact_spans_past_header_declarations() {
     let src = "::kind(blueprint)\nbook {\n  expr: $(var.x)\n  seat: <$int>\n  <$string>: 1\n}\n";
     let root = parse_cst_data_file(src);
-    let file = lower_data_file(&root, src).unwrap();
+    let file = lower_data_document(&root, src).unwrap();
     assert_eq!(file.header.len(), 1);
 
     let Value::Tuple(top) = &file.body else {
@@ -828,14 +828,14 @@ fn single_pass_data_file_preserves_exact_spans_past_header_declarations() {
             .unwrap()
             .exact_eq(&tomet_span::Span::new(brace_start, src.len() - 1))
     );
-    let Some(Value::Interp(interp)) = book.get("expr") else {
+    let Some(Value::Expr(interp)) = book.get("expr") else {
         panic!("expected interp");
     };
     let expr_start = src.find("$(var.x)").unwrap();
     assert_eq!(interp.span.start, expr_start);
     assert_eq!(interp.expr.span.start, expr_start + 2);
 
-    let Some(Value::TypeSeat(seat)) = book.get("seat") else {
+    let Some(Value::TypeSlot(seat)) = book.get("seat") else {
         panic!("expected type seat");
     };
     let seat_start = src.find("<$int>").unwrap();
@@ -844,7 +844,7 @@ fn single_pass_data_file_preserves_exact_spans_past_header_declarations() {
 
     let key_seat = book
         .entries()
-        .find_map(|e| e.type_seat_key())
+        .find_map(|e| e.type_slot_key())
         .expect("type seat key");
     let key_start = src.find("<$string>").unwrap();
     assert_eq!(key_seat.span.start, key_start);
@@ -857,23 +857,23 @@ fn cotomet_lowering_rejects_all_four_non_data_constructs_with_exact_offsets() {
         ("a: $(var.x)\n", "an expression", 3),
         ("a: {$ 1 + 2 }\n", "an expression", 3),
         ("a: $f(1)\n", "an expression", 3),
-        ("a: <$int>\n", "a type seat", 3),
-        ("<$string>: 1\n", "a type seat", 0),
+        ("a: <$int>\n", "a type slot", 3),
+        ("<$string>: 1\n", "a type slot", 0),
         ("a: <?matcher>\n", "a hole", 3),
         ("a: <?>\n", "a hole", 3),
         ("a: <?m>[hi]\n", "a hole", 3),
         ("a: [hello]\n", "block content", 3),
         ("a: []\n", "block content", 3),
         ("a: | pipe\n", "block content", 3),
-        ("::meta(a: <$int>)\n", "a type seat", 10),
+        ("::meta(a: <$int>)\n", "a type slot", 10),
         ("::meta(a: <?m>)\n", "a hole", 10),
         ("::meta(a: [])\n", "block content", 10),
         ("::meta() { k: <?m> }\n", "a hole", 14),
         ("a: @e() { k: <?m> }\n", "a hole", 13),
-        ("::meta(a: $(x))\n", "a declaration takes no expression", 10),
+        ("::meta(a: $(x))\n", "an attribute takes no expression", 10),
     ] {
         let root = parse_cst_data_file(src);
-        let err = lower_cotomet_file(&root, src).expect_err(src);
+        let err = lower_cotomet_document(&root, src).expect_err(src);
         assert!(
             err.message.contains(msg_part),
             "{src:?}: got {:?}",
@@ -884,10 +884,10 @@ fn cotomet_lowering_rejects_all_four_non_data_constructs_with_exact_offsets() {
 
     for (src, msg_part, expected_offset) in [
         ("$(var.x)", "an expression", 0),
-        ("<$int>", "a type seat", 0),
+        ("<$int>", "a type slot", 0),
         ("<?m>", "a hole", 0),
         ("[]", "block content", 0),
-        ("(<$string>: 1)", "a type seat", 1),
+        ("(<$string>: 1)", "a type slot", 1),
     ] {
         let root = parse_cst_value(src);
         let err = lower_cotomet_value(&root).expect_err(src);
@@ -903,25 +903,25 @@ fn cotomet_lowering_rejects_all_four_non_data_constructs_with_exact_offsets() {
 #[test]
 fn lower_file_or_value_handles_headers_and_lone_values() {
     let f1 =
-        lower_cotomet_file_or_value(&parse_cst_data_file("::kind(x)\n42\n"), "::kind(x)\n42\n")
+        lower_cotomet_document_or_value(&parse_cst_data_file("::kind(x)\n42\n"), "::kind(x)\n42\n")
             .unwrap();
     assert_eq!(f1.header.len(), 1);
     assert_eq!(f1.body.as_i64(), Some(42));
 
-    let f2 = lower_data_file_or_value(
+    let f2 = lower_data_document_or_value(
         &parse_cst_data_file("::kind(x)\nBlur(5)\n"),
         "::kind(x)\nBlur(5)\n",
     )
     .unwrap();
     assert_eq!(f2.header.len(), 1);
-    assert!(matches!(f2.body, Value::Call(ref n, _) if n == "Blur"));
+    assert!(matches!(f2.body, Value::Constructor(ref n, _) if n == "Blur"));
 
-    let err = lower_cotomet_file_or_value(
+    let err = lower_cotomet_document_or_value(
         &parse_cst_data_file("a: 1\n::kind(x)\n"),
         "a: 1\n::kind(x)\n",
     )
     .unwrap_err();
-    assert!(err.message.contains("top of the file"), "{err}");
+    assert!(err.message.contains("top of the document"), "{err}");
 }
 
 #[test]
@@ -966,7 +966,7 @@ fn tmt_markup_expands_bare_dotted_keys_and_keeps_quoted_and_numeric_flat() {
         Some(&Value::Scalar(Scalar::Int(4)))
     );
 
-    let group = el.data.value.as_ref().unwrap();
+    let group = el.data.meta.as_ref().unwrap();
     assert_eq!(
         group.get("c").unwrap().as_tuple().unwrap().get("d"),
         Some(&Value::Scalar(Scalar::Int(5)))
@@ -993,7 +993,7 @@ pos_first: (1, b { c: 1 })
 invoked: call(1, b { c: 2 }, d { e: 3 })
 ";
     let root = parse_cst_data_file(ctmt_src);
-    let df = lower_data_file(&root, ctmt_src).unwrap();
+    let df = lower_data_document(&root, ctmt_src).unwrap();
     assert_eq!(df.header.len(), 1);
     let ctor_args = df.header[0].data.args.as_ref().unwrap();
     let git = ctor_args.get("git").unwrap().as_tuple().unwrap();
@@ -1078,7 +1078,7 @@ invoked: call(1, b { c: 2 }, d { e: 3 })
         Some(1)
     );
 
-    let Value::Call(call_name, call_args) = top.get("invoked").unwrap() else {
+    let Value::Constructor(call_name, call_args) = top.get("invoked").unwrap() else {
         panic!("expected call");
     };
     assert_eq!(call_name, "call");
@@ -1148,7 +1148,7 @@ invoked: call(1, b { c: 2 }, d { e: 3 })
     };
     assert_eq!(
         sec.data
-            .value
+            .meta
             .as_ref()
             .unwrap()
             .get("ui")
@@ -1168,7 +1168,7 @@ invoked: call(1, b { c: 2 }, d { e: 3 })
     };
     let colors = short_sec
         .data
-        .value
+        .meta
         .as_ref()
         .unwrap()
         .get("ui")
@@ -1200,7 +1200,7 @@ invoked: call(1, b { c: 2 }, d { e: 3 })
     assert_eq!(list.items.len(), 2);
     let item0_val = list.items[0]
         .data
-        .value
+        .meta
         .as_ref()
         .unwrap_or_else(|| panic!("expected data value on item[0]: {:?}", list.items[0]));
     let item_ui = item0_val.get("ui").unwrap().as_tuple().unwrap();
@@ -1215,7 +1215,7 @@ invoked: call(1, b { c: 2 }, d { e: 3 })
         Some("dark")
     );
     assert!(
-        list.items[1].data.value.is_none(),
+        list.items[1].data.meta.is_none(),
         "prose braces degrade cleanly"
     );
 
@@ -1244,7 +1244,7 @@ invoked: call(1, b { c: 2 }, d { e: 3 })
         Some(2)
     );
 
-    let card_group = card.data.value.as_ref().unwrap();
+    let card_group = card.data.meta.as_ref().unwrap();
     assert!(matches!(
         card_group.0.as_slice(),
         [
@@ -1309,7 +1309,7 @@ fn scopes_in_tmt_groups_and_connects_validate_conflicts_and_merges() {
     );
     let ui = el
         .data
-        .value
+        .meta
         .as_ref()
         .unwrap()
         .get("ui")
@@ -1324,13 +1324,13 @@ fn scopes_in_tmt_groups_and_connects_validate_conflicts_and_merges() {
     let Block::Element(outer) = &nested_el.body[0] else {
         panic!("expected outer element");
     };
-    let Entry::Element(child) = &outer.data.value.as_ref().unwrap().0[0] else {
+    let Entry::Element(child) = &outer.data.meta.as_ref().unwrap().0[0] else {
         panic!("expected embedded child element");
     };
     assert_eq!(
         child
             .data
-            .value
+            .meta
             .as_ref()
             .unwrap()
             .get("ui")
@@ -1392,7 +1392,7 @@ fn scopes_in_tmt_groups_and_connects_validate_conflicts_and_merges() {
             "cannot open `a.b` as a scope",
         ),
     ] {
-        let err = lower_data_file(&parse_cst_data_file(paren_conflict), paren_conflict)
+        let err = lower_data_document(&parse_cst_data_file(paren_conflict), paren_conflict)
             .expect_err(paren_conflict);
         assert!(err.message.contains(msg), "{paren_conflict:?}: {err:?}");
     }
@@ -1410,7 +1410,7 @@ fn value_groups_expand_and_deduplicate_dotted_keys_like_scopes() {
     let Block::Element(card) = &doc.body[0] else {
         panic!("expected element");
     };
-    let group = card.data.value.as_ref().unwrap();
+    let group = card.data.meta.as_ref().unwrap();
     let slot_names: Vec<String> = group
         .0
         .iter()
@@ -1435,7 +1435,7 @@ fn value_groups_expand_and_deduplicate_dotted_keys_like_scopes() {
     };
     let ui = sec
         .data
-        .value
+        .meta
         .as_ref()
         .unwrap()
         .get("ui")
@@ -1470,7 +1470,7 @@ fn value_groups_expand_and_deduplicate_dotted_keys_like_scopes() {
     };
     let item_meta = list.items[0]
         .data
-        .value
+        .meta
         .as_ref()
         .unwrap()
         .get("meta")
@@ -1541,7 +1541,7 @@ fn parent_child_collisions_fail_across_tmt_and_ctmt_contexts() {
     ];
     for (src, msg_part) in ctmt_cases {
         let root = parse_cst_data_file(src);
-        let err = lower_data_file(&root, src).expect_err(src);
+        let err = lower_data_document(&root, src).expect_err(src);
         assert!(err.message.contains(msg_part), "{src:?}: got {err:?}");
     }
 }
@@ -1559,7 +1559,7 @@ fn connect_merges_and_clashes_handle_dotted_keys_and_prefix_depths() {
     assert_eq!(args_a.get("b").unwrap().as_i64(), Some(1));
     assert_eq!(args_a.get("c").unwrap().as_i64(), Some(3));
 
-    let val = el.data.value.as_ref().unwrap();
+    let val = el.data.meta.as_ref().unwrap();
     assert_eq!(val.get("a.d").unwrap().as_i64(), Some(4));
     assert_eq!(
         val.get("a")

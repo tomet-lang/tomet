@@ -1,11 +1,11 @@
 //! The data model of a value: [`Value`], and the [`Tuple`] of [`TupleEntry`]s that holds named and unnamed values together.
 
-use crate::{Block, Element, Hole, Interpolation, TypeSeat};
+use crate::{Block, Element, Expression, Hole, TypeSlot};
 use serde::{Deserialize, Serialize};
 use std::fmt;
 
 /// What can stand where a value goes: a scalar, a tuple, or a node the parser keeps for a
-/// later layer (a call, an interpolation, a hole, a type seat, an element, block content).
+/// later layer (a constructor, an expression, a hole, a type slot, an element, block content).
 ///
 /// A scalar value is held in [`Value::Scalar`], wrapping [`tomet_scalar::Scalar`].
 ///
@@ -13,8 +13,8 @@ use std::fmt;
 ///
 /// On the wire a `Value` is what every other AST node is: an externally tagged enum, a variant name
 /// and its payload, and it reads back as exactly the variant that was written.
-/// `Value::Scalar(Scalar::Int(1))` is `{"Scalar":{"Int":1}}`, `Value::Call("enum", args)` is
-/// `{"Call":["enum", <Tuple>]}`, and a [`Value::TypeSeat`] and a [`Value::Interp`] are as
+/// `Value::Scalar(Scalar::Int(1))` is `{"Scalar":{"Int":1}}`, `Value::Constructor("enum", args)` is
+/// `{"Constructor":["enum", <Tuple>]}`, and a [`Value::TypeSlot`] and a [`Value::Expr`] are as
 /// different on the wire as they are in memory. Nothing is lost and nothing is ambiguous, which is
 /// what a document needs that is handed to another process and handed back.
 ///
@@ -30,38 +30,38 @@ pub enum Value {
     /// name or without one. `()` is the empty tuple and `(x)` is a tuple with
     /// one unnamed entry. See [`Tuple`].
     Tuple(Tuple),
-    /// `name(a, b, ...)` -- a call the parser did not resolve: a head and its
+    /// `name(a, b, ...)` -- an inert constructor the parser did not resolve: a head and its
     /// fields.
     ///
     /// The parser resolves the literal constructors (`string`, `int`, `float`)
-    /// to the plain value they stand for. Every other callee -- `list` (a
+    /// to the plain value they stand for. Every other constructor -- `list` (a
     /// type: `list(string)`), `enum`, a typo -- is kept here as an
     /// uninterpreted `String`, the same way the parser never judges a
     /// `::name(...)` connect's name; only `tomet-semantics` knows which of
     /// those are real. `list(a, b)` is not a tuple literal: write `(a, b)`.
     ///
     /// Deliberately not the same mechanism as `$func(args)`'s
-    /// `InterpExprKind::Call`: that callee can itself be a path
+    /// `ExprKind::Call`: that callee can itself be a path
     /// expression and is evaluated later, while this is a literal fixed
     /// at parse time. Sharing surface syntax (`name(args)`) is coincidence,
     /// not kinship -- conflating the two would blur which one is
     /// evaluated for a reader of either.
-    Call(String, Tuple),
+    Constructor(String, Tuple),
     /// `{$ ... }` / `$name(...)` sitting where a value goes -- evaluated later,
-    /// so `tomet-semantics` never looks inside it as data. See [`Interpolation`].
-    Interp(Interpolation),
+    /// so `tomet-semantics` never looks inside it as data. See [`Expression`].
+    Expr(Expression),
     /// A `<?matcher(...)>` hole sitting where a value goes. See [`Hole`].
     Hole(Box<Hole>),
-    /// A `<$type(...)>` seat sitting where a value goes. See [`TypeSeat`].
-    TypeSeat(TypeSeat),
+    /// A `<$type(...)>` slot sitting where a value goes. See [`TypeSlot`].
+    TypeSlot(TypeSlot),
     /// A real, `@`-sigiled element sitting where a value goes --
-    /// `::meta(icon: @doc.icon("triangle"))`. Unlike [`Value::Call`], this
+    /// `::meta(icon: @doc.icon("triangle"))`. Unlike [`Value::Constructor`], this
     /// is the same [`Element`] any other position produces: it has a
     /// `name`, classifies and validates through `Bindings` like any other
     /// element (an unregistered name is still an error here), and can
-    /// itself carry `args`/`content`/`value`. What distinguishes it from a
-    /// call is exactly the `@` -- a call is inert, uninterpreted data
-    /// (`tomet-semantics` never looks inside a `Value::Call`); an embedded
+    /// itself carry `args`/`content`/`meta`. What distinguishes it from a
+    /// constructor is exactly the `@` -- a constructor is inert, uninterpreted data
+    /// (`tomet-semantics` never looks inside a `Value::Constructor`); an embedded
     /// element is a first-class element that happens to sit in a value
     /// slot, which is why [`crate::Entry::Element`] already lets one stand
     /// as a bare, keyless entry in a `{...}` group -- this variant is what
@@ -78,21 +78,21 @@ pub enum Value {
     /// `key: [ ... ]` -- block content (the same grammar as
     /// an element's own `[content]`/`|content` slot, see
     /// `tmtroot/docs/spec/feature/content-shape.tmt`) sitting as a named
-    /// value inside `(args)`/`{data}`, e.g. `@conflict(a: [ ... ], b: [
+    /// value inside `(args)`/`{meta}`, e.g. `@conflict(a: [ ... ], b: [
     /// ... ])`. `[...]` means block content uniformly at any
     /// value position, as it does at the element level; a tuple is
     /// `(a, b)`, and `[a, b]` is not a list literal.
     Blocks(Vec<Block>),
 }
 
-/// The key of a [`TupleEntry`] when one was written: a plain/quoted name, or a type seat (`<$type>`).
+/// The key of a [`TupleEntry`] when one was written: a plain/quoted name, or a type slot (`<$type>`).
 ///
-/// On the wire the two kinds stay apart: `{"Name":"a"}` and `{"TypeSeat":{...}}`.
+/// On the wire the two kinds stay apart: `{"Name":"a"}` and `{"TypeSlot":{...}}`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub enum EntryKey {
     Name(String),
-    TypeSeat(crate::TypeSeat),
+    TypeSlot(crate::TypeSlot),
 }
 
 /// One entry of a [`Tuple`]: a value, with a key or without one.
@@ -122,9 +122,9 @@ impl<V> TupleEntry<V> {
         }
     }
 
-    pub fn type_seat(seat: crate::TypeSeat, value: V) -> Self {
+    pub fn type_slot(slot: crate::TypeSlot, value: V) -> Self {
         Self {
-            key: Some(EntryKey::TypeSeat(seat)),
+            key: Some(EntryKey::TypeSlot(slot)),
             value,
         }
     }
@@ -134,7 +134,7 @@ impl<V> TupleEntry<V> {
         self.key.as_ref()
     }
 
-    /// The name this entry is written with, or `None` for an unnamed or type-seat-keyed entry.
+    /// The name this entry is written with, or `None` for an unnamed or type-slot-keyed entry.
     pub fn name(&self) -> Option<&str> {
         match &self.key {
             Some(EntryKey::Name(name)) => Some(name.as_str()),
@@ -142,18 +142,18 @@ impl<V> TupleEntry<V> {
         }
     }
 
-    /// The type seat key this entry is written with, or `None` otherwise.
-    pub fn type_seat_key(&self) -> Option<&crate::TypeSeat> {
+    /// The type slot key this entry is written with, or `None` otherwise.
+    pub fn type_slot_key(&self) -> Option<&crate::TypeSlot> {
         match &self.key {
-            Some(EntryKey::TypeSeat(seat)) => Some(seat),
+            Some(EntryKey::TypeSlot(slot)) => Some(slot),
             _ => None,
         }
     }
 
-    /// Mutable access to the type seat key, if this entry is keyed by a type seat.
-    pub fn type_seat_key_mut(&mut self) -> Option<&mut crate::TypeSeat> {
+    /// Mutable access to the type slot key, if this entry is keyed by a type slot.
+    pub fn type_slot_key_mut(&mut self) -> Option<&mut crate::TypeSlot> {
         match &mut self.key {
-            Some(EntryKey::TypeSeat(seat)) => Some(seat),
+            Some(EntryKey::TypeSlot(slot)) => Some(slot),
             _ => None,
         }
     }
@@ -201,7 +201,7 @@ impl std::error::Error for DuplicateKey {}
 /// An ordered run of [`TupleEntry`] items, each with a name or without one.
 ///
 /// The one data container in the AST: the fields handed to a head (a nexus's `(args)`, the
-/// `(...)` of a [`Value::Call`]) or, with no head written, a value of its own. There is no list
+/// `(...)` of a [`Value::Constructor`]) or, with no head written, a value of its own. There is no list
 /// and no map as kinds of value: a tuple whose entries are all unnamed is what a list was, one
 /// whose entries are all named what a map was, and a tuple may mix both.
 ///
@@ -328,9 +328,9 @@ impl<V> Tuple<V> {
                 }
                 _ => entry,
             },
-            Some(EntryKey::TypeSeat(seat)) => {
-                if self.entries.iter().any(|e| e.type_seat_key() == Some(seat)) {
-                    return Err(duplicate(seat.to_string()));
+            Some(EntryKey::TypeSlot(slot)) => {
+                if self.entries.iter().any(|e| e.type_slot_key() == Some(slot)) {
+                    return Err(duplicate(slot.to_string()));
                 }
                 entry
             }
@@ -364,7 +364,7 @@ impl<V> Tuple<V> {
         }
     }
 
-    /// Where this tuple is written in the source (or, for a [`Value::Call`]'s arguments, where the
+    /// Where this tuple is written in the source (or, for a [`Value::Constructor`]'s arguments, where the
     /// whole call is), or `None` if it is not written anywhere: a tuple built in code, or put together
     /// by a pass from others.
     pub fn span(&self) -> Option<tomet_span::Span> {
@@ -423,7 +423,7 @@ impl<V> Tuple<V> {
         let mut seen = 0;
         self.entries.iter().position(|entry| match &entry.key {
             Some(EntryKey::Name(name)) => name == key,
-            Some(EntryKey::TypeSeat(_)) => false,
+            Some(EntryKey::TypeSlot(_)) => false,
             None => {
                 seen += 1;
                 position == Some(seen - 1)
@@ -482,13 +482,13 @@ impl<V> Tuple<V> {
     }
 
     /// Every entry with its key, in written order: the name of a named entry, the `<$type>`
-    /// spelling of a type-seat key, or the position of an unnamed one.
+    /// spelling of a type-slot key, or the position of an unnamed one.
     pub fn keyed(&self) -> impl Iterator<Item = (std::borrow::Cow<'_, str>, &V)> {
         let mut position = 0;
         self.entries.iter().map(move |entry| {
             let key = match &entry.key {
                 Some(EntryKey::Name(name)) => std::borrow::Cow::Borrowed(name.as_str()),
-                Some(EntryKey::TypeSeat(seat)) => std::borrow::Cow::Owned(seat.to_string()),
+                Some(EntryKey::TypeSlot(slot)) => std::borrow::Cow::Owned(slot.to_string()),
                 None => {
                     position += 1;
                     std::borrow::Cow::Owned((position - 1).to_string())
@@ -661,7 +661,7 @@ impl From<tomet_scalar::Scalar> for Value {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Block, Data, Element, Hole, Interpolation, Name, Paragraph, Placement};
+    use crate::{Block, Data, Element, Expression, Hole, Name, Paragraph, Placement};
     use serde_json::json;
     use tomet_span::Span;
 
@@ -673,15 +673,15 @@ mod tests {
         Value::Scalar(tomet_scalar::Scalar::Text(s.into()))
     }
 
-    fn ident(name: &str) -> crate::InterpExpr {
-        crate::InterpExpr {
-            kind: crate::InterpExprKind::Identifier(name.into()),
+    fn ident(name: &str) -> crate::Expr {
+        crate::Expr {
+            kind: crate::ExprKind::Identifier(name.into()),
             span: Span::dummy(),
         }
     }
 
-    fn seat(name: &str) -> TypeSeat {
-        TypeSeat {
+    fn slot(name: &str) -> TypeSlot {
+        TypeSlot {
             expr: ident(name),
             span: Span::dummy(),
         }
@@ -828,23 +828,23 @@ mod tests {
         assert_ne!(wire(&reordered), wire(&tuple([(None, 1), (None, 2)])));
         round_trip(&reordered);
 
-        // A name that merely looks like a type seat is not a type seat key.
+        // A name that merely looks like a type slot is not a type slot key.
         let name = TupleEntry::named("<$int>", int(1));
-        let seat_entry = TupleEntry::type_seat(seat("int"), int(1));
+        let slot_entry = TupleEntry::type_slot(slot("int"), int(1));
         let by_name = Tuple::from_entries([name]);
-        let by_seat = Tuple::from_entries([seat_entry]);
-        assert_ne!(by_name, by_seat);
+        let by_slot = Tuple::from_entries([slot_entry]);
+        assert_ne!(by_name, by_slot);
         assert_eq!(
             wire(&by_name)["entries"][0]["key"],
             json!({"Name": "<$int>"})
         );
-        assert!(wire(&by_seat)["entries"][0]["key"]["TypeSeat"].is_object());
-        assert_eq!(round_trip(&by_seat).nth(0).unwrap().name(), None);
+        assert!(wire(&by_slot)["entries"][0]["key"]["TypeSlot"].is_object());
+        assert_eq!(round_trip(&by_slot).nth(0).unwrap().name(), None);
         assert!(
-            round_trip(&by_seat)
+            round_trip(&by_slot)
                 .nth(0)
                 .unwrap()
-                .type_seat_key()
+                .type_slot_key()
                 .is_some()
         );
     }
@@ -884,32 +884,32 @@ mod tests {
     fn what_used_to_look_alike_is_told_apart() {
         let args = Tuple::from_unnamed([int(1), int(2)]);
 
-        // A call, and a tuple that spells the keys `call` and `args`.
-        let call = Value::Call("enum".into(), args.clone());
+        // A constructor, and a tuple that spells the keys `constructor` and `args`.
+        let ctor = Value::Constructor("enum".into(), args.clone());
         let lookalike = Value::Tuple(
             Tuple::try_from_entries([
-                TupleEntry::named("call", text("enum")),
+                TupleEntry::named("constructor", text("enum")),
                 TupleEntry::named("args", Value::Tuple(args)),
             ])
             .unwrap(),
         );
-        assert_ne!(call, lookalike);
-        assert_ne!(wire(&call), wire(&lookalike));
-        assert_eq!(wire(&call)["Call"][0], json!("enum"));
-        assert_eq!(round_trip(&call), call);
+        assert_ne!(ctor, lookalike);
+        assert_ne!(wire(&ctor), wire(&lookalike));
+        assert_eq!(wire(&ctor)["Constructor"][0], json!("enum"));
+        assert_eq!(round_trip(&ctor), ctor);
         assert_eq!(round_trip(&lookalike), lookalike);
 
-        // An interpolation and a type seat with the same expression and span.
-        let interp = Value::Interp(Interpolation {
+        // An expression and a type slot with the same expression and span.
+        let expr = Value::Expr(Expression {
             expr: ident("int"),
             span: Span::dummy(),
         });
-        let type_seat = Value::TypeSeat(seat("int"));
-        assert_ne!(wire(&interp), wire(&type_seat));
-        assert!(matches!(round_trip(&interp), Value::Interp(_)));
-        assert!(matches!(round_trip(&type_seat), Value::TypeSeat(_)));
+        let type_slot = Value::TypeSlot(slot("int"));
+        assert_ne!(wire(&expr), wire(&type_slot));
+        assert!(matches!(round_trip(&expr), Value::Expr(_)));
+        assert!(matches!(round_trip(&type_slot), Value::TypeSlot(_)));
 
-        // A tuple that spells the keys of an interpolation.
+        // A tuple that spells the keys of an expression.
         let spelled = Value::Tuple(
             Tuple::try_from_entries([
                 TupleEntry::named("expr", text("int")),
@@ -918,7 +918,7 @@ mod tests {
             .unwrap(),
         );
         assert!(matches!(round_trip(&spelled), Value::Tuple(_)));
-        assert_ne!(wire(&spelled), wire(&interp));
+        assert_ne!(wire(&spelled), wire(&expr));
 
         // Block content, an empty one, and the empty tuple.
         let blocks = Value::Blocks(vec![Block::Paragraph(Paragraph {
@@ -945,7 +945,7 @@ mod tests {
             placement: Placement::Inline,
             data: Data {
                 args: Some(Tuple::from_unnamed([text("triangle")])),
-                value: None,
+                meta: None,
             },
             content: None,
             id: None,
@@ -1027,18 +1027,18 @@ mod tests {
     }
 
     #[test]
-    fn type_seat_entry_key_preserves_key_and_rejects_duplicates() {
-        let seat = crate::TypeSeat {
-            expr: crate::InterpExpr {
-                kind: crate::InterpExprKind::Identifier("string".into()),
+    fn type_slot_entry_key_preserves_key_and_rejects_duplicates() {
+        let slot = crate::TypeSlot {
+            expr: crate::Expr {
+                kind: crate::ExprKind::Identifier("string".into()),
                 span: tomet_span::Span::dummy(),
             },
             span: tomet_span::Span::dummy(),
         };
-        let entry = TupleEntry::type_seat(seat.clone(), 42);
+        let entry = TupleEntry::type_slot(slot.clone(), 42);
         assert_eq!(entry.name(), None);
-        assert_eq!(entry.type_seat_key(), Some(&seat));
-        assert!(matches!(entry.key(), Some(EntryKey::TypeSeat(_))));
+        assert_eq!(entry.type_slot_key(), Some(&slot));
+        assert!(matches!(entry.key(), Some(EntryKey::TypeSlot(_))));
 
         let tuple = Tuple::try_from_entries([entry.clone()]).unwrap();
         assert!(!tuple.has_no_named());

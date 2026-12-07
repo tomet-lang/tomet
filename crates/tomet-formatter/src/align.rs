@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use tomet_ast_parser::{parse_data_file, parse_file};
+use tomet_ast_parser::{parse_data_document, parse_document};
 use tomet_config::PrinterConfig;
 use tomet_cst::{SyntaxElement, SyntaxKind as K, SyntaxNode};
 use tomet_cst_parser::{parse_cst, parse_cst_data_file};
@@ -33,7 +33,7 @@ use crate::edit::{Edit, apply_keeping, is_formattable_map_group};
 /// Only spacing changes, and that is checked, not assumed: if the rewritten text does not parse to
 /// the `File` it started from, `src` is returned unchanged.
 pub fn format_map_alignment(src: &str, config: &PrinterConfig) -> String {
-    format_map_alignment_with(src, config, parse_cst, parse_file, false, |doc, spans| {
+    format_map_alignment_with(src, config, parse_cst, parse_document, false, |doc, spans| {
         collect_raw_spans(doc, spans)
     })
 }
@@ -45,7 +45,7 @@ pub fn format_data_map_alignment(src: &str, config: &PrinterConfig) -> String {
         src,
         config,
         parse_cst_data_file,
-        parse_data_file,
+        parse_data_document,
         true,
         |_, _| {},
     )

@@ -92,7 +92,7 @@ fn eval_value_number_preserves_written_representation_and_computes_numerically()
         EvalValue::Scalar(Scalar::Number("1.10".into())),
     )]);
 
-    // Interpolation / expression value access preserves exact text
+    // Expression / expression value access preserves exact text
     assert_eq!(
         with_var("var.rev", vars.clone()).unwrap(),
         EvalValue::Scalar(Scalar::Number("1.10".into()))

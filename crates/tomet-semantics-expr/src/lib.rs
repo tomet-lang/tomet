@@ -1,7 +1,7 @@
 //! =[ tomet-expr ]
 //!
 //! Semantic model, types, variable scopes, and static outside-reach analysis
-//! for the `{$ ... }` expressions of a Tomet document ([`tomet_ast::InterpExpr`]),
+//! for the `{$ ... }` expressions of a Tomet document ([`tomet_ast::Expr`]),
 //! following `tmtroot/spec/expressions/`.
 //!
 //! Expression evaluation itself lives in `tomet-eval` (Layer 6).

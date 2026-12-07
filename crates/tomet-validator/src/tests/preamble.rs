@@ -26,7 +26,7 @@ fn a_double_colon_declaration_after_the_body_is_reported() {
         "::kind(note)\n\n=[ T ]\n\n::use(deck)\n",
         "::kind(note)\n\ntext\n\n::nonesuch()\n",
     ] {
-        assert!(tomet_ast_parser::parse_file(src).is_err(), "{src:?}");
+        assert!(tomet_ast_parser::parse_document(src).is_err(), "{src:?}");
     }
 }
 

@@ -8,9 +8,9 @@
 //! not an expression: it is where an argument goes, and the definition (`check_declarations`) and
 //! the call (the evaluator) both ask this module what one is, so they cannot disagree.
 
-use tomet_ast::{InterpExprKind, Interpolation, Value};
+use tomet_ast::{ExprKind, Expression, Value};
 use tomet_scalar::Scalar;
-use tomet_tree::for_each_interpolation_in_value;
+use tomet_tree::for_each_expr_in_value;
 
 /// A place in a template that an argument fills: `$(1)`, the first positional argument, or
 /// `$(name)`, the argument called `name`.
@@ -22,12 +22,12 @@ pub enum Placeholder {
 
 /// The placeholder an interpolation of a block or element macro's body is, or `None` if it is an
 /// expression.
-pub fn placeholder_of(interp: &Interpolation) -> Option<Placeholder> {
+pub fn placeholder_of(interp: &Expression) -> Option<Placeholder> {
     match &interp.expr.kind {
-        InterpExprKind::Literal(Scalar::Int(n)) if *n >= 1 => {
+        ExprKind::Literal(Scalar::Int(n)) if *n >= 1 => {
             Some(Placeholder::Positional(*n as usize))
         }
-        InterpExprKind::Identifier(name) if is_ident_placeholder(name) => {
+        ExprKind::Identifier(name) if is_ident_placeholder(name) => {
             Some(Placeholder::Named(name.clone()))
         }
         _ => None,
@@ -80,7 +80,7 @@ impl Arity {
     /// anywhere in `body`, arguments of its elements included.
     pub fn of_body(body: &Value) -> Self {
         let mut arity = Arity::default();
-        for_each_interpolation_in_value(body, |interp| {
+        for_each_expr_in_value(body, |interp| {
             if let Some(placeholder) = placeholder_of(interp) {
                 arity.take(&placeholder);
             }
@@ -110,7 +110,7 @@ impl Arity {
 /// arguments go, and anything else would have nothing to be evaluated against at the definition.
 pub fn expressions_in_body(body: &Value) -> Vec<String> {
     let mut found = Vec::new();
-    for_each_interpolation_in_value(body, |interp| {
+    for_each_expr_in_value(body, |interp| {
         if placeholder_of(interp).is_none() {
             found.push(interp.to_string());
         }
@@ -123,7 +123,7 @@ mod tests {
     use super::*;
 
     fn body(src: &str) -> Value {
-        let file = tomet_ast_parser::parse_file(src).expect("parses");
+        let file = tomet_ast_parser::parse_document(src).expect("parses");
         let Some(args) = &file.header[0].data.args else {
             panic!("expected `(name: template)` entries");
         };

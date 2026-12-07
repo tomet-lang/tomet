@@ -51,7 +51,7 @@ fn inlines_to_plain(inlines: &[Inline]) -> String {
                 }
             }
             // Not known until it is evaluated.
-            Inline::Interp(_) | Inline::Hole(_) | Inline::TypeSeat(_) => {}
+            Inline::Expr(_) | Inline::Hole(_) | Inline::TypeSlot(_) => {}
         }
     }
     s
@@ -75,7 +75,7 @@ fn blocks_to_plain(blocks: &[Block]) -> String {
                 s.push_str(&blocks_to_plain(&sec.blocks));
             }
             Block::List(list) => s.push_str(&list_to_plain(list)),
-            Block::Interp(_) | Block::Hole(_) | Block::TypeSeat(_) => {}
+            Block::Expr(_) | Block::Hole(_) | Block::TypeSlot(_) => {}
         }
     }
     s

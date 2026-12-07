@@ -6,12 +6,12 @@
 //! via [`render`] or [`to_ast`].
 
 use tomet_ast::{
-    Declaration, File, InterpExpr, InterpExprKind, Tuple, TupleEntry, TypeSeat, Value,
+    Attribute, Document, Expr, ExprKind, Tuple, TupleEntry, TypeSlot, Value,
 };
 use tomet_config::PrinterConfig;
 use tomet_scalar::Scalar;
 use tomet_spelling::{is_bare_key, key_text, scalar_spelling, scope_head_text};
-use tomet_tree::declaration_new;
+use tomet_tree::attribute_new;
 
 use crate::util::dummy;
 
@@ -525,8 +525,8 @@ fn remove_named_arg(args: &mut Vec<TypeArg>, key: &str) {
 // AST conversion
 // ---------------------------------------------------------------------------
 
-/// Converts a [`CtmtBlueprintSpec`] into a cotomet [`File<Value>`] AST with dummy spans.
-pub fn to_ast(spec: &CtmtBlueprintSpec) -> File<Value> {
+/// Converts a [`CtmtBlueprintSpec`] into a cotomet [`Document<Value>`] AST with dummy spans.
+pub fn to_ast(spec: &CtmtBlueprintSpec) -> Document<Value> {
     let mut header = Vec::with_capacity(2 + spec.uses.len() + spec.header_attrs.len());
 
     header.push(simple_decl("kind", "blueprint"));
@@ -537,7 +537,7 @@ pub fn to_ast(spec: &CtmtBlueprintSpec) -> File<Value> {
     }
 
     for attr in &spec.header_attrs {
-        let mut decl = declaration_new(&attr.name);
+        let mut decl = attribute_new(&attr.name);
         let args = match &attr.value {
             ValueSpec::Tuple(tuple) => tuple_spec_to_ast(tuple),
             other => Tuple::from_unnamed([value_spec_to_ast(other)]),
@@ -547,11 +547,11 @@ pub fn to_ast(spec: &CtmtBlueprintSpec) -> File<Value> {
     }
 
     let body = Value::Tuple(tuple_spec_to_ast(&spec.body));
-    File::new(header, body, dummy())
+    Document::new(header, body, dummy())
 }
 
-fn simple_decl(name: &str, arg: &str) -> Declaration {
-    let mut decl = declaration_new(name);
+fn simple_decl(name: &str, arg: &str) -> Attribute {
+    let mut decl = attribute_new(name);
     decl.data.args = Some(Tuple::from_unnamed([Value::Scalar(Scalar::Text(
         arg.to_string(),
     ))]));
@@ -569,7 +569,7 @@ fn tuple_spec_to_ast(tuple: &TupleSpec) -> Tuple {
         entries.push(TupleEntry::named(key.clone(), value_spec_to_ast(val)));
     }
     if let Some((key_seat, val)) = &tuple.dynamic {
-        entries.push(TupleEntry::type_seat(
+        entries.push(TupleEntry::type_slot(
             seat_to_type_seat(key_seat),
             value_spec_to_ast(val),
         ));
@@ -582,23 +582,23 @@ fn value_spec_to_ast(spec: &ValueSpec) -> Value {
         // Outside `<$...>`, a standalone tuple cannot be written as `<$(...)>`; emit a cotomet tuple.
         ValueSpec::Seat(SeatExpr::Tuple(tuple)) => Value::Tuple(tuple_spec_to_ast(tuple)),
         ValueSpec::Tuple(tuple) => Value::Tuple(tuple_spec_to_ast(tuple)),
-        ValueSpec::Seat(seat) => Value::TypeSeat(seat_to_type_seat(seat)),
+        ValueSpec::Seat(seat) => Value::TypeSlot(seat_to_type_seat(seat)),
         ValueSpec::Literal(scalar) => Value::Scalar(scalar.clone()),
     }
 }
 
-fn seat_to_type_seat(seat: &SeatExpr) -> TypeSeat {
+fn seat_to_type_seat(seat: &SeatExpr) -> TypeSlot {
     assert!(
         !matches!(seat, SeatExpr::Tuple(_)),
         "a tuple seat cannot be used as a `<$...>` map key or standalone type seat"
     );
-    TypeSeat {
+    TypeSlot {
         expr: seat_expr_to_interp(seat),
         span: dummy(),
     }
 }
 
-fn seat_expr_to_interp(seat: &SeatExpr) -> InterpExpr {
+fn seat_expr_to_interp(seat: &SeatExpr) -> Expr {
     match seat {
         SeatExpr::Builtin { name, args } => call_or_ident(name, args),
         SeatExpr::Constructor {
@@ -618,8 +618,8 @@ fn seat_expr_to_interp(seat: &SeatExpr) -> InterpExpr {
             if args.is_empty() {
                 callee
             } else {
-                InterpExpr {
-                    kind: InterpExprKind::Call {
+                Expr {
+                    kind: ExprKind::Call {
                         callee: Box::new(callee),
                         args,
                     },
@@ -632,15 +632,15 @@ fn seat_expr_to_interp(seat: &SeatExpr) -> InterpExpr {
             optional,
             default,
         } => {
-            let mut args: Vec<InterpExpr> = variants.iter().map(enum_variant_to_interp).collect();
+            let mut args: Vec<Expr> = variants.iter().map(enum_variant_to_interp).collect();
             if *optional {
                 args.push(named_interp("optional", literal_interp(Scalar::Bool(true))));
             }
             if let Some(d) = default {
                 args.push(named_interp("default", literal_interp(d.clone())));
             }
-            InterpExpr {
-                kind: InterpExprKind::Call {
+            Expr {
+                kind: ExprKind::Call {
                     callee: Box::new(ident_expr("enum")),
                     args,
                 },
@@ -651,13 +651,13 @@ fn seat_expr_to_interp(seat: &SeatExpr) -> InterpExpr {
     }
 }
 
-fn enum_variant_to_interp(variant: &EnumVariantExpr) -> InterpExpr {
+fn enum_variant_to_interp(variant: &EnumVariantExpr) -> Expr {
     match variant {
         EnumVariantExpr::Literal(scalar) => literal_interp(scalar.clone()),
         EnumVariantExpr::Constructor { namespace, name } => member_expr(namespace, name),
         EnumVariantExpr::Type { name, args } => call_or_ident(name, args),
-        EnumVariantExpr::Enum(variants) => InterpExpr {
-            kind: InterpExprKind::Call {
+        EnumVariantExpr::Enum(variants) => Expr {
+            kind: ExprKind::Call {
                 callee: Box::new(ident_expr("enum")),
                 args: variants.iter().map(enum_variant_to_interp).collect(),
             },
@@ -667,7 +667,7 @@ fn enum_variant_to_interp(variant: &EnumVariantExpr) -> InterpExpr {
     }
 }
 
-fn interp_tuple(tuple: &TupleSpec) -> InterpExpr {
+fn interp_tuple(tuple: &TupleSpec) -> Expr {
     assert!(
         tuple.dynamic.is_none(),
         "dynamic (<$type>: ...) keys are only supported in ValueSpec::Tuple, not inside a <$...> seat tuple"
@@ -679,20 +679,20 @@ fn interp_tuple(tuple: &TupleSpec) -> InterpExpr {
     for (key, val) in &tuple.fixed {
         items.push(named_interp(key, value_spec_to_interp(val)));
     }
-    if items.len() == 1 && matches!(&items[0].kind, InterpExprKind::NamedArg { .. }) {
-        InterpExpr {
-            kind: InterpExprKind::Group(Box::new(items.into_iter().next().unwrap())),
+    if items.len() == 1 && matches!(&items[0].kind, ExprKind::NamedArg { .. }) {
+        Expr {
+            kind: ExprKind::Group(Box::new(items.into_iter().next().unwrap())),
             span: dummy(),
         }
     } else {
-        InterpExpr {
-            kind: InterpExprKind::Seq(items),
+        Expr {
+            kind: ExprKind::Seq(items),
             span: dummy(),
         }
     }
 }
 
-fn value_spec_to_interp(spec: &ValueSpec) -> InterpExpr {
+fn value_spec_to_interp(spec: &ValueSpec) -> Expr {
     match spec {
         ValueSpec::Seat(seat) => seat_expr_to_interp(seat),
         ValueSpec::Tuple(tuple) => interp_tuple(tuple),
@@ -700,7 +700,7 @@ fn value_spec_to_interp(spec: &ValueSpec) -> InterpExpr {
     }
 }
 
-fn type_arg_to_interp(arg: &TypeArg) -> InterpExpr {
+fn type_arg_to_interp(arg: &TypeArg) -> Expr {
     let val = type_arg_value_to_interp(&arg.value);
     match &arg.name {
         Some(name) => named_interp(name, val),
@@ -708,24 +708,24 @@ fn type_arg_to_interp(arg: &TypeArg) -> InterpExpr {
     }
 }
 
-fn type_arg_value_to_interp(value: &TypeArgValue) -> InterpExpr {
+fn type_arg_value_to_interp(value: &TypeArgValue) -> Expr {
     match value {
         TypeArgValue::Literal(scalar) => literal_interp(scalar.clone()),
         TypeArgValue::Type { name, args } => call_or_ident(name, args),
-        TypeArgValue::Seq(items) => InterpExpr {
-            kind: InterpExprKind::Seq(items.iter().map(type_arg_value_to_interp).collect()),
+        TypeArgValue::Seq(items) => Expr {
+            kind: ExprKind::Seq(items.iter().map(type_arg_value_to_interp).collect()),
             span: dummy(),
         },
     }
 }
 
-fn call_or_ident(name: &str, args: &[TypeArg]) -> InterpExpr {
+fn call_or_ident(name: &str, args: &[TypeArg]) -> Expr {
     let callee = ident_expr(name);
     if args.is_empty() {
         callee
     } else {
-        InterpExpr {
-            kind: InterpExprKind::Call {
+        Expr {
+            kind: ExprKind::Call {
                 callee: Box::new(callee),
                 args: args.iter().map(type_arg_to_interp).collect(),
             },
@@ -734,16 +734,16 @@ fn call_or_ident(name: &str, args: &[TypeArg]) -> InterpExpr {
     }
 }
 
-fn ident_expr(name: &str) -> InterpExpr {
-    InterpExpr {
-        kind: InterpExprKind::Identifier(name.to_string()),
+fn ident_expr(name: &str) -> Expr {
+    Expr {
+        kind: ExprKind::Identifier(name.to_string()),
         span: dummy(),
     }
 }
 
-fn member_expr(namespace: &str, name: &str) -> InterpExpr {
-    InterpExpr {
-        kind: InterpExprKind::Member {
+fn member_expr(namespace: &str, name: &str) -> Expr {
+    Expr {
+        kind: ExprKind::Member {
             object: Box::new(ident_expr(namespace)),
             member: name.to_string(),
         },
@@ -751,16 +751,16 @@ fn member_expr(namespace: &str, name: &str) -> InterpExpr {
     }
 }
 
-fn literal_interp(scalar: Scalar) -> InterpExpr {
-    InterpExpr {
-        kind: InterpExprKind::Literal(scalar),
+fn literal_interp(scalar: Scalar) -> Expr {
+    Expr {
+        kind: ExprKind::Literal(scalar),
         span: dummy(),
     }
 }
 
-fn named_interp(name: &str, value: InterpExpr) -> InterpExpr {
-    InterpExpr {
-        kind: InterpExprKind::NamedArg {
+fn named_interp(name: &str, value: Expr) -> Expr {
+    Expr {
+        kind: ExprKind::NamedArg {
             name: name.to_string(),
             value: Box::new(value),
         },
@@ -985,7 +985,7 @@ mod tests {
     };
 
     fn catasto_vocab() -> Vocabulary {
-        let doc = tomet_ast_parser::parse_file(
+        let doc = tomet_ast_parser::parse_document(
             r#"::kind(vocabulary)
 ::vocabulary(catasto)
 
@@ -1094,7 +1094,7 @@ mod tests {
 
         // 1. Must parse cleanly as a cotomet data file.
         let parsed_bp =
-            tomet_ast_parser::parse_data_file(&rendered_a).expect("generated blueprint parses");
+            tomet_ast_parser::parse_data_document(&rendered_a).expect("generated blueprint parses");
 
         // 2. AST from `to_ast` and parsed AST must extract the exact same schema.
         let ast_bp = to_ast(&spec);
@@ -1125,7 +1125,7 @@ mod tests {
         );
 
         // 4. Realistic valid `catasto.ctmt` manifest validates with 0 errors.
-        let valid_manifest = tomet_ast_parser::parse_data_file(
+        let valid_manifest = tomet_ast_parser::parse_data_document(
             r#"::kind(catasto)
 ::use(catasto)
 ::upstream(
@@ -1154,7 +1154,7 @@ mod tests {
         assert!(errs.is_empty(), "manifest validation errors: {errs:?}");
 
         // 5. Realistic manifest omitting optional `::upstream` & `::zone` also validates cleanly.
-        let minimal_manifest = tomet_ast_parser::parse_data_file(
+        let minimal_manifest = tomet_ast_parser::parse_data_document(
             r#"::kind(catasto)
 ::use(catasto)
 
@@ -1169,7 +1169,7 @@ mod tests {
         );
 
         // 6. Invalid manifest entries are caught by the generated blueprint.
-        let invalid_manifest = tomet_ast_parser::parse_data_file(
+        let invalid_manifest = tomet_ast_parser::parse_data_document(
             r#"::kind(catasto)
 ::use(catasto)
 ::upstream(commonfiles: "not-a-git-call")
@@ -1249,11 +1249,11 @@ mod tests {
         );
 
         let rendered = render(&spec, &PrinterConfig::default());
-        let parsed = tomet_ast_parser::parse_data_file(&rendered).expect("parses");
+        let parsed = tomet_ast_parser::parse_data_document(&rendered).expect("parses");
         let errs = validate_ctmt_blueprint(&parsed, &Bindings::default());
         assert!(errs.is_empty(), "errors: {errs:?}\n{rendered}");
 
-        let ok = tomet_ast_parser::parse_data_file(
+        let ok = tomet_ast_parser::parse_data_document(
             r#"::kind(demo)
 
 tags: ("x", "y")
@@ -1281,7 +1281,7 @@ kind_tag: "v1"
         assert!(rendered.contains("::blueprint(\"my kind\")"));
         assert!(rendered.contains("\"a/b\": <$string>"));
         assert!(rendered.contains("\"a.tmt\": <$int>"));
-        let parsed = tomet_ast_parser::parse_data_file(&rendered).expect("parses");
+        let parsed = tomet_ast_parser::parse_data_document(&rendered).expect("parses");
         let schema = extract_ctmt_blueprint_schema(&parsed).expect("extracts");
         assert_eq!(schema.target_kind, "my kind");
         assert_eq!(schema.body.fixed[0].0, "a/b");
@@ -1303,7 +1303,7 @@ kind_tag: "v1"
         );
         let rendered = render(&spec, &PrinterConfig::default());
         assert!(rendered.contains("opt: (<$int>, label: <$string(optional: true)>)"));
-        let parsed = tomet_ast_parser::parse_data_file(&rendered).expect("parses");
+        let parsed = tomet_ast_parser::parse_data_document(&rendered).expect("parses");
         let errs = validate_ctmt_blueprint(&parsed, &Bindings::default());
         assert!(errs.is_empty(), "errors: {errs:?}");
     }
@@ -1381,7 +1381,7 @@ mixed: (<$string>, flag: <$bool(optional: true)>)
 ";
         assert_eq!(rendered, expected);
 
-        let parsed = tomet_ast_parser::parse_data_file(&rendered).expect("parses");
+        let parsed = tomet_ast_parser::parse_data_document(&rendered).expect("parses");
         let schema = extract_ctmt_blueprint_schema(&parsed).expect("extracts");
         assert_eq!(schema.body.fixed.len(), 6);
         assert_eq!(schema.body.fixed[2].0, "empty_section");
@@ -1428,7 +1428,7 @@ mixed: (<$string>, flag: <$bool(optional: true)>)
 )
 "
         );
-        let parsed = tomet_ast_parser::parse_data_file(&rendered).expect("parses");
+        let parsed = tomet_ast_parser::parse_data_document(&rendered).expect("parses");
         let errs = validate_ctmt_blueprint(&parsed, &Bindings::default());
         assert!(errs.is_empty(), "errors: {errs:?}");
     }

@@ -1,6 +1,6 @@
 //! Element group order formatting according to `GroupOrder` settings.
 
-use tomet_ast_parser::parse_file;
+use tomet_ast_parser::parse_document;
 use tomet_config::PrinterConfig;
 use tomet_style::GroupOrder;
 use tomet_tree::Visit;
@@ -88,7 +88,7 @@ struct SwapTarget {
 }
 
 fn collect_swaps(src: &str, config: &PrinterConfig, swaps: &mut Vec<SwapTarget>, limit: usize) {
-    let Ok(doc) = parse_file(src) else { return };
+    let Ok(doc) = parse_document(src) else { return };
     let _ = tomet_tree::walk(&doc, &mut |node, _| {
         if swaps.len() >= limit {
             return Visit::Break(());

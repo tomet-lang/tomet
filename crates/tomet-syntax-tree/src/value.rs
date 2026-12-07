@@ -39,7 +39,7 @@ pub trait ValueExt {
 
     /// Returns the flat scalar string projection of this value, joining unnamed tuple entries with `", "`,
     /// or `None` when this value (or any nested element) cannot project to text
-    /// (such as named tuples, empty tuples, calls, holes, type seats, or blocks).
+    /// (such as named tuples, empty tuples, constructors, holes, type slots, or blocks).
     fn scalar_string(&self) -> Option<String>;
 
     /// Returns the plain text representation of this value, or an empty string if it cannot project.
@@ -127,8 +127,8 @@ impl ValueExt for Value {
 /// The flat string a value projects to, joining a non-empty unnamed tuple with `", "`, or `None` when it cannot project.
 ///
 /// Bare scalars delegate to [`tomet_scalar::Scalar::text`]; `Scalar::None` projects to an empty string.
-/// Unnamed tuples project if every element projects. Named or empty tuples, calls, elements, blocks,
-/// interpolations, holes, and type seats return `None`.
+/// Unnamed tuples project if every element projects. Named or empty tuples, constructors, elements, blocks,
+/// expressions, holes, and type slots return `None`.
 pub fn scalar_string(v: &Value) -> Option<String> {
     match v {
         Value::Scalar(tomet_scalar::Scalar::None) => Some(String::new()),

@@ -4,7 +4,7 @@ use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use tomet_ast::{Block, File};
+use tomet_ast::{Block, Document};
 use tomet_config::CacheConfig;
 use tomet_expr::{CacheRequest, DirRef, DocRef, EvalError, EvalValue, PreparedBlocks, Resolver};
 
@@ -121,13 +121,13 @@ impl<'v> DiskResolver<'v> {
 }
 
 impl Resolver for DiskResolver<'_> {
-    fn document(&self, doc: &DocRef) -> Result<Arc<File>, String> {
+    fn document(&self, doc: &DocRef) -> Result<Arc<Document>, String> {
         let path = self.vault.document_path(&doc.0)?;
         if let Some(cached) = self.vault.cached_file(&doc.0) {
             return Ok(cached);
         }
         let src = std::fs::read_to_string(&path).map_err(|e| e.to_string())?;
-        let parsed = tomet_ast_parser::parse_file(&src).map_err(|e| e.to_string())?;
+        let parsed = tomet_ast_parser::parse_document(&src).map_err(|e| e.to_string())?;
         Ok(self.vault.cache_file(&doc.0, parsed))
     }
 
@@ -168,7 +168,7 @@ impl Resolver for DiskResolver<'_> {
         includes: &[DocRef],
     ) -> Result<PreparedBlocks, String> {
         let scope = self.vault.core.block_scope(doc, includes, self)?;
-        let mut holder = File::new(vec![], blocks, tomet_span::Span::default());
+        let mut holder = Document::new(vec![], blocks, tomet_span::Span::default());
         let unresolved = tomet_eval::resolve_expressions(&mut holder, &scope.context()).len();
         Ok(PreparedBlocks {
             blocks: holder.body,
@@ -349,7 +349,7 @@ mod tests {
             heading_level: 0,
             notes: Default::default(),
         };
-        let interp = tomet_ast_parser::parse_interpolation_str(
+        let interp = tomet_ast_parser::parse_expr_str(
             "{$ vault::docs.filter(d => d::meta.tags.contains(\"rust\")).map(d => d::path) }",
         )
         .unwrap();
@@ -625,7 +625,7 @@ mod tests {
         };
 
         let interp =
-            tomet_ast_parser::parse_interpolation_str("{$ tmt(\"data.txt\")::source }").unwrap();
+            tomet_ast_parser::parse_expr_str("{$ tmt(\"data.txt\")::source }").unwrap();
         let err_eval = evaluate(&interp.expr, &cx).unwrap_err();
         let err_eval_msg = err_eval.to_string();
         assert!(err_eval_msg.contains("not a document of this vault"));
@@ -656,7 +656,7 @@ mod tests {
         expr_src: &str,
     ) -> Result<EvalValue, EvalError> {
         let (doc, _) = vault.file(doc_path).expect("read doc");
-        let interp = tomet_ast_parser::parse_interpolation_str(&format!("{{$ {expr_src} }}"))
+        let interp = tomet_ast_parser::parse_expr_str(&format!("{{$ {expr_src} }}"))
             .expect("valid expr");
         vault.evaluate(&doc, doc_path, &interp.expr)
     }

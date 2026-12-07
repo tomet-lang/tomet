@@ -10,9 +10,9 @@ use std::path::Path;
 use tomet_tests::read_fixture;
 use tomet_validator::{Diagnostic, validate_document};
 
-fn parse_fixture(name: &str) -> tomet_ast::File {
+fn parse_fixture(name: &str) -> tomet_ast::Document {
     let src = read_fixture(Path::new("rule").join(name).as_path());
-    tomet_ast_parser::parse_file(&src).expect("fixture parses")
+    tomet_ast_parser::parse_document(&src).expect("fixture parses")
 }
 
 #[test]
@@ -110,7 +110,7 @@ fn heading_descendants_fixture_reports_the_disallowed_one() {
 
 #[test]
 fn rule_allows_plain_items_and_tasks_when_specified() {
-    let doc = tomet_ast_parser::parse_file(
+    let doc = tomet_ast_parser::parse_document(
         "=[ Tasks ]::rule(allow:(item, task))\n- plain item\n-@task[ task item ]\n",
     )
     .expect("parses");
@@ -124,7 +124,7 @@ fn rule_allows_plain_items_and_tasks_when_specified() {
 
 #[test]
 fn rule_reports_disallowed_plain_item_when_only_task_is_allowed() {
-    let doc = tomet_ast_parser::parse_file(
+    let doc = tomet_ast_parser::parse_document(
         "=[ Tasks ]::rule(allow:(task))\n- plain item\n-@task[ task item ]\n",
     )
     .expect("parses");

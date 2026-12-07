@@ -1,26 +1,26 @@
-//! The walkers that are [`walk`] with a filter: one `for_each_*` for each thing a file holds.
+//! The walkers that are [`walk`] with a filter: one `for_each_*` for each thing a document holds.
 
 use super::node::{Node, Place, Visit, groups, walk, walk_node};
 use tomet_ast::{
-    Block, Declaration, Element, File, Hole, Inline, Interpolation, List, ListItem, Section,
-    TypeSeat, Value,
+    Attribute, Block, Document, Element, Expression, Hole, Inline, List, ListItem, Section,
+    TypeSlot, Value,
 };
 
-/// Visits every node of `file` in document order, each before what it holds, wherever it sits:
-/// running text, section titles, `::connect`s, and inside a [`Value`] (a tuple, a call, a
+/// Visits every node of `doc` in document order, each before what it holds, wherever it sits:
+/// running text, section titles, `::connect`s, and inside a [`Value`] (a tuple, a constructor, a
 /// nested element, `[...]` blocks). It is the walk that skips nothing.
-pub fn for_each_node(file: &File, mut f: impl FnMut(Node<'_>)) {
-    let _ = walk(file, &mut |node, _| {
+pub fn for_each_node(doc: &Document, mut f: impl FnMut(Node<'_>)) {
+    let _ = walk(doc, &mut |node, _| {
         f(node);
         Visit::<()>::Descend
     });
 }
 
-/// Every node of `file` that is part of what the document says: [`for_each_node`] without the
+/// Every node of `doc` that is part of what the document says: [`for_each_node`] without the
 /// `::connect`s, which are metadata about their owner and not a part of the document (see
 /// [`for_each_descendant`]). The element, list and section walkers are filters over this.
-fn for_each_part(file: &File, mut f: impl FnMut(Node<'_>)) {
-    let _ = walk(file, &mut |node, place| {
+fn for_each_part(doc: &Document, mut f: impl FnMut(Node<'_>)) {
+    let _ = walk(doc, &mut |node, place| {
         if place == Place::Connect {
             return Visit::<()>::Skip;
         }
@@ -29,114 +29,114 @@ fn for_each_part(file: &File, mut f: impl FnMut(Node<'_>)) {
     });
 }
 
-/// Traverses all elements in `file` in document order and executes `f` for each.
+/// Traverses all elements in `doc` in document order and executes `f` for each.
 ///
 /// An element in a `::connect` is not reached.
-pub fn for_each_element(file: &File, mut f: impl FnMut(&Element)) {
-    for_each_part(file, |node| {
+pub fn for_each_element(doc: &Document, mut f: impl FnMut(&Element)) {
+    for_each_part(doc, |node| {
         if let Some(el) = node.element() {
             f(el);
         }
     });
 }
 
-/// Traverses every [`Inline`] in `file` in document order: paragraph content, section titles and
+/// Traverses every [`Inline`] in `doc` in document order: paragraph content, section titles and
 /// every `[content]`. An `Inline::Element` is itself passed to `f`, and then descended into.
-pub fn for_each_inline(file: &File, mut f: impl FnMut(&Inline)) {
-    for_each_part(file, |node| {
+pub fn for_each_inline(doc: &Document, mut f: impl FnMut(&Inline)) {
+    for_each_part(doc, |node| {
         if let Node::Inline(inline) = node {
             f(inline);
         }
     });
 }
 
-/// Visits every [`ListItem`] in `file`, in document order, at any depth: a list item is not an
+/// Visits every [`ListItem`] in `doc`, in document order, at any depth: a list item is not an
 /// [`Element`], so [`for_each_element`] never passes one.
-pub fn for_each_list_item(file: &File, mut f: impl FnMut(&ListItem)) {
-    for_each_part(file, |node| {
+pub fn for_each_list_item(doc: &Document, mut f: impl FnMut(&ListItem)) {
+    for_each_part(doc, |node| {
         if let Node::Item(item) = node {
             f(item);
         }
     });
 }
 
-/// Visits every [`List`] in `file`, in document order: those standing as a block, wherever the
+/// Visits every [`List`] in `doc`, in document order: those standing as a block, wherever the
 /// block is, and the ones nested in a list item.
-pub fn for_each_list(file: &File, mut f: impl FnMut(&List)) {
-    for_each_part(file, |node| {
+pub fn for_each_list(doc: &Document, mut f: impl FnMut(&List)) {
+    for_each_part(doc, |node| {
         if let Some(list) = node.list() {
             f(list);
         }
     });
 }
 
-/// Visits every [`Section`] in `file`, in document order, including ones nested under another
+/// Visits every [`Section`] in `doc`, in document order, including ones nested under another
 /// section's body or in an element's content: a heading's own `::name(...)` connect is checked
 /// against its `blocks` ([`for_each_descendant_in_blocks`]) the way an element's connect is
 /// checked against its own content.
-pub fn for_each_section(file: &File, mut f: impl FnMut(&Section)) {
-    for_each_part(file, |node| {
+pub fn for_each_section(doc: &Document, mut f: impl FnMut(&Section)) {
+    for_each_part(doc, |node| {
         if let Some(section) = node.section() {
             f(section);
         }
     });
 }
 
-/// Visits every [`Interpolation`] in `file`, in document order, wherever it sits.
+/// Visits every [`Expression`] in `doc`, in document order, wherever it sits.
 ///
-/// An interpolation is not an [`Element`], so the element walkers never pass one to their
+/// An expression is not an [`Element`], so the element walkers never pass one to their
 /// visitor; this is the walker to ask for "every `{$ ... }` in the document".
-pub fn for_each_interpolation(file: &File, mut f: impl FnMut(&Interpolation)) {
-    for_each_node(file, |node| {
-        if let Some(interp) = node.interpolation() {
-            f(interp);
+pub fn for_each_expr(doc: &Document, mut f: impl FnMut(&Expression)) {
+    for_each_node(doc, |node| {
+        if let Some(expr) = node.expr() {
+            f(expr);
         }
     });
 }
 
-/// Visits every [`TypeSeat`] in `file`, in document order, wherever it sits: as a block, in
+/// Visits every [`TypeSlot`] in `doc`, in document order, wherever it sits: as a block, in
 /// running text or as a value.
 ///
-/// A type seat is not an [`Element`] either, so the element walkers never pass one to their
+/// A type slot is not an [`Element`] either, so the element walkers never pass one to their
 /// visitor.
-pub fn for_each_type_seat(file: &File, mut f: impl FnMut(&TypeSeat)) {
-    for_each_node(file, |node| {
-        if let Some(seat) = node.type_seat() {
-            f(seat);
+pub fn for_each_type_slot(doc: &Document, mut f: impl FnMut(&TypeSlot)) {
+    for_each_node(doc, |node| {
+        if let Some(slot) = node.type_slot() {
+            f(slot);
         }
     });
 }
 
-/// Visits every [`Declaration`] in `file`, in document order, wherever it sits.
-pub fn for_each_declaration(file: &File, mut f: impl FnMut(&Declaration)) {
-    for_each_node(file, |node| {
-        if let Some(declaration) = node.declaration() {
-            f(declaration);
+/// Visits every [`Attribute`] in `doc`, in document order, wherever it sits.
+pub fn for_each_attribute(doc: &Document, mut f: impl FnMut(&Attribute)) {
+    for_each_node(doc, |node| {
+        if let Some(attribute) = node.attribute() {
+            f(attribute);
         }
     });
 }
 
-/// Visits every [`Hole`] in `file`, in document order, wherever it sits: as a block, in running
+/// Visits every [`Hole`] in `doc`, in document order, wherever it sits: as a block, in running
 /// text, as an entry of a `{...}` group or as a value.
-pub fn for_each_hole(file: &File, mut f: impl FnMut(&Hole)) {
-    for_each_node(file, |node| {
+pub fn for_each_hole(doc: &Document, mut f: impl FnMut(&Hole)) {
+    for_each_node(doc, |node| {
         if let Some(hole) = node.hole() {
             f(hole);
         }
     });
 }
 
-/// Visits every element a reader would find by scanning only the top of the file, in
+/// Visits every element a reader would find by scanning only the top of the document, in
 /// document order: every `Block::Element`, and every `Inline::Element` sitting directly in a
 /// `Block::Paragraph`'s own content (an element that shares its paragraph with other text is
 /// still at the top; something nested inside another element is not).
 ///
 /// This is the one place that decision lives. A caller that wants "the elements at the top of
-/// this file" should call this instead of walking `file.body` by hand. Declarations are in
-/// `file.header`.
+/// this document" should call this instead of walking `doc.body` by hand. Attributes are in
+/// `doc.header`.
 #[deny(clippy::wildcard_enum_match_arm)]
-pub fn for_each_top_level_element(file: &File, mut f: impl FnMut(&Element)) {
-    for block in &file.body {
+pub fn for_each_top_level_element(doc: &Document, mut f: impl FnMut(&Element)) {
+    for block in &doc.body {
         match block {
             Block::Element(el) => f(el),
             Block::Paragraph(p) => {
@@ -149,8 +149,8 @@ pub fn for_each_top_level_element(file: &File, mut f: impl FnMut(&Element)) {
             Block::Section(_)
             | Block::List(_)
             | Block::Hole(_)
-            | Block::Interp(_)
-            | Block::TypeSeat(_) => {}
+            | Block::Expr(_)
+            | Block::TypeSlot(_) => {}
         }
     }
 }
@@ -248,84 +248,76 @@ pub fn for_each_item_descendant(items: &[ListItem], direct_only: bool, f: impl F
     );
 }
 
-/// Visits every [`Interpolation`] under `value`, in document order, wherever it sits: the value
-/// itself, an element's `(args)` and `{value}` entries, running text and blocks of a `[...]`.
+/// Visits every [`Expression`] under `value`, in document order, wherever it sits: the value
+/// itself, an element's `(args)` and `{meta}` entries, running text and blocks of a `[...]`.
 ///
 /// Unlike [`for_each_descendant_in_blocks`] this goes into `(args)` and the values of
 /// `key: value` entries, because here the question is "what is written anywhere in this value", and
 /// not "what does this element hold". `::connect`s are reached, as [`for_each_node`] reaches them.
-pub fn for_each_interpolation_in_value(value: &Value, mut f: impl FnMut(&Interpolation)) {
+pub fn for_each_expr_in_value(value: &Value, mut f: impl FnMut(&Expression)) {
     let _ = walk_node(Node::Value(value), Place::Part, &mut |node, _| {
-        if let Some(interp) = node.interpolation() {
-            f(interp);
+        if let Some(expr) = node.expr() {
+            f(expr);
         }
         Visit::<()>::Descend
     });
 }
 
-/// [`for_each_interpolation_in_value`] for [`TypeSeat`]s: every one under `value`, in document
+/// [`for_each_expr_in_value`] for [`TypeSlot`]s: every one under `value`, in document
 /// order, wherever it sits, `(args)`, the values of `key: value` entries and `::connect`s included.
-pub fn for_each_type_seat_in_value(value: &Value, mut f: impl FnMut(&TypeSeat)) {
+pub fn for_each_type_slot_in_value(value: &Value, mut f: impl FnMut(&TypeSlot)) {
     let _ = walk_node(Node::Value(value), Place::Part, &mut |node, _| {
-        if let Some(seat) = node.type_seat() {
-            f(seat);
+        if let Some(slot) = node.type_slot() {
+            f(slot);
         }
         Visit::<()>::Descend
     });
 }
 
-/// Visits every [`Value::Call`] in `file`, in document order, wherever it sits.
-pub fn for_each_call(file: &File, mut f: impl FnMut(&str, &tomet_ast::Tuple, tomet_span::Span)) {
-    for_each_node(file, |node| {
-        if let Some((head, args, span)) = node.call() {
+/// Visits every [`Value::Constructor`] in `doc`, in document order, wherever it sits.
+pub fn for_each_constructor(
+    doc: &Document,
+    mut f: impl FnMut(&str, &tomet_ast::Tuple, tomet_span::Span),
+) {
+    for_each_node(doc, |node| {
+        if let Some((head, args, span)) = node.constructor() {
             f(head, args, span);
         }
     });
 }
 
-/// Visits every [`Value::Call`] under `value`, in document order, wherever it sits.
-pub fn for_each_call_in_value(
+/// Visits every [`Value::Constructor`] under `value`, in document order, wherever it sits.
+pub fn for_each_constructor_in_value(
     value: &Value,
     mut f: impl FnMut(&str, &tomet_ast::Tuple, tomet_span::Span),
 ) {
     let _ = walk_node(Node::Value(value), Place::Part, &mut |node, _| {
-        if let Some((head, args, span)) = node.call() {
+        if let Some((head, args, span)) = node.constructor() {
             f(head, args, span);
         }
         Visit::<()>::Descend
     });
 }
 
-/// Visits every [`Value::Call`] under `declaration`, in document order, wherever it sits.
-pub fn for_each_call_in_declaration(
-    declaration: &Declaration,
+/// Visits every [`Value::Constructor`] under `attribute`, in document order, wherever it sits.
+pub fn for_each_constructor_in_attribute(
+    attribute: &Attribute,
     mut f: impl FnMut(&str, &tomet_ast::Tuple, tomet_span::Span),
 ) {
-    let _ = walk_node(
-        Node::Declaration(declaration),
-        Place::Header,
-        &mut |node, _| {
-            if let Some((head, args, span)) = node.call() {
-                f(head, args, span);
-            }
-            Visit::<()>::Descend
-        },
-    );
+    let _ = walk_node(Node::Attribute(attribute), Place::Header, &mut |node, _| {
+        if let Some((head, args, span)) = node.constructor() {
+            f(head, args, span);
+        }
+        Visit::<()>::Descend
+    });
 }
 
-/// Visits every [`TypeSeat`] under `declaration`, in document order, wherever it sits.
-pub fn for_each_type_seat_in_declaration(
-    declaration: &Declaration,
-    mut f: impl FnMut(&TypeSeat),
-) {
-    let _ = walk_node(
-        Node::Declaration(declaration),
-        Place::Header,
-        &mut |node, _| {
-            if let Some(seat) = node.type_seat() {
-                f(seat);
-            }
-            Visit::<()>::Descend
-        },
-    );
+/// Visits every [`TypeSlot`] under `attribute`, in document order, wherever it sits.
+pub fn for_each_type_slot_in_attribute(attribute: &Attribute, mut f: impl FnMut(&TypeSlot)) {
+    let _ = walk_node(Node::Attribute(attribute), Place::Header, &mut |node, _| {
+        if let Some(slot) = node.type_slot() {
+            f(slot);
+        }
+        Visit::<()>::Descend
+    });
 }

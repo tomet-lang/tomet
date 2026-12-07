@@ -568,7 +568,7 @@ fn zero_element_spans(el: &mut tomet_ast::Element) {
 fn raw_matches_parsed_fenced_block_structurally() {
     use tomet_ast::Block;
     // 1. With lang
-    let parsed_file = tomet_ast_parser::parse_file("```tmt\nhello world\n```\n").unwrap();
+    let parsed_file = tomet_ast_parser::parse_document("```tmt\nhello world\n```\n").unwrap();
     let mut parsed_el = match parsed_file.body.into_iter().next().unwrap() {
         Block::Element(el) => el,
         other => panic!("expected Block::Element, got {other:?}"),
@@ -586,7 +586,7 @@ fn raw_matches_parsed_fenced_block_structurally() {
     assert_eq!(parsed_el, raw_el);
 
     // 2. Without lang
-    let parsed_no_lang = tomet_ast_parser::parse_file("```\nhello world\n```\n").unwrap();
+    let parsed_no_lang = tomet_ast_parser::parse_document("```\nhello world\n```\n").unwrap();
     let mut parsed_no_lang_el = match parsed_no_lang.body.into_iter().next().unwrap() {
         Block::Element(el) => el,
         other => panic!("expected Block::Element, got {other:?}"),

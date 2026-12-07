@@ -1,6 +1,6 @@
 //! AST extraction of `$cache.<kind>(key, local: ..., inputs: ...)` expressions.
 
-use tomet_ast::{File, InterpExpr, InterpExprKind, Value};
+use tomet_ast::{Document, Expr, ExprKind, Value};
 use tomet_expr::CacheRequest;
 use tomet_scalar::Scalar;
 use tomet_span::Span;
@@ -17,77 +17,77 @@ pub struct LocatedCacheRequest {
 /// Walks the entire AST of `doc` (header declarations, sections, blocks, elements,
 /// lists, connects, and inline spans) via `tomet-tree` and extracts every static
 /// `$cache.<kind>(key, local: ..., inputs: ...)` call in document order.
-pub fn collect_cache_requests(doc: &File) -> Vec<LocatedCacheRequest> {
+pub fn collect_cache_requests(doc: &Document) -> Vec<LocatedCacheRequest> {
     let mut requests = Vec::new();
-    tomet_tree::for_each_interpolation(doc, |interp| {
+    tomet_tree::for_each_expr(doc, |interp| {
         collect_from_expr(&interp.expr, &mut requests);
     });
     requests
 }
 
-/// Walks a parsed Cotomet data file (`File<Value>`, header declarations and body
+/// Walks a parsed Cotomet data file (`Document<Value>`, header declarations and body
 /// value) and extracts every static `$cache.<kind>(key, local: ..., inputs: ...)`
 /// call in document order.
-pub fn collect_cache_requests_from_data_file(doc: &File<Value>) -> Vec<LocatedCacheRequest> {
+pub fn collect_cache_requests_from_data_file(doc: &Document<Value>) -> Vec<LocatedCacheRequest> {
     let mut requests = Vec::new();
     for decl in &doc.header {
         if let Some(args) = &decl.data.args {
             for entry in args.entries() {
-                tomet_tree::for_each_interpolation_in_value(entry.value(), |interp| {
+                tomet_tree::for_each_expr_in_value(entry.value(), |interp| {
                     collect_from_expr(&interp.expr, &mut requests);
                 });
             }
         }
-        if let Some(group) = &decl.data.value {
+        if let Some(group) = &decl.data.meta {
             for entry in &group.0 {
                 if let tomet_ast::Entry::Pair(_, value) = entry {
-                    tomet_tree::for_each_interpolation_in_value(value, |interp| {
+                    tomet_tree::for_each_expr_in_value(value, |interp| {
                         collect_from_expr(&interp.expr, &mut requests);
                     });
                 }
             }
         }
     }
-    tomet_tree::for_each_interpolation_in_value(&doc.body, |interp| {
+    tomet_tree::for_each_expr_in_value(&doc.body, |interp| {
         collect_from_expr(&interp.expr, &mut requests);
     });
     requests
 }
 
-fn unwrap_group(mut expr: &InterpExpr) -> &InterpExpr {
-    while let InterpExprKind::Group(inner) = &expr.kind {
+fn unwrap_group(mut expr: &Expr) -> &Expr {
+    while let ExprKind::Group(inner) = &expr.kind {
         expr = inner;
     }
     expr
 }
 
-fn cache_kind(callee: &InterpExpr) -> Option<&str> {
-    let InterpExprKind::Member { object, member } = &unwrap_group(callee).kind else {
+fn cache_kind(callee: &Expr) -> Option<&str> {
+    let ExprKind::Member { object, member } = &unwrap_group(callee).kind else {
         return None;
     };
-    let InterpExprKind::Identifier(name) = &unwrap_group(object).kind else {
+    let ExprKind::Identifier(name) = &unwrap_group(object).kind else {
         return None;
     };
     (name == "cache").then_some(member.as_str())
 }
 
-fn string_literal(expr: &InterpExpr) -> Option<String> {
+fn string_literal(expr: &Expr) -> Option<String> {
     match &unwrap_group(expr).kind {
-        InterpExprKind::Literal(Scalar::Text(text)) => Some(text.clone()),
+        ExprKind::Literal(Scalar::Text(text)) => Some(text.clone()),
         _ => None,
     }
 }
 
-fn bool_literal(expr: &InterpExpr) -> Option<bool> {
+fn bool_literal(expr: &Expr) -> Option<bool> {
     match &unwrap_group(expr).kind {
-        InterpExprKind::Literal(Scalar::Bool(b)) => Some(*b),
+        ExprKind::Literal(Scalar::Bool(b)) => Some(*b),
         _ => None,
     }
 }
 
-fn inputs_literals(expr: &InterpExpr) -> Option<Vec<String>> {
+fn inputs_literals(expr: &Expr) -> Option<Vec<String>> {
     match &expr.kind {
-        InterpExprKind::Seq(items) => {
+        ExprKind::Seq(items) => {
             let mut out = Vec::with_capacity(items.len());
             for item in items {
                 out.push(string_literal(item)?);
@@ -95,22 +95,22 @@ fn inputs_literals(expr: &InterpExpr) -> Option<Vec<String>> {
             Some(out)
         }
         // Single-item `("scripts/deploy.sh")` parses as `Group(Literal(...))` or `Group(Seq(...))`.
-        InterpExprKind::Group(inner) => match &inner.kind {
-            InterpExprKind::Seq(_) | InterpExprKind::Group(_) => inputs_literals(inner),
+        ExprKind::Group(inner) => match &inner.kind {
+            ExprKind::Seq(_) | ExprKind::Group(_) => inputs_literals(inner),
             _ => Some(vec![string_literal(inner)?]),
         },
         _ => None,
     }
 }
 
-fn extract_request(kind: &str, args: &[InterpExpr]) -> Option<CacheRequest> {
+fn extract_request(kind: &str, args: &[Expr]) -> Option<CacheRequest> {
     let mut positional = Vec::new();
     let mut local: Option<bool> = None;
     let mut inputs: Option<Vec<String>> = None;
 
     for arg in args {
         match &arg.kind {
-            InterpExprKind::NamedArg { name, value } => match name.as_str() {
+            ExprKind::NamedArg { name, value } => match name.as_str() {
                 "local" => {
                     if local.is_some() {
                         return None;
@@ -142,9 +142,9 @@ fn extract_request(kind: &str, args: &[InterpExpr]) -> Option<CacheRequest> {
     })
 }
 
-fn collect_from_expr(expr: &InterpExpr, out: &mut Vec<LocatedCacheRequest>) {
+fn collect_from_expr(expr: &Expr, out: &mut Vec<LocatedCacheRequest>) {
     match &expr.kind {
-        InterpExprKind::Call { callee, args } => {
+        ExprKind::Call { callee, args } => {
             if let Some(kind) = cache_kind(callee)
                 && let Some(request) = extract_request(kind, args)
             {
@@ -158,25 +158,25 @@ fn collect_from_expr(expr: &InterpExpr, out: &mut Vec<LocatedCacheRequest>) {
                 collect_from_expr(arg, out);
             }
         }
-        InterpExprKind::Group(inner) => collect_from_expr(inner, out),
-        InterpExprKind::Seq(items) => {
+        ExprKind::Group(inner) => collect_from_expr(inner, out),
+        ExprKind::Seq(items) => {
             for item in items {
                 collect_from_expr(item, out);
             }
         }
-        InterpExprKind::Lambda { body, .. } => collect_from_expr(body, out),
-        InterpExprKind::NamedArg { value, .. } => collect_from_expr(value, out),
-        InterpExprKind::Binary { lhs, rhs, .. } => {
+        ExprKind::Lambda { body, .. } => collect_from_expr(body, out),
+        ExprKind::NamedArg { value, .. } => collect_from_expr(value, out),
+        ExprKind::Binary { lhs, rhs, .. } => {
             collect_from_expr(lhs, out);
             collect_from_expr(rhs, out);
         }
-        InterpExprKind::Member { object, .. }
-        | InterpExprKind::Connect { object, .. }
-        | InterpExprKind::DocId { doc: object, .. } => collect_from_expr(object, out),
-        InterpExprKind::Literal(_)
-        | InterpExprKind::Identifier(_)
-        | InterpExprKind::Id(_)
-        | InterpExprKind::Addr { .. } => {}
+        ExprKind::Member { object, .. }
+        | ExprKind::Connect { object, .. }
+        | ExprKind::DocId { doc: object, .. } => collect_from_expr(object, out),
+        ExprKind::Literal(_)
+        | ExprKind::Identifier(_)
+        | ExprKind::Id(_)
+        | ExprKind::Addr { .. } => {}
     }
 }
 
@@ -199,7 +199,7 @@ Here is inline $cache.http("https://example.com").body and nested {$ raw(cache.c
   - $cache.ai("summarize", inputs: ("a.tmt", "b.tmt"), local: false)
 ]
 "#;
-        let doc = tomet_ast_parser::parse_file(src).expect("valid tmt");
+        let doc = tomet_ast_parser::parse_document(src).expect("valid tmt");
         let found = collect_cache_requests(&doc);
         let requests: Vec<&CacheRequest> = found.iter().map(|r| &r.request).collect();
         assert_eq!(
@@ -255,7 +255,7 @@ Here is inline $cache.http("https://example.com").body and nested {$ raw(cache.c
 $cache.command("a", inputs: ())
 $cache.command("b", inputs: ("only.txt",))
 "#;
-        let doc = tomet_ast_parser::parse_file(src).expect("valid tmt");
+        let doc = tomet_ast_parser::parse_document(src).expect("valid tmt");
         let found = collect_cache_requests(&doc);
         assert_eq!(found.len(), 2);
         assert_eq!(found[0].request.inputs, Vec::<String>::new());
@@ -270,7 +270,7 @@ rev:   $cache.command("git rev-parse --short HEAD")
 lines: $cache.command("wc -l < a.sh", inputs: ("a.sh"))
 user:  $cache.command("whoami", local: true)
 "#;
-        let doc = tomet_ast_parser::parse_data_file(src).expect("valid ctmt");
+        let doc = tomet_ast_parser::parse_data_document(src).expect("valid ctmt");
         let found = collect_cache_requests_from_data_file(&doc);
         let keys: Vec<&str> = found.iter().map(|r| r.request.key.as_str()).collect();
         assert_eq!(

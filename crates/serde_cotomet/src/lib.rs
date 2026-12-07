@@ -6,7 +6,7 @@
 //!
 //! [`Value`] is the pure 4-variant [`tomet_ast::cotomet::Value`] (`Scalar`, `Tuple`,
 //! `Call`, `Element`). Parsing via [`from_str`] and [`from_str_with_header`] runs in
-//! a single pass through [`tomet_ast_parser::parse_cotomet_file_or_value`], accepting
+//! a single pass through [`tomet_ast_parser::parse_cotomet_document_or_value`], accepting
 //! full `.ctmt` documents (optional leading `::declaration` headers, `name { ... }`
 //! scopes, and bare dotted keys) as well as standalone values.
 //!
@@ -64,7 +64,7 @@ pub use tomet_ast::cotomet::Value;
 /// declarations), as well as standalone cotomet values. Use
 /// [`from_str_with_header`] to inspect the leading declarations too.
 pub fn from_str<T: for<'de> serde::Deserialize<'de>>(src: &str) -> Result<T> {
-    let file = tomet_ast_parser::parse_cotomet_file_or_value(src)?;
+    let file = tomet_ast_parser::parse_cotomet_document_or_value(src)?;
     de::from_value(file.body)
 }
 
@@ -72,8 +72,8 @@ pub fn from_str<T: for<'de> serde::Deserialize<'de>>(src: &str) -> Result<T> {
 /// `::declaration` headers and deserialized body `T` via Serde.
 pub fn from_str_with_header<T: for<'de> serde::Deserialize<'de>>(
     src: &str,
-) -> Result<(Vec<tomet_ast::Declaration>, T)> {
-    let file = tomet_ast_parser::parse_cotomet_file_or_value(src)?;
+) -> Result<(Vec<tomet_ast::Attribute>, T)> {
+    let file = tomet_ast_parser::parse_cotomet_document_or_value(src)?;
     let value = de::from_value(file.body)?;
     Ok((file.header, value))
 }
@@ -193,7 +193,7 @@ mod tests {
 
     #[test]
     fn call_syntax_has_no_serde_equivalent() {
-        let err = de::from_value::<i32>(Value::Call(
+        let err = de::from_value::<i32>(Value::Constructor(
             "enum".into(),
             tomet_ast::cotomet::Tuple::from_unnamed(vec![Value::Scalar(Scalar::Text(
                 "card".into(),

@@ -23,8 +23,8 @@
 //! down -- a branch the parser must not have, and the test fails the
 //! moment one is introduced.
 
-use tomet_ast::{Data, File, Name, Tuple, Value};
-use tomet_ast_parser::parse_file;
+use tomet_ast::{Data, Document, Name, Tuple, Value};
+use tomet_ast_parser::parse_document;
 use tomet_tree::for_each_element_mut;
 
 /// Which kind of identifier a case renames.
@@ -128,7 +128,7 @@ const CASES: &[Case] = &[
 /// A guard that cannot be shown to fail is not known to work, and this one
 /// is the only thing standing behind `no-vocabulary`.
 fn compare_case(case: &Case) -> Option<String> {
-    let mut known = match parse_file(case.known) {
+    let mut known = match parse_document(case.known) {
         Ok(doc) => doc,
         Err(e) => {
             return Some(format!(
@@ -137,7 +137,7 @@ fn compare_case(case: &Case) -> Option<String> {
             ));
         }
     };
-    let mut unknown = match parse_file(case.unknown) {
+    let mut unknown = match parse_document(case.unknown) {
         Ok(doc) => doc,
         Err(e) => {
             return Some(format!(
@@ -202,7 +202,7 @@ fn the_guard_reports_a_difference_it_is_given() {
 
 /// Rewrites every occurrence of `ident` in `doc` to [`PLACEHOLDER`], so that
 /// two trees built from differently-named sources can be compared directly.
-fn normalize(doc: &mut File, ident: &str, kind: Ident) {
+fn normalize(doc: &mut Document, ident: &str, kind: Ident) {
     for_each_element_mut(doc, |el| match kind {
         Ident::ElementName => rename_name(Some(&mut el.name), ident),
         Ident::Namespace => rename_namespace(Some(&mut el.name), ident),
@@ -237,8 +237,8 @@ fn rename_arg_key(data: &mut Data, ident: &str) {
     if let Some(args) = &mut data.args {
         rename_tuple_keys(args, ident);
     }
-    if let Some(value) = &mut data.value {
-        for (key, val) in value.pairs_mut() {
+    if let Some(meta) = &mut data.meta {
+        for (key, val) in meta.pairs_mut() {
             if key == ident {
                 *key = PLACEHOLDER.to_string();
             }
@@ -259,11 +259,11 @@ fn rename_tuple_keys(tuple: &mut Tuple, ident: &str) {
 fn rename_keys(value: &mut Value, ident: &str) {
     match value {
         Value::Tuple(tuple) => rename_tuple_keys(tuple, ident),
-        Value::Call(_, tuple) => rename_tuple_keys(tuple, ident),
+        Value::Constructor(_, tuple) => rename_tuple_keys(tuple, ident),
         Value::Scalar(_)
-        | Value::Interp(_)
+        | Value::Expr(_)
         | Value::Hole(_)
-        | Value::TypeSeat(_)
+        | Value::TypeSlot(_)
         | Value::Element(_)
         | Value::Blocks(_) => {}
     }

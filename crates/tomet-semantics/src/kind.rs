@@ -483,14 +483,14 @@ pub fn classify_std_lenient(el: ElementView<'_>) -> ElementKind {
 /// vocabulary's attributes are unknown here (`Bindings::classify_attribute` knows them).
 /// See [`classify_std_attribute_name`].
 pub fn classify_declaration(
-    declaration: &tomet_ast::Declaration,
+    declaration: &tomet_ast::Attribute,
 ) -> Result<ElementKind, UnknownName> {
     classify_std_attribute_name(&declaration.name)
 }
 
 /// [`classify_declaration`], falling back to `Custom` for an unknown name:
 /// the counterpart of [`classify_std_lenient`].
-pub fn classify_declaration_lenient(declaration: &tomet_ast::Declaration) -> ElementKind {
+pub fn classify_declaration_lenient(declaration: &tomet_ast::Attribute) -> ElementKind {
     classify_declaration(declaration).unwrap_or_else(|e| ElementKind::Custom(e.name))
 }
 
@@ -662,7 +662,7 @@ mod tests {
     use super::*;
     use tomet_ast::{Tuple, Value};
     use tomet_scalar::Scalar;
-    use tomet_tree::{ElementExt, declaration_new, element_new};
+    use tomet_tree::{ElementExt, attribute_new, element_new};
 
     #[test]
     fn builtin_kind_round_trips_through_as_str() {
@@ -713,7 +713,7 @@ mod tests {
             "vocabulary",
         ] {
             assert!(
-                classify_declaration(&declaration_new(name)).is_ok(),
+                classify_declaration(&attribute_new(name)).is_ok(),
                 "::{name}"
             );
             let err = classify_std(element_new(Name::bare(name)).as_view()).unwrap_err();
@@ -730,14 +730,14 @@ mod tests {
         }
         // content keeps its sigil, and is refused the other one
         assert!(classify_std(element_new(Name::bare("callout")).as_view()).is_ok());
-        let err = classify_declaration(&declaration_new("callout")).unwrap_err();
+        let err = classify_declaration(&attribute_new("callout")).unwrap_err();
         assert!(err.wrong_sigil && err.attribute);
         assert!(err.to_string().contains("write `@callout`"), "{err}");
     }
 
     #[test]
     fn an_unknown_double_colon_name_is_an_unknown_attribute() {
-        let err = classify_declaration(&declaration_new("upstream")).unwrap_err();
+        let err = classify_declaration(&attribute_new("upstream")).unwrap_err();
         assert!(!err.wrong_sigil);
         assert!(
             err.to_string().starts_with("unknown attribute `upstream`"),
@@ -781,7 +781,7 @@ mod tests {
 
     #[test]
     fn a_declaration_is_recognized_by_its_name() {
-        let declaration = declaration_new("meta");
+        let declaration = attribute_new("meta");
         assert_eq!(
             classify_declaration_lenient(&declaration),
             ElementKind::Declaration(DeclKind::Meta)

@@ -25,7 +25,7 @@ use std::path::{Path, PathBuf};
 
 /// What a document read with no vault has in scope: the vocabularies tomet carries. What a
 /// converter is handed for a corpus file, which belongs to no vault.
-pub fn carried(doc: &tomet_ast::File) -> tomet_semantics::Bindings {
+pub fn carried(doc: &tomet_ast::Document) -> tomet_semantics::Bindings {
     tomet_semantics::LoadedVocabularies::default().bindings_for(doc)
 }
 

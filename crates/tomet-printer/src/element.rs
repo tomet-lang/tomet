@@ -1,8 +1,8 @@
 //! Rendering elements, values, args, and connects.
 
 use tomet_ast::{
-    Block, Connect, Data, Declaration, ElementView, Entry, Group, Hole, InterpExpr, InterpExprKind,
-    Interpolation, Placement, TypeSeat, Value,
+    Block, Connect, Data, Attribute, ElementView, Entry, MetaGroup, Hole, Expr, ExprKind,
+    Expression, Placement, TypeSlot, Value,
 };
 use tomet_config::PrinterConfig;
 use tomet_spelling::{is_name, key_text};
@@ -19,7 +19,7 @@ use crate::value::{
 /// `<sigil><name>(args)[content]{value}`.
 pub fn render_element(el: ElementView<'_>, config: &PrinterConfig) -> String {
     {
-        if el.name.is_bare_named("hr") && el.data.args.is_none() && el.data.value.is_none() {
+        if el.name.is_bare_named("hr") && el.data.args.is_none() && el.data.meta.is_none() {
             if let Some(content) = el.content {
                 return format!(
                     "---[{}]---{}{}",
@@ -40,7 +40,7 @@ pub fn render_element(el: ElementView<'_>, config: &PrinterConfig) -> String {
     if el.name.is_bare_named("raw") {
         if el.placement == Placement::Inline
             && el.data.args.is_none()
-            && el.data.value.is_none()
+            && el.data.meta.is_none()
             && el.id.is_none()
             && el.connects.is_empty()
         {
@@ -124,7 +124,7 @@ pub fn render_element(el: ElementView<'_>, config: &PrinterConfig) -> String {
             }
             out.push_str(&layout.render_element(&lines, ""));
         }
-        if let Some(value) = &el.data.value {
+        if let Some(value) = &el.data.meta {
             out.push_str(&render_element_value(value, config));
         }
         out.push_str(&render_id(el.id));
@@ -162,7 +162,7 @@ pub fn render_hole(hole: &Hole, config: &PrinterConfig) -> String {
         out.push_str(&render_args(args, None, config));
         out.push(')');
     }
-    if let Some(value) = &hole.data.value {
+    if let Some(value) = &hole.data.meta {
         out.push_str(&render_element_value(value, config));
     }
     out.push('>');
@@ -174,9 +174,9 @@ pub fn render_hole(hole: &Hole, config: &PrinterConfig) -> String {
     out
 }
 
-/// Render a [`Declaration`] AST node into Tomet syntax:
+/// Render a [`Attribute`] AST node into Tomet syntax:
 /// `::name(args)[content]{value}#(id)`.
-pub fn render_declaration(declaration: &Declaration, config: &PrinterConfig) -> String {
+pub fn render_declaration(declaration: &Attribute, config: &PrinterConfig) -> String {
     let in_std = matches!(declaration.name.namespace.as_deref(), None | Some("std"));
     if in_std && declaration.name.name == "meta" {
         let mut out = render_meta_declaration(declaration, config);
@@ -245,28 +245,28 @@ fn render_groups(
         }
     }
 
-    if let Some(value) = &data.value {
-        out.push_str(&render_element_value(value, config));
+    if let Some(meta) = &data.meta {
+        out.push_str(&render_element_value(meta, config));
     }
     out
 }
 
 /// Renders an element's value: a `{...}` group.
-pub(crate) fn render_element_value(value: &Group, config: &PrinterConfig) -> String {
-    let Group(entries) = value;
+pub(crate) fn render_element_value(value: &MetaGroup, config: &PrinterConfig) -> String {
+    let MetaGroup(entries) = value;
     format!("{{{}}}", render_group_entries(entries, config))
 }
 
 /// Renders an interpolation in its canonical spelling: `$callee(args)`, `$(ref)` or `{$ expr }`,
-/// as the expression calls for ([`tomet_ast::InterpSpelling`]).
+/// as the expression calls for ([`tomet_ast::ExprSpelling`]).
 ///
 /// The AST says what an expression is made of; whether a name in it reads back as a name is
 /// `tomet-spelling`'s rule, and a tree that was not read from source (the parser only makes
 /// names) can hold one that does not. A call whose callee is not read as a name stays in the gate,
 /// which reads it as the expression it is.
-pub(crate) fn render_interp(interp: &Interpolation) -> String {
+pub(crate) fn render_interp(interp: &Expression) -> String {
     match &interp.expr.kind {
-        InterpExprKind::Call { callee, .. }
+        ExprKind::Call { callee, .. }
             if callee_name(callee).is_none_or(|name| !is_name(&name)) =>
         {
             format!("{{$ {} }}", interp.expr)
@@ -277,15 +277,15 @@ pub(crate) fn render_interp(interp: &Interpolation) -> String {
 
 /// Renders a type seat as the box it is written as, `<$type(args)>`. A seat sits in a block, in
 /// running text and in a value, and all three print it so.
-pub(crate) fn render_type_seat(seat: &TypeSeat) -> String {
+pub(crate) fn render_type_seat(seat: &TypeSlot) -> String {
     seat.to_string()
 }
 
 /// The dotted name `callee` spells (`macro.gh`), if it is only identifiers joined by `.`.
-fn callee_name(callee: &InterpExpr) -> Option<String> {
+fn callee_name(callee: &Expr) -> Option<String> {
     match &callee.kind {
-        InterpExprKind::Identifier(name) => Some(name.clone()),
-        InterpExprKind::Member { object, member } => {
+        ExprKind::Identifier(name) => Some(name.clone()),
+        ExprKind::Member { object, member } => {
             Some(format!("{}.{member}", callee_name(object)?))
         }
         _ => None,
@@ -373,7 +373,7 @@ pub(crate) fn render_connects(connects: &[Connect], config: &PrinterConfig) -> S
             out.push_str(&render_content_blocks(content, config));
             out.push(']');
         }
-        if let Some(value) = &connect.data.value {
+        if let Some(value) = &connect.data.meta {
             out.push_str(&render_element_value(value, config));
         }
     }

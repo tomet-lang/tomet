@@ -1,10 +1,10 @@
-use tomet_ast::File;
+use tomet_ast::Document;
 use tomet_cst::{SyntaxKind, SyntaxNode, TextRange};
 use tomet_span::Span;
 
 /// Walks every node in `doc` and returns `(id, span)` for each
 /// anchor ID found, in document order.
-pub fn collect_ids(doc: &File) -> Vec<(String, Span)> {
+pub fn collect_ids(doc: &Document) -> Vec<(String, Span)> {
     tomet_address::collect_anchors(doc)
 }
 
@@ -39,8 +39,8 @@ pub fn collect_ids_cst(root: &SyntaxNode) -> Vec<(String, TextRange)> {
 mod tests {
     use super::*;
 
-    fn parse_doc(src: &str) -> File {
-        tomet_ast_parser::parse_file(src).unwrap()
+    fn parse_doc(src: &str) -> Document {
+        tomet_ast_parser::parse_document(src).unwrap()
     }
 
     #[test]

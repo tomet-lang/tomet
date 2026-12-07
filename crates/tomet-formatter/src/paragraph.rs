@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use tomet_ast::{Block, Value};
-use tomet_ast_parser::parse_file;
+use tomet_ast_parser::parse_document;
 use tomet_config::PrinterConfig;
 use tomet_style::{ParagraphSeparator, stands_like_a_paragraph};
 use tomet_tree::{Node, Visit, walk};
@@ -22,7 +22,7 @@ pub fn format_paragraph_separators(src: &str, config: &PrinterConfig) -> String 
     let Some(separator) = config.format.paragraph_separator else {
         return src.to_string();
     };
-    let Ok(doc) = parse_file(src) else {
+    let Ok(doc) = parse_document(src) else {
         return src.to_string();
     };
 
@@ -47,7 +47,7 @@ pub fn format_paragraph_separators(src: &str, config: &PrinterConfig) -> String 
     }
     out.push_str(&src[at..]);
 
-    match parse_file(&out) {
+    match parse_document(&out) {
         Ok(after) if after == doc => out,
         _ => src.to_string(),
     }
@@ -59,7 +59,7 @@ fn block_runs<'a>(node: Node<'a>) -> Vec<&'a [Block]> {
     match node {
         Node::Block(Block::Section(section)) => runs.push(&section.blocks),
         Node::Item(item) => runs.push(&item.content),
-        Node::Declaration(declaration) => runs.extend(declaration.content.as_deref()),
+        Node::Attribute(declaration) => runs.extend(declaration.content.as_deref()),
         Node::Connect(connect) => runs.extend(connect.content.as_deref()),
         Node::Value(Value::Blocks(blocks)) => runs.push(blocks),
         Node::Block(_)
@@ -67,7 +67,7 @@ fn block_runs<'a>(node: Node<'a>) -> Vec<&'a [Block]> {
         | Node::Value(_)
         | Node::Entry(_)
         | Node::List(_)
-        | Node::TypeSeat(_) => {}
+        | Node::TypeSlot(_) => {}
     }
     if let Some(element) = node.element_view() {
         runs.extend(element.content);

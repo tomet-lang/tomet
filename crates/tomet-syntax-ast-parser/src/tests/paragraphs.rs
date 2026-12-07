@@ -7,7 +7,7 @@ fn an_element_on_a_continuation_line_stays_in_the_paragraph() {
     // line happens to start with one. A continuation line is not
     // block context, so the element belongs to the running text; a
     // blank line is what opens a block.
-    let doc = parse_file("text\n@note(key:value)\n").unwrap();
+    let doc = parse_document("text\n@note(key:value)\n").unwrap();
     assert_eq!(doc.body.len(), 1);
     match &doc.body[0] {
         Block::Paragraph(p) => {
@@ -28,7 +28,7 @@ fn an_element_on_a_continuation_line_stays_in_the_paragraph() {
     }
 
     // With the blank line, it is a block.
-    let doc = parse_file("text\n\n@note(key:value)\n").unwrap();
+    let doc = parse_document("text\n\n@note(key:value)\n").unwrap();
     assert_eq!(doc.body.len(), 2);
     match &doc.body[1] {
         Block::Element(el) => {
@@ -44,7 +44,7 @@ fn adjacent_element_lines_are_one_paragraph() {
     // An element is running text like any other: `@note{...}` then
     // `@memo{...}` on consecutive lines fold into one paragraph, with a soft
     // break between them. A blank line or a `;` is what makes them blocks.
-    let doc = parse_file("@note(type:#settings)\n@memo(key:value)\n").unwrap();
+    let doc = parse_document("@note(type:#settings)\n@memo(key:value)\n").unwrap();
     assert_eq!(doc.body.len(), 1);
     match &doc.body[0] {
         Block::Paragraph(p) => {
@@ -60,7 +60,7 @@ fn adjacent_element_lines_are_one_paragraph() {
         "@note(type:#settings)\n\n@memo(key:value)\n",
         "@note(type:#settings)\n;@memo(key:value)\n",
     ] {
-        let doc = parse_file(src).unwrap();
+        let doc = parse_document(src).unwrap();
         assert_eq!(doc.body.len(), 2, "{src:?}");
         assert!(matches!(&doc.body[0], Block::Element(_)), "{src:?}");
         assert!(matches!(&doc.body[1], Block::Element(_)), "{src:?}");
@@ -69,11 +69,11 @@ fn adjacent_element_lines_are_one_paragraph() {
 
 #[test]
 fn text_after_an_element_line_folds_into_it_unless_a_semicolon_breaks() {
-    let doc = parse_file("@note(a: 1)\ntext\n").unwrap();
+    let doc = parse_document("@note(a: 1)\ntext\n").unwrap();
     assert_eq!(doc.body.len(), 1);
     assert!(matches!(&doc.body[0], Block::Paragraph(p) if p.content.len() == 3));
 
-    let doc = parse_file("@note(a: 1)\n;text\n").unwrap();
+    let doc = parse_document("@note(a: 1)\n;text\n").unwrap();
     assert_eq!(doc.body.len(), 2);
     assert!(matches!(&doc.body[0], Block::Element(_)));
     assert!(matches!(&doc.body[1], Block::Paragraph(_)));
@@ -81,28 +81,28 @@ fn text_after_an_element_line_folds_into_it_unless_a_semicolon_breaks() {
 
 #[test]
 fn an_interpolation_is_a_block_only_when_it_stands_alone_on_its_line() {
-    let doc = parse_file("$(a)\n").unwrap();
-    assert!(matches!(&doc.body[0], Block::Interp(_)));
+    let doc = parse_document("$(a)\n").unwrap();
+    assert!(matches!(&doc.body[0], Block::Expr(_)));
 
     // Anything else on the line, or a following line that folds, makes it
     // running text.
     for src in ["$(a) text\n", "$(a) $(b)\n", "$(a)\n$(b)\n", "$(a)\ntext\n"] {
-        let doc = parse_file(src).unwrap();
+        let doc = parse_document(src).unwrap();
         assert_eq!(doc.body.len(), 1, "{src:?}");
         assert!(matches!(&doc.body[0], Block::Paragraph(_)), "{src:?}");
     }
 
-    let doc = parse_file(";$(a)\n;$(b)\n").unwrap();
+    let doc = parse_document(";$(a)\n;$(b)\n").unwrap();
     assert_eq!(doc.body.len(), 2);
-    assert!(doc.body.iter().all(|b| matches!(b, Block::Interp(_))));
+    assert!(doc.body.iter().all(|b| matches!(b, Block::Expr(_))));
 }
 
 #[test]
 fn a_declaration_after_an_element_line_is_an_error() {
-    let err = parse_file("@note(a: 1)\n::kind(config)\n").unwrap_err();
+    let err = parse_document("@note(a: 1)\n::kind(config)\n").unwrap_err();
     assert!(
         err.message
-            .contains("a declaration belongs at the top of the file")
+            .contains("an attribute belongs at the top of the document")
     );
 }
 
@@ -112,7 +112,7 @@ fn a_paragraph_does_not_swallow_a_following_fenced_code_block() {
     // after a paragraph line, with no blank line between them, is not
     // absorbed as lazy-continuation paragraph text; it starts its own
     // block.
-    let doc = parse_file("text\n```js\ncode\n```\n").unwrap();
+    let doc = parse_document("text\n```js\ncode\n```\n").unwrap();
     assert_eq!(doc.body.len(), 2);
     match (&doc.body[0], &doc.body[1]) {
         (Block::Paragraph(p), Block::Element(el)) => {
@@ -130,7 +130,7 @@ fn a_paragraph_does_not_swallow_a_following_thematic_break() {
     // thematic break itself isolates as its own block by default
     // (`docs/spec/syntax.tmt`'s `##[ 継続 ]`) -- `more` starts a third,
     // independent paragraph, not a continuation of the break.
-    let doc = parse_file("text\n---\nmore\n").unwrap();
+    let doc = parse_document("text\n---\nmore\n").unwrap();
     assert_eq!(doc.body.len(), 3);
     match (&doc.body[0], &doc.body[1], &doc.body[2]) {
         (Block::Paragraph(a), Block::Element(hr), Block::Paragraph(b)) => {
@@ -146,7 +146,7 @@ fn a_paragraph_does_not_swallow_a_following_thematic_break() {
 fn a_semicolon_at_the_start_of_a_line_breaks_the_paragraph() {
     // `;` opens a new block without a blank line, the way `-` opens a list
     // item: the line before it is not folded into the line after it.
-    let doc = parse_file("a\n;b\nc\n").unwrap();
+    let doc = parse_document("a\n;b\nc\n").unwrap();
     assert_eq!(doc.body.len(), 2);
     match (&doc.body[0], &doc.body[1]) {
         (Block::Paragraph(a), Block::Paragraph(b)) => {
@@ -162,7 +162,7 @@ fn a_semicolon_at_the_start_of_a_line_breaks_the_paragraph() {
 
 #[test]
 fn semicolons_stand_blocks_of_elements_side_by_side() {
-    let doc = parse_file(";@note(a: 1)\n;@memo(b: 2)\n").unwrap();
+    let doc = parse_document(";@note(a: 1)\n;@memo(b: 2)\n").unwrap();
     assert_eq!(doc.body.len(), 2);
     for (block, name) in doc.body.iter().zip(["note", "memo"]) {
         match block {
@@ -177,7 +177,7 @@ fn semicolons_stand_blocks_of_elements_side_by_side() {
 
 #[test]
 fn a_semicolon_inside_a_line_is_text() {
-    let doc = parse_file("a;b\n").unwrap();
+    let doc = parse_document("a;b\n").unwrap();
     assert_eq!(doc.body.len(), 1);
     match &doc.body[0] {
         Block::Paragraph(p) => assert_eq!(&p.content, &vec![Inline::Text("a;b".into())]),
@@ -187,7 +187,7 @@ fn a_semicolon_inside_a_line_is_text() {
 
 #[test]
 fn a_backslash_makes_a_semicolon_at_the_start_of_a_line_text() {
-    let doc = parse_file("a\n\\;b\n").unwrap();
+    let doc = parse_document("a\n\\;b\n").unwrap();
     assert_eq!(doc.body.len(), 1);
     match &doc.body[0] {
         Block::Paragraph(p) => {
@@ -201,7 +201,7 @@ fn a_backslash_makes_a_semicolon_at_the_start_of_a_line_text() {
 
 #[test]
 fn a_semicolon_breaks_a_pipe_run_paragraph_too() {
-    let doc = parse_file("@quote\n| a\n| ;b\n").unwrap();
+    let doc = parse_document("@quote\n| a\n| ;b\n").unwrap();
     let Block::Element(el) = &doc.body[0] else {
         panic!("expected an element, got {:?}", doc.body[0]);
     };
@@ -222,7 +222,7 @@ fn a_bare_name_alone_on_its_block_line_is_refused_whatever_follows() {
         "@memo\n;text\n",
         "@memo\n- item\n",
     ] {
-        let err = parse_file(src).expect_err(src);
+        let err = parse_document(src).expect_err(src);
         assert!(
             err.message.contains("needs a primary group"),
             "{src:?}: {}",
@@ -241,7 +241,7 @@ fn a_bare_name_with_more_around_it_is_text() {
         "text\n@memo\n",
         "@memo\n@other\n",
     ] {
-        let doc = parse_file(src).unwrap_or_else(|e| panic!("{src:?}: {e}"));
+        let doc = parse_document(src).unwrap_or_else(|e| panic!("{src:?}: {e}"));
         assert!(
             matches!(doc.body.as_slice(), [Block::Paragraph(p)]
                 if p.content.iter().all(|i| !matches!(i, Inline::Element(_)))),

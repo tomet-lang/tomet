@@ -66,7 +66,7 @@ fn check_set_conflicts(body: &Value, path: &[&str]) -> Result<(), EditError> {
             other => {
                 let kind = match other {
                     Value::Scalar(_) => "scalar",
-                    Value::Call(..) => "call",
+                    Value::Constructor(..) => "call",
                     Value::Element(_) => "element",
                     Value::Tuple(_) => "unnamed or mixed tuple",
                 };
@@ -295,7 +295,7 @@ fn diff_maps(
                 } else {
                     let path_refs: Vec<&str> = prefix.iter().map(String::as_str).collect();
                     let next_src = set_value(src, body, &path_refs, target_val)?;
-                    let parsed = tomet_ast_parser::parse_cotomet_file(&next_src)?;
+                    let parsed = tomet_ast_parser::parse_cotomet_document(&next_src)?;
                     *src = next_src;
                     *body = parsed.body;
                 }
@@ -303,7 +303,7 @@ fn diff_maps(
             None => {
                 let path_refs: Vec<&str> = prefix.iter().map(String::as_str).collect();
                 let next_src = set_value(src, body, &path_refs, target_val)?;
-                let parsed = tomet_ast_parser::parse_cotomet_file(&next_src)?;
+                let parsed = tomet_ast_parser::parse_cotomet_document(&next_src)?;
                 *src = next_src;
                 *body = parsed.body;
             }
@@ -325,7 +325,7 @@ fn diff_maps(
             prefix.push(key);
             let path_refs: Vec<&str> = prefix.iter().map(String::as_str).collect();
             if let Some(next_src) = remove_key(src, &path_refs)? {
-                let parsed = tomet_ast_parser::parse_cotomet_file(&next_src)?;
+                let parsed = tomet_ast_parser::parse_cotomet_document(&next_src)?;
                 *src = next_src;
                 *body = parsed.body;
             }
@@ -352,7 +352,7 @@ fn values_equivalent(a: &Value, b: &Value) -> bool {
                     ea.key() == eb.key() && values_equivalent(ea.value(), eb.value())
                 })
         }
-        (Value::Call(na, aa), Value::Call(nb, ab)) => {
+        (Value::Constructor(na, aa), Value::Constructor(nb, ab)) => {
             na == nb
                 && aa.len() == ab.len()
                 && aa.entries().zip(ab.entries()).all(|(ea, eb)| {

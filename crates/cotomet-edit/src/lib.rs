@@ -5,7 +5,7 @@
 //!
 //! [`Document`] parses `.ctmt` source text into a lossless CST
 //! ([`tomet_cst_parser::parse_cst_data_file`]) validated by the pure cotomet
-//! AST parser ([`tomet_ast_parser::parse_cotomet_file`]), and performs targeted
+//! AST parser ([`tomet_ast_parser::parse_cotomet_document`]), and performs targeted
 //! in-place edits that preserve leading `::declaration` headers, comments, blank
 //! lines, indentation, and formatting of untouched entries byte-for-byte.
 //!
@@ -107,7 +107,7 @@ impl Document {
     ///
     /// Preserves the input source text byte-identically (`Document::parse(src)?.as_str() == src`).
     pub fn parse(src: &str) -> Result<Self, EditError> {
-        let file = tomet_ast_parser::parse_cotomet_file(src)?;
+        let file = tomet_ast_parser::parse_cotomet_document(src)?;
         Ok(Self {
             src: src.to_string(),
             body: file.body,
@@ -148,7 +148,7 @@ impl Document {
     /// if any strict prefix of `path` is bound to a non-map value.
     pub fn set(&mut self, path: &[&str], value: Value) -> Result<(), EditError> {
         let next_src = edit::set_value(&self.src, &self.body, path, &value)?;
-        let file = tomet_ast_parser::parse_cotomet_file(&next_src)?;
+        let file = tomet_ast_parser::parse_cotomet_document(&next_src)?;
         self.src = next_src;
         self.body = file.body;
         Ok(())
@@ -164,7 +164,7 @@ impl Document {
         let Some(next_src) = edit::remove_key(&self.src, path)? else {
             return Ok(false);
         };
-        let file = tomet_ast_parser::parse_cotomet_file(&next_src)?;
+        let file = tomet_ast_parser::parse_cotomet_document(&next_src)?;
         self.src = next_src;
         self.body = file.body;
         Ok(true)

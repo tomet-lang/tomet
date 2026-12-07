@@ -39,7 +39,7 @@ fn a_bracket_value_parses_as_block_content_not_a_list() {
 }
 
 /// `@name(...)` in a value position parses to `Value::Element`, not
-/// the inert `Value::Call` `list(...)`/`enum(...)` use -- the `@`
+/// the inert `Value::Constructor` `list(...)`/`enum(...)` use -- the `@`
 /// is what says "a real, classifiable element", and `try_parse_call`
 /// never matches it anyway (`@` isn't a name-start character).
 #[test]
@@ -185,7 +185,7 @@ fn a_bare_paren_group_is_a_sequence() {
 fn a_list_call_is_not_a_sequence() {
     assert_eq!(
         parse_value("list(card)").unwrap(),
-        Value::Call(
+        Value::Constructor(
             "list".into(),
             Tuple::from_unnamed(vec![Value::Scalar(Scalar::Text("card".into()))])
         )
@@ -194,7 +194,7 @@ fn a_list_call_is_not_a_sequence() {
         parse_value("type: list(string)").unwrap(),
         Value::Tuple(Tuple::from_named(vec![(
             "type".into(),
-            Value::Call(
+            Value::Constructor(
                 "list".into(),
                 Tuple::from_unnamed(vec![Value::Scalar(Scalar::Text("string".into()))])
             )
@@ -235,13 +235,13 @@ fn a_sequence_is_a_whole_value() {
 }
 
 /// The parser resolves exactly the literal constructors (`string`,
-/// `int`, `float`); any other callee is left as an inert `Value::Call` for
+/// `int`, `float`); any other callee is left as an inert `Value::Constructor` for
 /// `tomet-semantics` to judge.
 #[test]
 fn only_the_literal_constructors_are_resolved() {
     assert_eq!(
         parse_value("enum(card)").unwrap(),
-        Value::Call(
+        Value::Constructor(
             "enum".into(),
             Tuple::from_unnamed(vec![Value::Scalar(Scalar::Text("card".into()))])
         )
@@ -351,11 +351,11 @@ fn a_quoted_string_without_a_colon_is_still_a_value() {
 #[test]
 fn a_repeated_key_is_an_error_in_args_and_in_a_group() {
     for src in ["::meta(a: 1, a: 2)\n", "@memo(){\n  a: 1\n  a: 2\n}\n"] {
-        let err = parse_file(src).unwrap_err().to_string();
+        let err = parse_document(src).unwrap_err().to_string();
         assert!(err.contains("duplicate key `a`"), "{src:?}: {err}");
     }
     for src in ["::meta(a: 1, b: 2)\n", "@memo(){\n  a: 1\n  b: 2\n}\n"] {
-        assert!(parse_file(src).is_ok(), "{src:?}");
+        assert!(parse_document(src).is_ok(), "{src:?}");
     }
 }
 
@@ -444,7 +444,7 @@ fn a_number_reading_would_change_keeps_its_text_in_an_argument() {
             Value::Scalar(Scalar::Text("2026-10-25".into())),
         ),
     ] {
-        let doc = parse_file(&format!("@x({src})\n")).unwrap();
+        let doc = parse_document(&format!("@x({src})\n")).unwrap();
         let Some(Block::Element(el)) = doc.body.first() else {
             panic!("{src}: expected an element, got {:?}", doc.body);
         };
@@ -460,7 +460,7 @@ fn parse_value_accepts_interpolation_with_span() {
         panic!("expected a tuple, got {:?}", file);
     };
     assert_eq!(entries.len(), 1);
-    let Some(Value::Interp(interp)) = entries.get("key") else {
+    let Some(Value::Expr(interp)) = entries.get("key") else {
         panic!("expected an interpolation, got {:?}", entries.get("key"));
     };
     assert_eq!(interp.span.start, 5);
@@ -471,7 +471,7 @@ fn parse_value_accepts_interpolation_with_span() {
     let Value::Tuple(entries2) = file2 else {
         panic!("expected a tuple");
     };
-    let Some(Value::Interp(interp2)) = entries2.get("key") else {
+    let Some(Value::Expr(interp2)) = entries2.get("key") else {
         panic!("expected an interpolation");
     };
     assert_eq!(interp2.span.start, 5);

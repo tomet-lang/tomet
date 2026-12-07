@@ -16,7 +16,7 @@
 //!   | and write `.cache.ctmt` documents (`::kind(cache)`, `key`, `value`,
 //!   | optional `meta`).
 //! - (AST Extraction)
-//!   | [`collect_cache_requests`] walks a parsed [`tomet_ast::File`] to extract
+//!   | [`collect_cache_requests`] walks a parsed [`tomet_ast::Document`] to extract
 //!   | all `$cache.<kind>(key, local: ..., inputs: ...)` calls as
 //!   | [`LocatedCacheRequest`]s.
 

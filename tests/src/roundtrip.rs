@@ -55,10 +55,10 @@ fn formatting_does_not_change_the_parsed_document() {
         let key = rel.to_string_lossy().replace('\\', "/");
         let known = KNOWN_FORMAT_CHANGES_DOCUMENT.contains(&key.as_str());
 
-        let before = tomet_ast_parser::parse_file(&src)
+        let before = tomet_ast_parser::parse_document(&src)
             .unwrap_or_else(|e| panic!("{key} failed to parse: {e}"));
         let formatted = tomet_formatter::format_source(&src);
-        let after = tomet_ast_parser::parse_file(&formatted)
+        let after = tomet_ast_parser::parse_document(&formatted)
             .unwrap_or_else(|e| panic!("{key} failed to parse after formatting: {e}"));
 
         match (before == after, known) {
@@ -90,7 +90,7 @@ fn a_paragraph_separator_does_not_change_the_parsed_document() {
 
     let mut changed_by = [0usize; 2];
     for (rel, src) in parseable_corpus() {
-        let before = tomet_ast_parser::parse_file(&src)
+        let before = tomet_ast_parser::parse_document(&src)
             .unwrap_or_else(|e| panic!("{} failed to parse: {e}", rel.display()));
         for (i, separator) in [ParagraphSeparator::Blank, ParagraphSeparator::Semicolon]
             .into_iter()
@@ -104,7 +104,7 @@ fn a_paragraph_separator_does_not_change_the_parsed_document() {
                 ..Default::default()
             };
             let once = tomet_formatter::format_source_with_config(&src, &config);
-            let after = tomet_ast_parser::parse_file(&once).unwrap_or_else(|e| {
+            let after = tomet_ast_parser::parse_document(&once).unwrap_or_else(|e| {
                 panic!("{} failed to parse after {separator:?}: {e}", rel.display())
             });
             assert!(
@@ -149,10 +149,10 @@ fn aligning_values_does_not_change_the_parsed_document() {
     };
     let mut changed = 0;
     for (rel, src) in parseable_corpus() {
-        let before = tomet_ast_parser::parse_file(&src)
+        let before = tomet_ast_parser::parse_document(&src)
             .unwrap_or_else(|e| panic!("{} failed to parse: {e}", rel.display()));
         let once = tomet_formatter::format_source_with_config(&src, &config);
-        let after = tomet_ast_parser::parse_file(&once)
+        let after = tomet_ast_parser::parse_document(&once)
             .unwrap_or_else(|e| panic!("{} failed to parse after aligning: {e}", rel.display()));
         assert!(
             before == after,
@@ -187,10 +187,10 @@ fn collapsing_closing_parens_does_not_change_the_parsed_document() {
         };
         let mut changed = 0;
         for (rel, src) in parseable_corpus() {
-            let before = tomet_ast_parser::parse_file(&src)
+            let before = tomet_ast_parser::parse_document(&src)
                 .unwrap_or_else(|e| panic!("{} failed to parse: {e}", rel.display()));
             let once = tomet_formatter::format_source_with_config(&src, &config);
-            let after = tomet_ast_parser::parse_file(&once).unwrap_or_else(|e| {
+            let after = tomet_ast_parser::parse_document(&once).unwrap_or_else(|e| {
                 panic!(
                     "{} failed to parse after collapsing closing parens ({style:?}): {e}",
                     rel.display()
@@ -233,10 +233,10 @@ fn multiline_commas_do_not_change_the_parsed_document() {
         };
         let mut changed = 0;
         for (rel, src) in parseable_corpus() {
-            let before = tomet_ast_parser::parse_file(&src)
+            let before = tomet_ast_parser::parse_document(&src)
                 .unwrap_or_else(|e| panic!("{} failed to parse: {e}", rel.display()));
             let once = tomet_formatter::format_source_with_config(&src, &config);
-            let after = tomet_ast_parser::parse_file(&once).unwrap_or_else(|e| {
+            let after = tomet_ast_parser::parse_document(&once).unwrap_or_else(|e| {
                 panic!(
                     "{} failed to parse after multiline comma formatting ({style:?}): {e}",
                     rel.display()
@@ -280,10 +280,10 @@ fn section_blank_lines_do_not_change_the_parsed_document() {
             };
             let mut changed = 0;
             for (rel, src) in parseable_corpus() {
-                let before = tomet_ast_parser::parse_file(&src)
+                let before = tomet_ast_parser::parse_document(&src)
                     .unwrap_or_else(|e| panic!("{} failed to parse: {e}", rel.display()));
                 let once = tomet_formatter::format_source_with_config(&src, &config);
-                let after = tomet_ast_parser::parse_file(&once).unwrap_or_else(|e| {
+                let after = tomet_ast_parser::parse_document(&once).unwrap_or_else(|e| {
                     panic!(
                         "{} failed to parse after heading blank formatting ({before_opt:?}, {after_opt:?}): {e}",
                         rel.display()
@@ -330,10 +330,10 @@ fn declaration_blank_lines_do_not_change_the_parsed_document() {
             };
             let mut changed = 0;
             for (rel, src) in parseable_corpus() {
-                let before = tomet_ast_parser::parse_file(&src)
+                let before = tomet_ast_parser::parse_document(&src)
                     .unwrap_or_else(|e| panic!("{} failed to parse: {e}", rel.display()));
                 let once = tomet_formatter::format_source_with_config(&src, &config);
-                let after = tomet_ast_parser::parse_file(&once).unwrap_or_else(|e| {
+                let after = tomet_ast_parser::parse_document(&once).unwrap_or_else(|e| {
                     panic!(
                         "{} failed to parse after declaration blank formatting ({between_opt:?}, {after_opt:?}): {e}",
                         rel.display()
@@ -377,10 +377,10 @@ fn laying_out_content_does_not_change_the_parsed_document() {
         config.format.callout_content_style = Some(layout);
         config.format.list_multiline_style_content = Some(layout);
         for (rel, src) in parseable_corpus() {
-            let before = tomet_ast_parser::parse_file(&src)
+            let before = tomet_ast_parser::parse_document(&src)
                 .unwrap_or_else(|e| panic!("{} failed to parse: {e}", rel.display()));
             let once = tomet_formatter::format_source_with_config(&src, &config);
-            let after = tomet_ast_parser::parse_file(&once).unwrap_or_else(|e| {
+            let after = tomet_ast_parser::parse_document(&once).unwrap_or_else(|e| {
                 panic!("{} failed to parse after {layout:?}: {e}", rel.display())
             });
             assert!(
@@ -422,10 +422,10 @@ fn spacing_a_section_and_a_link_does_not_change_the_parsed_document() {
             tomet_style::ColonSpacing::Spaced
         });
         for (rel, src) in parseable_corpus() {
-            let before = tomet_ast_parser::parse_file(&src)
+            let before = tomet_ast_parser::parse_document(&src)
                 .unwrap_or_else(|e| panic!("{} failed to parse: {e}", rel.display()));
             let once = tomet_formatter::format_source_with_config(&src, &config);
-            let after = tomet_ast_parser::parse_file(&once).unwrap_or_else(|e| {
+            let after = tomet_ast_parser::parse_document(&once).unwrap_or_else(|e| {
                 panic!(
                     "{} failed to parse after spacing ({on}): {e}",
                     rel.display()
@@ -463,10 +463,10 @@ fn laying_out_meta_does_not_change_the_parsed_document() {
         config.meta.field_layout = Some(layout);
         config.format.map_align_values = true;
         for (rel, src) in parseable_corpus() {
-            let before = tomet_ast_parser::parse_file(&src)
+            let before = tomet_ast_parser::parse_document(&src)
                 .unwrap_or_else(|e| panic!("{} failed to parse: {e}", rel.display()));
             let once = tomet_formatter::format_source_with_config(&src, &config);
-            let after = tomet_ast_parser::parse_file(&once).unwrap_or_else(|e| {
+            let after = tomet_ast_parser::parse_document(&once).unwrap_or_else(|e| {
                 panic!("{} failed to parse after {layout:?}: {e}", rel.display())
             });
             assert!(
@@ -498,10 +498,10 @@ fn printed_source_parses() {
     // same meaning. What the printer actually emits is pinned by
     // the snapshot test instead.
     for (rel, src) in parseable_corpus() {
-        let doc = tomet_ast_parser::parse_file(&src)
+        let doc = tomet_ast_parser::parse_document(&src)
             .unwrap_or_else(|e| panic!("{} failed to parse: {e}", rel.display()));
         let printed = tomet_printer::document_to_tm(&doc);
-        tomet_ast_parser::parse_file(&printed).unwrap_or_else(|e| {
+        tomet_ast_parser::parse_document(&printed).unwrap_or_else(|e| {
             panic!(
                 "{} failed to reparse after printing: {e}\n--- printed ---\n{printed}",
                 rel.display()
@@ -567,8 +567,8 @@ fn parses_the_repo_spec_examples() {
     // Kept as its own named test (moved from `tomet-syntax-parser`) so a
     // failure points at the two hand-picked documents that exercise the
     // widest slice of the grammar, rather than at the whole corpus.
-    tomet_ast_parser::parse_file(&read_fixture(Path::new("readme.tmt"))).unwrap();
-    tomet_ast_parser::parse_file(&read_fixture(Path::new("examples/image.meta.tmt"))).unwrap();
+    tomet_ast_parser::parse_document(&read_fixture(Path::new("readme.tmt"))).unwrap();
+    tomet_ast_parser::parse_document(&read_fixture(Path::new("examples/image.meta.tmt"))).unwrap();
 }
 
 // ---------------------------------------------------------------------
@@ -624,7 +624,7 @@ fn cst_sections_match_the_ast_across_the_corpus() {
     // form is added to one and not the other, the levels they report for
     // the same source disagree.
     for (rel, src) in parseable_corpus() {
-        let doc = tomet_ast_parser::parse_file(&src).expect("parseable corpus parses");
+        let doc = tomet_ast_parser::parse_document(&src).expect("parseable corpus parses");
         let mut expected = Vec::new();
         ast_section_levels(&doc.body, &mut expected);
 
@@ -667,10 +667,10 @@ fn a_hole_survives_print_and_parse() {
         "@meta(){ type: <?(kind)> }",
         "--out <PATH> and Vec<T>",
     ] {
-        let before = tomet_ast_parser::parse_file(src)
+        let before = tomet_ast_parser::parse_document(src)
             .unwrap_or_else(|e| panic!("`{src}` failed to parse: {e}"));
         let printed = tomet_printer::document_to_tm(&before);
-        let after = tomet_ast_parser::parse_file(&printed).unwrap_or_else(|e| {
+        let after = tomet_ast_parser::parse_document(&printed).unwrap_or_else(|e| {
             panic!("`{src}` printed as `{printed}`, which fails to parse: {e}")
         });
         assert_eq!(
@@ -692,7 +692,7 @@ fn a_hole_survives_print_and_parse() {
 #[test]
 fn the_printer_writes_text_the_formatter_leaves_as_it_is() {
     for (rel, src) in parseable_corpus() {
-        let doc = tomet_ast_parser::parse_file(&src)
+        let doc = tomet_ast_parser::parse_document(&src)
             .unwrap_or_else(|e| panic!("{} failed to parse: {e}", rel.display()));
         let printed = tomet_printer::document_to_tm(&doc);
         assert_eq!(

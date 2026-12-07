@@ -1,6 +1,6 @@
 //! Schema extraction and validation for cotomet blueprints (`.blueprint.ctmt`).
 //!
-//! A `.blueprint.ctmt` document is a [`File<Value>`] declaring `::kind(blueprint)` and
+//! A `.blueprint.ctmt` document is a [`Document<Value>`] declaring `::kind(blueprint)` and
 //! `::blueprint(<target-kind>)`. It describes the allowed shape of target `.ctmt` documents:
 //!
 //! - **Header attributes** (`header_attrs`): non-standard header declarations (such as
@@ -16,7 +16,7 @@
 
 use std::fmt;
 
-use tomet_ast::{EntryKey, File, Tuple, Value};
+use tomet_ast::{EntryKey, Document, Tuple, Value};
 use tomet_scalar::Scalar;
 use tomet_semantics::{Bindings, DeclKind, ElementKind, classify_declaration_lenient};
 use tomet_span::Span;
@@ -205,17 +205,17 @@ impl fmt::Display for TupleSchema {
     }
 }
 
-/// Extracts a [`CtmtBlueprintSchema`] from a `.blueprint.ctmt` [`File<Value>`].
+/// Extracts a [`CtmtBlueprintSchema`] from a `.blueprint.ctmt` [`Document<Value>`].
 ///
 /// Returns `None` if the document has no `::blueprint(...)` declaration.
-pub fn extract_ctmt_blueprint_schema(blueprint: &File<Value>) -> Option<CtmtBlueprintSchema> {
+pub fn extract_ctmt_blueprint_schema(blueprint: &Document<Value>) -> Option<CtmtBlueprintSchema> {
     let mut ignored = Vec::new();
     extract_ctmt_schema_with_errors(blueprint, &mut ignored)
 }
 
-/// Validates a `.blueprint.ctmt` document itself: checks that all `TypeSeat`s decode cleanly
+/// Validates a `.blueprint.ctmt` document itself: checks that all `TypeSlot`s decode cleanly
 /// and that any referenced constructors (`ns.name`) exist in `bindings`.
-pub fn validate_ctmt_blueprint(blueprint: &File<Value>, bindings: &Bindings) -> Vec<Diagnostic> {
+pub fn validate_ctmt_blueprint(blueprint: &Document<Value>, bindings: &Bindings) -> Vec<Diagnostic> {
     let mut errors = Vec::new();
     let Some(schema) = extract_ctmt_schema_with_errors(blueprint, &mut errors) else {
         return errors;
@@ -229,8 +229,8 @@ pub fn validate_ctmt_blueprint(blueprint: &File<Value>, bindings: &Bindings) -> 
 
 /// Validates a target `.ctmt` document against a `.blueprint.ctmt` file.
 pub fn validate_ctmt_against_blueprint(
-    doc: &File<Value>,
-    blueprint: &File<Value>,
+    doc: &Document<Value>,
+    blueprint: &Document<Value>,
     bindings: &Bindings,
 ) -> Vec<Diagnostic> {
     let Some(schema) = extract_ctmt_blueprint_schema(blueprint) else {
@@ -241,7 +241,7 @@ pub fn validate_ctmt_against_blueprint(
 
 /// Validates a target `.ctmt` document against an extracted [`CtmtBlueprintSchema`].
 pub fn validate_ctmt_against_schema(
-    doc: &File<Value>,
+    doc: &Document<Value>,
     schema: &CtmtBlueprintSchema,
     bindings: &Bindings,
 ) -> Vec<Diagnostic> {
@@ -314,10 +314,10 @@ pub fn validate_ctmt_against_schema(
     errors
 }
 
-fn declaration_value(decl: &tomet_ast::Declaration) -> Value {
+fn declaration_value(decl: &tomet_ast::Attribute) -> Value {
     if let Some(args) = &decl.data.args {
         Value::Tuple(args.clone())
-    } else if let Some(group) = &decl.data.value {
+    } else if let Some(group) = &decl.data.meta {
         Value::Tuple(group.as_data())
     } else {
         Value::Tuple(Tuple::default())
@@ -325,7 +325,7 @@ fn declaration_value(decl: &tomet_ast::Declaration) -> Value {
 }
 
 fn extract_ctmt_schema_with_errors(
-    blueprint: &File<Value>,
+    blueprint: &Document<Value>,
     errors: &mut Vec<Diagnostic>,
 ) -> Option<CtmtBlueprintSchema> {
     let mut target_kind = "unknown".to_string();
@@ -386,7 +386,7 @@ fn extract_ctmt_schema_with_errors(
 
 fn extract_value_schema(val: &Value, span: Span, errors: &mut Vec<Diagnostic>) -> ValueSchema {
     match val {
-        Value::TypeSeat(seat) => match SeatSpec::from_type_seat(seat) {
+        Value::TypeSlot(seat) => match SeatSpec::from_type_seat(seat) {
             Ok(spec) => ValueSchema::Seat(spec),
             Err(reason) => {
                 errors.push(Diagnostic::InvalidTypeSeat {
@@ -401,7 +401,7 @@ fn extract_value_schema(val: &Value, span: Span, errors: &mut Vec<Diagnostic>) -
             ValueSchema::Tuple(Box::new(extract_tuple_schema(tuple, span, errors)))
         }
         Value::Scalar(s) => ValueSchema::Literal(s.clone()),
-        Value::Call(head, args) => ValueSchema::LiteralCall {
+        Value::Constructor(head, args) => ValueSchema::LiteralCall {
             head: head.clone(),
             args: args.clone(),
         },
@@ -435,7 +435,7 @@ fn extract_tuple_schema(tuple: &Tuple, span: Span, errors: &mut Vec<Diagnostic>)
                     },
                 ));
             }
-            Some(EntryKey::TypeSeat(seat)) => {
+            Some(EntryKey::TypeSlot(seat)) => {
                 let val_schema = extract_value_schema(entry.value(), seat.span, errors);
                 match SeatSpec::from_type_seat(seat) {
                     Ok(key_spec) => {
@@ -833,7 +833,7 @@ fn validate_value(
             }
         }
         ValueSchema::LiteralCall { head, args } => {
-            if !matches!(val, Value::Call(h, a) if h == head && a == args) {
+            if !matches!(val, Value::Constructor(h, a) if h == head && a == args) {
                 errors.push(Diagnostic::InvalidBlueprintValue {
                     path: display_path(path),
                     expected: format!("`{head}(...)`"),
@@ -861,7 +861,7 @@ fn validate_seat(
         SeatType::Builtin(ty) => matches_builtin_type(ty, val),
         SeatType::Constructor { namespace, name } => matches!(
             val,
-            Value::Call(head, _) if matches_constructor(head, namespace, name, bindings)
+            Value::Constructor(head, _) if matches_constructor(head, namespace, name, bindings)
         ),
         SeatType::Enum(variants) => variants
             .iter()
@@ -893,7 +893,7 @@ fn matches_enum_variant(
         EnumVariant::Literal(expected) => matches!(val, Value::Scalar(s) if s == expected),
         EnumVariant::Constructor { namespace, name } => matches!(
             val,
-            Value::Call(head, _) if matches_constructor(head, namespace, name, bindings)
+            Value::Constructor(head, _) if matches_constructor(head, namespace, name, bindings)
         ),
         EnumVariant::Type(ty) => matches_builtin_type(ty, val),
         EnumVariant::Enum(nested) => nested
@@ -957,12 +957,12 @@ mod tests {
     use super::*;
     use tomet_semantics::Vocabulary;
 
-    fn parse_ctmt(src: &str) -> File<Value> {
-        tomet_ast_parser::parse_data_file(src).expect("valid .ctmt")
+    fn parse_ctmt(src: &str) -> Document<Value> {
+        tomet_ast_parser::parse_data_document(src).expect("valid .ctmt")
     }
 
     fn catasto_vocab() -> Vocabulary {
-        let doc = tomet_ast_parser::parse_file(
+        let doc = tomet_ast_parser::parse_document(
             r#"::kind(vocabulary)
 ::vocabulary(catasto)
 
@@ -1297,7 +1297,7 @@ ports: (
     }
 
     fn catasto_extended_vocab() -> Vocabulary {
-        let doc = tomet_ast_parser::parse_file(
+        let doc = tomet_ast_parser::parse_document(
             r#"::kind(vocabulary)
 ::vocabulary(catasto)
 
@@ -1878,7 +1878,7 @@ rule: (<$string>, (strict: <$bool(optional: true)>))
     #[test]
     fn scope_formatted_blueprint_with_nested_scopes_and_dynamic_keys_roundtrips() {
         let shelf_vocab = Vocabulary::from_file(
-            &tomet_ast_parser::parse_file(
+            &tomet_ast_parser::parse_document(
                 r#"::kind(vocabulary)
 ::vocabulary(shelf)
 

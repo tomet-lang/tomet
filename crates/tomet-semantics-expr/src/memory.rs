@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
-use tomet_ast::{Block, File, Tuple};
+use tomet_ast::{Block, Document, Tuple};
 
 use super::context::{CacheRequest, PreparedBlocks, Resolver};
 use super::error::EvalError;
@@ -16,7 +16,7 @@ use super::value::{DirRef, DocRef, EvalValue};
 /// resolver, which knows the settings, is what gives the typed view.
 #[derive(Default)]
 pub struct MemoryResolver {
-    docs: BTreeMap<String, Arc<File>>,
+    docs: BTreeMap<String, Arc<Document>>,
     sources: BTreeMap<String, String>,
     cache: BTreeMap<(String, String, bool), EvalValue>,
     cache_requests: Mutex<Vec<CacheRequest>>,
@@ -28,7 +28,7 @@ impl MemoryResolver {
     }
 
     /// Adds an already parsed document at `path`.
-    pub fn with_document(mut self, path: &str, doc: Arc<File>) -> Self {
+    pub fn with_document(mut self, path: &str, doc: Arc<Document>) -> Self {
         self.docs.insert(path.to_string(), doc);
         self
     }
@@ -39,7 +39,7 @@ impl MemoryResolver {
         path: &str,
         source: &str,
     ) -> Result<Self, tomet_ast_parser::Error> {
-        let doc = tomet_ast_parser::parse_file(source)?;
+        let doc = tomet_ast_parser::parse_document(source)?;
         self.docs.insert(path.to_string(), Arc::new(doc));
         self.sources.insert(path.to_string(), source.to_string());
         Ok(self)
@@ -77,7 +77,7 @@ impl MemoryResolver {
 }
 
 impl Resolver for MemoryResolver {
-    fn document(&self, doc: &DocRef) -> Result<Arc<File>, String> {
+    fn document(&self, doc: &DocRef) -> Result<Arc<Document>, String> {
         self.docs
             .get(&doc.0)
             .cloned()

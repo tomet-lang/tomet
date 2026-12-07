@@ -6,8 +6,8 @@
 //! one sent, and `==` ignores spans, so each test also says that serializing the read-back
 //! document again gives the same text: that holds a span, a key's kind and an entry's place too.
 
-use tomet_ast::{File, Value};
-use tomet_ast_parser::{parse_data_file, parse_file, parse_value};
+use tomet_ast::{Document, Value};
+use tomet_ast_parser::{parse_data_document, parse_document, parse_value};
 use tomet_tests::parseable_corpus;
 
 /// `value` written and read back: equal, and writing it again says the same thing. The value read
@@ -36,10 +36,10 @@ macro_rules! wire {
 fn every_document_of_the_corpus_reads_back_as_itself() {
     for (rel, src) in parseable_corpus() {
         let doc =
-            parse_file(&src).unwrap_or_else(|e| panic!("{} does not parse: {e}", rel.display()));
+            parse_document(&src).unwrap_or_else(|e| panic!("{} does not parse: {e}", rel.display()));
         let written =
             serde_json::to_string(&doc).unwrap_or_else(|e| panic!("{}: {e}", rel.display()));
-        let read: File = serde_json::from_str(&written)
+        let read: Document = serde_json::from_str(&written)
             .unwrap_or_else(|e| panic!("{} does not read back: {e}", rel.display()));
         assert_eq!(
             read,
@@ -67,8 +67,8 @@ fn every_data_file_of_the_corpus_reads_back_as_itself() {
             continue;
         }
         let src = std::fs::read_to_string(&path).unwrap();
-        let doc = parse_data_file(&src).unwrap_or_else(|e| panic!("{name} does not parse: {e}"));
-        round_trip!(File<Value>, &doc);
+        let doc = parse_data_document(&src).unwrap_or_else(|e| panic!("{name} does not parse: {e}"));
+        round_trip!(Document<Value>, &doc);
         checked += 1;
     }
     assert!(checked > 0, "no `ok-*.ctmt` fixture found in {dir:?}");
@@ -92,18 +92,18 @@ fn what_used_to_share_a_shape_is_told_apart() {
   "<$int>": quoted,
 )
 "#;
-    let doc = parse_file(source).expect("parses");
-    let doc = round_trip!(File, &doc);
+    let doc = parse_document(source).expect("parses");
+    let doc = round_trip!(Document, &doc);
     let tomet_ast::Block::Element(el) = &doc.body[0] else {
         panic!("an element");
     };
     let args = el.data.args.as_ref().expect("args");
     let value = |key: &str| args.get(key).unwrap_or_else(|| panic!("no `{key}`"));
 
-    assert!(matches!(value("call"), Value::Call(name, _) if name == "enum"));
+    assert!(matches!(value("call"), Value::Constructor(name, _) if name == "enum"));
     assert!(matches!(value("spelled"), Value::Tuple(_)));
-    assert!(matches!(value("interp"), Value::Interp(_)));
-    assert!(matches!(value("seat"), Value::TypeSeat(_)));
+    assert!(matches!(value("interp"), Value::Expr(_)));
+    assert!(matches!(value("seat"), Value::TypeSlot(_)));
     assert!(matches!(value("hole"), Value::Hole(_)));
     assert!(matches!(value("element"), Value::Element(_)));
     assert!(matches!(value("blocks"), Value::Blocks(b) if b.len() == 1));
@@ -118,8 +118,17 @@ fn what_used_to_share_a_shape_is_told_apart() {
     assert_eq!(
         tags,
         [
-            "Call", "Tuple", "Interp", "TypeSeat", "Hole", "Element", "Blocks", "Blocks", "Tuple",
-            "Scalar", "Scalar"
+            "Constructor",
+            "Tuple",
+            "Expr",
+            "TypeSlot",
+            "Hole",
+            "Element",
+            "Blocks",
+            "Blocks",
+            "Tuple",
+            "Scalar",
+            "Scalar"
         ]
     );
     assert_ne!(wire!(value("call")), wire!(value("spelled")));
@@ -133,15 +142,15 @@ fn what_used_to_share_a_shape_is_told_apart() {
         .iter()
         .map(|e| e["key"].clone())
         .collect();
-    assert!(keys[9]["TypeSeat"].is_object(), "{:?}", keys[9]);
+    assert!(keys[9]["TypeSlot"].is_object(), "{:?}", keys[9]);
     assert_eq!(keys[10], serde_json::json!({"Name": "<$int>"}));
 }
 
 #[test]
 fn auto_and_a_number_as_written_reach_the_wire_and_back() {
-    let doc = parse_file("::meta(auto: auto, kept: 1.10, e: 1e3, big: 123456789012345678901234567890, i: 1, f: 1.5)\n")
+    let doc = parse_document("::meta(auto: auto, kept: 1.10, e: 1e3, big: 123456789012345678901234567890, i: 1, f: 1.5)\n")
         .expect("parses");
-    let doc = round_trip!(File, &doc);
+    let doc = round_trip!(Document, &doc);
     let args = doc.header[0].data.args.as_ref().expect("args");
     let scalar = |key: &str| wire!(args.get(key).unwrap())["Scalar"].clone();
     assert_eq!(scalar("auto"), serde_json::json!("Auto"));
@@ -199,11 +208,11 @@ mod plain {
             ("a: auto\n", tomet_ast::NotPlainReason::Auto, "a"),
             (
                 "a: (1, enum(1, 2))\n",
-                tomet_ast::NotPlainReason::Call,
+                tomet_ast::NotPlainReason::Constructor,
                 "a.1",
             ),
-            ("a: {$ y }\n", tomet_ast::NotPlainReason::Interp, "a"),
-            ("a: <$int>\n", tomet_ast::NotPlainReason::TypeSeat, "a"),
+            ("a: {$ y }\n", tomet_ast::NotPlainReason::Expr, "a"),
+            ("a: <$int>\n", tomet_ast::NotPlainReason::TypeSlot, "a"),
             ("a: <?m>\n", tomet_ast::NotPlainReason::Hole, "a"),
             (
                 "a: @doc.icon(\"t\")\n",
@@ -213,7 +222,7 @@ mod plain {
             ("a: [ text ]\n", tomet_ast::NotPlainReason::Blocks, "a"),
             (
                 "a: (<$int>: 1)\n",
-                tomet_ast::NotPlainReason::TypeSeatKey,
+                tomet_ast::NotPlainReason::TypeSlotKey,
                 "a",
             ),
         ] {
@@ -231,7 +240,7 @@ mod plain {
         let Value::Tuple(t) = round_trip!(Value, &value) else {
             panic!("a tuple")
         };
-        assert!(matches!(t.get("a"), Some(Value::Call(..))));
+        assert!(matches!(t.get("a"), Some(Value::Constructor(..))));
     }
 }
 
@@ -240,8 +249,8 @@ mod plain {
 #[test]
 fn a_tuple_has_the_span_it_is_written_at_or_none() {
     let source = "@x(1, a: (2, 3), c: enum(4))\n\nhttps://example.com\n";
-    let doc = parse_file(source).expect("parses");
-    let doc = round_trip!(File, &doc);
+    let doc = parse_document(source).expect("parses");
+    let doc = round_trip!(Document, &doc);
     let tomet_ast::Block::Element(el) = &doc.body[0] else {
         panic!("an element");
     };
@@ -256,7 +265,7 @@ fn a_tuple_has_the_span_it_is_written_at_or_none() {
     };
     assert_eq!(text_of(inner), "(2, 3)");
     // The arguments of a call carry the span of the whole call.
-    let Some(Value::Call(_, call)) = args.get("c") else {
+    let Some(Value::Constructor(_, call)) = args.get("c") else {
         panic!("a call")
     };
     assert_eq!(text_of(call), "enum(4)");
@@ -266,7 +275,7 @@ fn a_tuple_has_the_span_it_is_written_at_or_none() {
     );
 
     // `()` is written too.
-    let doc = parse_file("@x()\n").expect("parses");
+    let doc = parse_document("@x()\n").expect("parses");
     let tomet_ast::Block::Element(el) = &doc.body[0] else {
         panic!("an element");
     };
@@ -278,8 +287,8 @@ fn a_tuple_has_the_span_it_is_written_at_or_none() {
 
 #[test]
 fn a_tuple_nobody_wrote_has_no_span_on_the_wire() {
-    let doc = parse_file("see https://example.com now\n").expect("parses");
-    let doc = round_trip!(File, &doc);
+    let doc = parse_document("see https://example.com now\n").expect("parses");
+    let doc = round_trip!(Document, &doc);
     let tomet_ast::Block::Paragraph(p) = &doc.body[0] else {
         panic!("a paragraph")
     };

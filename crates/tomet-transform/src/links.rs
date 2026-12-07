@@ -30,7 +30,7 @@
 
 use std::path::Path;
 
-use tomet_ast::{Block, Element, File, Inline, Paragraph, Text, Tuple, Value};
+use tomet_ast::{Block, Element, Document, Inline, Paragraph, Text, Tuple, Value};
 use tomet_scalar::Scalar;
 use tomet_semantics::{
     ElementKind, TargetScheme, classify_std_lenient, link_target, target_scheme,
@@ -95,7 +95,7 @@ pub struct UnresolvedLink {
 /// Links that are already URLs, anchors of the same document (`#x`, `id:x`) and absolute web paths
 /// (`/docs/x`) are left as they are.
 pub fn resolve_site_links(
-    doc: &mut File,
+    doc: &mut Document,
     from: Option<&str>,
     site: &LinkSite<'_>,
 ) -> Vec<UnresolvedLink> {
@@ -349,17 +349,17 @@ fn has_label(el: &Element) -> bool {
                     Inline::Text(t) => !t.value.trim().is_empty(),
                     Inline::Raw(r) => !r.value.trim().is_empty(),
                     Inline::Element(_)
-                    | Inline::Interp(_)
+                    | Inline::Expr(_)
                     | Inline::Hole(_)
-                    | Inline::TypeSeat(_) => true,
+                    | Inline::TypeSlot(_) => true,
                     Inline::SoftBreak(_) | Inline::LineBreak(_) => false,
                 }),
                 Block::Element(_)
                 | Block::Section(_)
                 | Block::List(_)
-                | Block::Interp(_)
+                | Block::Expr(_)
                 | Block::Hole(_)
-                | Block::TypeSeat(_) => true,
+                | Block::TypeSlot(_) => true,
             })
     })
 }
@@ -387,8 +387,8 @@ fn update_element_target(el: &mut Element, new_target: String) {
 mod tests {
     use super::*;
 
-    fn parse_doc(src: &str) -> File {
-        tomet_ast_parser::parse_file(src).expect("valid source")
+    fn parse_doc(src: &str) -> Document {
+        tomet_ast_parser::parse_document(src).expect("valid source")
     }
 
     /// A vault of the files it lists, with the documents it publishes; a note name is a file name
@@ -444,7 +444,7 @@ mod tests {
         }
     }
 
-    fn targets(doc: &mut File) -> Vec<String> {
+    fn targets(doc: &mut Document) -> Vec<String> {
         let mut targets = Vec::new();
         for_each_element_mut(doc, |el| {
             if let Some((_, t)) = tomet_semantics::link_target_of(el.as_view()) {

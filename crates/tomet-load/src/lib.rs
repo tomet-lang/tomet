@@ -4,7 +4,7 @@
 //! (`tomet-load-config`), load the vocabularies and dictionaries that config declares
 //! (this crate's own `vocabulary` and `dictionary` modules), parse the source, and bind
 //! the names. A caller that skips the middle two gets a
-//! `File` whose element names resolve against `std` alone, which
+//! `Document` whose element names resolve against `std` alone, which
 //! silently drops every user-vocabulary element. That is silent: a rule
 //! written with `@layers` is found and the equally legal `@writ.layers`
 //! is not, so the rule it was written to enforce is not enforced,
@@ -77,7 +77,7 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use dictionary::load_dictionaries;
-use tomet_ast::File;
+use tomet_ast::Document;
 use tomet_config::PrinterConfig;
 use tomet_semantics::Bindings;
 use vocabulary::load_vocabularies;
@@ -115,7 +115,7 @@ pub struct Vault {
     core: tomet_vault::Vault,
     /// Documents already read for the evaluator, by vault-relative path.
     /// A `Mutex` so a `Vault` stays `Sync`.
-    docs: Mutex<HashMap<String, Arc<File>>>,
+    docs: Mutex<HashMap<String, Arc<Document>>>,
     /// The names of the vault's files, built on the first `ref("note")`.
     links: OnceLock<tomet_links::VaultLinkIndex>,
 }
@@ -162,7 +162,7 @@ impl Vault {
         DiskResolver::new(self)
     }
 
-    pub(crate) fn cached_file(&self, path: &str) -> Option<Arc<File>> {
+    pub(crate) fn cached_file(&self, path: &str) -> Option<Arc<Document>> {
         self.docs
             .lock()
             .expect("the document cache is never held across a panic")
@@ -170,7 +170,7 @@ impl Vault {
             .cloned()
     }
 
-    pub(crate) fn cache_file(&self, path: &str, doc: File) -> Arc<File> {
+    pub(crate) fn cache_file(&self, path: &str, doc: Document) -> Arc<Document> {
         let doc = Arc::new(doc);
         self.docs
             .lock()
@@ -269,7 +269,7 @@ impl Vault {
     }
 
     /// Reads, parses, and binds one file in this vault.
-    pub fn file(&self, path: &Path) -> Result<(File, Bindings), LoadError> {
+    pub fn file(&self, path: &Path) -> Result<(Document, Bindings), LoadError> {
         let src = std::fs::read_to_string(path).map_err(|source| LoadError::Io {
             path: path.to_path_buf(),
             source,
@@ -284,7 +284,7 @@ impl Vault {
     /// a converter should see. What that means is
     /// `tomet_vault::Vault::prepare`'s doc; this supplies the files the
     /// expressions ask about.
-    pub fn prepare(&self, doc: &mut File, path: &Path) -> Prepared {
+    pub fn prepare(&self, doc: &mut Document, path: &Path) -> Prepared {
         let resolver = self.resolver();
         let scope = self.core.scope_for(doc, path, &resolver);
         let unresolved = tomet_eval::resolve_expressions(doc, &scope.context());
@@ -297,9 +297,9 @@ impl Vault {
     /// editor's unsaved text for the ones it has open.
     pub fn evaluate(
         &self,
-        doc: &File,
+        doc: &Document,
         path: &Path,
-        expr: &tomet_ast::InterpExpr,
+        expr: &tomet_ast::Expr,
     ) -> Result<tomet_expr::EvalValue, tomet_expr::EvalError> {
         let resolver = self.resolver();
         let scope = self.core.scope_for(doc, path, &resolver);
@@ -308,7 +308,7 @@ impl Vault {
 
     /// [`Vault::file`] followed by [`Vault::prepare`] -- what anything
     /// about to render a document wants.
-    pub fn prepared_file(&self, path: &Path) -> Result<(File, Bindings), LoadError> {
+    pub fn prepared_file(&self, path: &Path) -> Result<(Document, Bindings), LoadError> {
         let (mut doc, bindings) = self.file(path)?;
         self.prepare(&mut doc, path);
         Ok((doc, bindings))
@@ -380,7 +380,7 @@ fn file_name(path: &Path) -> String {
 /// For more than one document in the same vault, use [`Vault::discover`]
 /// once and [`Vault::file`] per file: this function reloads every
 /// declared vocabulary on each call.
-pub fn load_file(path: &Path) -> Result<(File, Bindings), LoadError> {
+pub fn load_file(path: &Path) -> Result<(Document, Bindings), LoadError> {
     Vault::discover(path).file(path)
 }
 
@@ -429,7 +429,7 @@ mod tests {
     use tomet_ast::{Block, Inline};
 
     /// The text of every paragraph and the target of every link, in order.
-    fn flat(doc: &File) -> Vec<String> {
+    fn flat(doc: &Document) -> Vec<String> {
         fn inlines(out: &mut Vec<String>, items: &[Inline]) {
             for inline in items {
                 match inline {
@@ -615,7 +615,7 @@ mod tests {
     // ---- include -------------------------------------------------------------
 
     /// `level:title` for each section and `text` for each paragraph, in order.
-    fn outline(doc: &File) -> Vec<String> {
+    fn outline(doc: &Document) -> Vec<String> {
         fn text(inlines: &[Inline]) -> String {
             inlines
                 .iter()
@@ -686,7 +686,7 @@ mod tests {
         )
         .unwrap();
         let vault = Vault::discover(&root);
-        let doc = tomet_ast_parser::parse_file(&fs::read_to_string(&path).unwrap()).unwrap();
+        let doc = tomet_ast_parser::parse_document(&fs::read_to_string(&path).unwrap()).unwrap();
         let mismatches: Vec<(String, String)> = vault
             .findings(&path, &doc)
             .diagnostics
@@ -722,7 +722,7 @@ mod tests {
         );
         let vault = Vault::discover(&root);
         let findings_of = |path: &std::path::Path| {
-            let doc = tomet_ast_parser::parse_file(&fs::read_to_string(path).unwrap()).unwrap();
+            let doc = tomet_ast_parser::parse_document(&fs::read_to_string(path).unwrap()).unwrap();
             vault.findings(path, &doc)
         };
         let reported = |findings: &Findings| {
@@ -768,7 +768,7 @@ mod tests {
         let vault = Vault::discover(&root);
         let reported = |rel: &str| {
             let path = root.join(rel);
-            let doc = tomet_ast_parser::parse_file(&fs::read_to_string(&path).unwrap()).unwrap();
+            let doc = tomet_ast_parser::parse_document(&fs::read_to_string(&path).unwrap()).unwrap();
             vault
                 .findings(&path, &doc)
                 .diagnostics
@@ -789,7 +789,7 @@ mod tests {
         let path = root.join(tomet_load_config::VAULT_CONFIG_FILE);
         fs::write(&path, "::workspace(folder: (entry: \"a/self.tmt\"))\n").unwrap();
         let vault = Vault::discover(&root);
-        let doc = tomet_ast_parser::parse_file(&fs::read_to_string(&path).unwrap()).unwrap();
+        let doc = tomet_ast_parser::parse_document(&fs::read_to_string(&path).unwrap()).unwrap();
         let findings = vault.findings(&path, &doc);
         assert!(
             findings.diagnostics.iter().any(|d| matches!(
@@ -803,7 +803,7 @@ mod tests {
         assert!(findings.has_errors());
 
         fs::write(&path, "::workspace(folder: (entry: index.tmt))\n").unwrap();
-        let doc = tomet_ast_parser::parse_file(&fs::read_to_string(&path).unwrap()).unwrap();
+        let doc = tomet_ast_parser::parse_document(&fs::read_to_string(&path).unwrap()).unwrap();
         assert!(
             Vault::discover(&root)
                 .findings(&path, &doc)
@@ -824,7 +824,7 @@ mod tests {
             for child in &folder.children {
                 match child {
                     tomet_tome::Child::Folder(f) => go(f, depth + 1, out),
-                    tomet_tome::Child::File(d) => out.push(format!("{pad}  file {}", d.name)),
+                    tomet_tome::Child::Document(d) => out.push(format!("{pad}  file {}", d.name)),
                 }
             }
         }
@@ -1062,7 +1062,7 @@ mod tests {
         let host = root.join("host.tmt");
         let (doc, _) = vault.file(&host).unwrap();
         let eval = |src: &str| {
-            let expr = tomet_ast_parser::parse_interpolation_str(&format!("{{$ {src} }}"))
+            let expr = tomet_ast_parser::parse_expr_str(&format!("{{$ {src} }}"))
                 .unwrap()
                 .expr;
             vault.evaluate(&doc, &host, &expr)

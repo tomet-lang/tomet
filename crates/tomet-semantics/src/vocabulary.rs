@@ -1,7 +1,7 @@
 //! What a `::vocabulary(ns)` document declares, and how a name resolves
 //! against the namespaces a document has in scope.
 //!
-//! Extraction is pure: it takes a parsed [`File`] and reads it. The
+//! Extraction is pure: it takes a parsed [`Document`] and reads it. The
 //! file that document came from is somebody else's problem --
 //! `tomet-load` finds `.tomet/vocabularies/<ns>.vocabulary.tmt`
 //! and reads it, because this layer may not do I/O.
@@ -36,7 +36,7 @@
 use std::collections::BTreeMap;
 use std::sync::LazyLock;
 
-use tomet_ast::{File, Name, Value};
+use tomet_ast::{Document, Name, Value};
 use tomet_tree::ValueExt;
 use tomet_type::{Type, TypeError};
 
@@ -195,7 +195,7 @@ impl Constructed {
 /// Why a value could not be read as a constructor call of a vocabulary.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CallError {
-    /// The value is not a namespaced `Value::Call` (`namespace.name(...)`).
+    /// The value is not a namespaced `Value::Constructor` (`namespace.name(...)`).
     NotACall,
     /// The call's namespace is not the vocabulary's namespace.
     WrongNamespace {
@@ -520,7 +520,7 @@ impl Vocabulary {
     /// a vocabulary is one because it says so, never because it happens
     /// to contain `::element`. That is the same rule `::blueprint` needed
     /// after `extract_blueprint_schema` had counted any `::kind` at all.
-    pub fn from_file<B>(doc: &File<B>) -> Option<Self> {
+    pub fn from_file<B>(doc: &Document<B>) -> Option<Self> {
         let (namespace, version, open) = header(doc)?;
         let mut vocab = Vocabulary {
             namespace,
@@ -615,17 +615,17 @@ impl Vocabulary {
         elements.chain(attributes).collect()
     }
 
-    /// Reads a constructor call (`Value::Call` with head `namespace.name`) against this
+    /// Reads a constructor call (`Value::Constructor` with head `namespace.name`) against this
     /// vocabulary, returning the constructor's name and its arguments by parameter name
     /// (with positional arguments mapped through [`TupleView`] and `default`s applied).
     ///
     /// ```
     /// use tomet_ast::Value;
-    /// use tomet_ast_parser::{parse_file, parse_value};
+    /// use tomet_ast_parser::{parse_document, parse_value};
     /// use tomet_scalar::Scalar;
     /// use tomet_semantics::Vocabulary;
     ///
-    /// let vocab_doc = parse_file(
+    /// let vocab_doc = parse_document(
     ///     r#"::kind(vocabulary)
     /// ::vocabulary(catasto, version: "1.0.0")
     /// ::constructor(
@@ -658,13 +658,13 @@ impl Vocabulary {
     }
 }
 
-/// Reads a constructor call (`Value::Call` with head `namespace.name`) against `vocabulary`,
+/// Reads a constructor call (`Value::Constructor` with head `namespace.name`) against `vocabulary`,
 /// returning the constructor's name and its arguments by parameter name (with positional arguments
 /// mapped through [`TupleView`] and `default`s applied).
 ///
 /// See [`Vocabulary::read_call`] for an example.
 pub fn read_call(value: &Value, vocabulary: &Vocabulary) -> Result<Constructed, CallError> {
-    let Value::Call(head, args) = value else {
+    let Value::Constructor(head, args) = value else {
         return Err(CallError::NotACall);
     };
     let Some((namespace, constructor)) = head.split_once('.') else {
@@ -875,7 +875,7 @@ impl LoadedVocabularies {
     ///
     /// `label` is how the declaration is named in an error -- a path, for
     /// the vault that read it off disk.
-    pub fn add<B>(&mut self, label: &str, doc: &File<B>) {
+    pub fn add<B>(&mut self, label: &str, doc: &Document<B>) {
         let Some(vocab) = Vocabulary::from_file(doc) else {
             self.errors.push(format!(
                 "declared vocabulary names no namespace -- it needs `::vocabulary(<ns>)`: {label}"
@@ -947,7 +947,7 @@ impl LoadedVocabularies {
     }
 
     /// The namespaces `doc` has in scope out of what was accepted.
-    pub fn bindings_for<B>(&self, doc: &File<B>) -> Bindings {
+    pub fn bindings_for<B>(&self, doc: &Document<B>) -> Bindings {
         Bindings::for_document(doc, self.by_namespace.values().flatten().cloned())
     }
 }
@@ -1046,7 +1046,7 @@ impl Bindings {
     /// Everything else has to be asked for with `::use`, and is bound under the namespace the
     /// `::use` gives it ([`Use::local`]). When two `::use` give one namespace, the first holds it
     /// ([`use_problems`] reports the second).
-    pub fn for_document<I, B>(doc: &File<B>, available: I) -> Self
+    pub fn for_document<I, B>(doc: &Document<B>, available: I) -> Self
     where
         I: IntoIterator<Item = Vocabulary>,
     {
@@ -1364,7 +1364,7 @@ impl Bindings {
     /// it is written in: under `::use(catasto, as: c)`, `c.git(...)` is `catasto.git(...)`. The
     /// counterpart of [`read_call`] for a call written in a document.
     pub fn read_call(&self, value: &Value) -> Result<Constructed, CallError> {
-        let Value::Call(head, args) = value else {
+        let Value::Constructor(head, args) = value else {
             return Err(CallError::NotACall);
         };
         let Some((namespace, constructor)) = head.split_once('.') else {
@@ -1439,7 +1439,7 @@ pub fn is_alias(text: &str) -> bool {
 /// What a declaration brings in when it is a `::use` naming a namespace. An `as:` that is no
 /// bare name is no alias: the vocabulary is brought in under its own namespace, and
 /// [`use_problems`] reports the `as:`.
-fn use_of(declaration: &tomet_ast::Declaration) -> Option<Use> {
+fn use_of(declaration: &tomet_ast::Attribute) -> Option<Use> {
     if classify_declaration_lenient(declaration) != ElementKind::Declaration(DeclKind::Use) {
         return None;
     }
@@ -1463,7 +1463,7 @@ fn use_of(declaration: &tomet_ast::Declaration) -> Option<Use> {
 }
 
 /// Every `::use` a document writes, in order.
-pub fn uses<B>(doc: &File<B>) -> Vec<Use> {
+pub fn uses<B>(doc: &Document<B>) -> Vec<Use> {
     doc.header.iter().filter_map(use_of).collect()
 }
 
@@ -1534,7 +1534,7 @@ impl std::fmt::Display for UseProblem {
 /// carries itself, not the document's own `::kind`, and not one another `::use` brings a
 /// vocabulary in under. A vocabulary is brought in once: by one `::use`, or by the `::kind`. Too many positional arguments, and a
 /// `version` that is not a version, are reported with the other standard declarations.
-pub fn use_problems(header: &[tomet_ast::Declaration]) -> Vec<(usize, UseProblem)> {
+pub fn use_problems(header: &[tomet_ast::Attribute]) -> Vec<(usize, UseProblem)> {
     let kind = tomet_declaration::declarations_from_header(header)
         .into_iter()
         .find(|found| found.kind == DeclKind::Kind)
@@ -1620,7 +1620,7 @@ fn is_body_kind_name(name: &str) -> bool {
 ///
 /// `::vocabulary(@file(...))` is a registration of vocabulary files in a vault's config,
 /// which is not a vocabulary's header: its positional argument is an `@file(...)` element, not a namespace string.
-fn header<B>(doc: &File<B>) -> Option<(String, Option<tomet_type::Version>, bool)> {
+fn header<B>(doc: &Document<B>) -> Option<(String, Option<tomet_type::Version>, bool)> {
     for declaration in &doc.header {
         if classify_declaration_lenient(declaration)
             != ElementKind::Declaration(DeclKind::Vocabulary)
@@ -1700,7 +1700,7 @@ fn constructor_from_value(decl: &Value) -> ConstructorDecl {
 /// table. `args:` is a map of parameters of [`PARAM_KEYS`], each with a `type:` that names a
 /// type and a `default:` of that type; `singleton:` is a bool and `host:` one of
 /// [`HOST_VALUES`].
-pub fn entry_problems_in<B>(doc: &File<B>) -> Vec<(tomet_span::Span, EntryProblem)> {
+pub fn entry_problems_in<B>(doc: &Document<B>) -> Vec<(tomet_span::Span, EntryProblem)> {
     let mut problems = Vec::new();
     let mut seen = std::collections::HashSet::new();
 
@@ -1921,7 +1921,7 @@ mod tests {
     use tomet_type::Kind;
 
     fn vocab(src: &str) -> Vocabulary {
-        let doc = tomet_ast_parser::parse_file(src).expect("vocabulary parses");
+        let doc = tomet_ast_parser::parse_document(src).expect("vocabulary parses");
         Vocabulary::from_file(&doc).expect("has a ::vocabulary header")
     }
 
@@ -2094,7 +2094,7 @@ mod tests {
     /// made, where any `::kind` at all counted as a blueprint.
     #[test]
     fn a_document_without_the_header_is_not_a_vocabulary() {
-        let doc = tomet_ast_parser::parse_file("::kind(note)\n\n::element(x: ())\n").unwrap();
+        let doc = tomet_ast_parser::parse_document("::kind(note)\n\n::element(x: ())\n").unwrap();
         assert!(Vocabulary::from_file(&doc).is_none());
     }
 
@@ -2187,8 +2187,8 @@ mod tests {
         assert!(b.classify_attribute(&name("upstream")).is_err());
     }
 
-    fn doc(src: &str) -> File {
-        tomet_ast_parser::parse_file(src).expect("document parses")
+    fn doc(src: &str) -> Document {
+        tomet_ast_parser::parse_document(src).expect("document parses")
     }
 
     #[test]
@@ -2347,7 +2347,7 @@ mod tests {
 
     #[test]
     fn an_entry_with_a_field_its_table_does_not_have_is_a_problem() {
-        let doc = tomet_ast_parser::parse_file(
+        let doc = tomet_ast_parser::parse_document(
             "::kind(vocabulary)\n::vocabulary(deck)\n\
              ::element(card: (region: preamble, display: block))\n\
              ::attribute(character: (display: block, host: page, singleton: yes))\n\
@@ -2406,7 +2406,7 @@ mod tests {
 
     #[test]
     fn loaded_vocabularies_rejects_reserved_element_name() {
-        let doc = tomet_ast_parser::parse_file(
+        let doc = tomet_ast_parser::parse_document(
             "::kind(vocabulary)\n::vocabulary(deck)\n\n::element(item: ())\n",
         )
         .unwrap();
@@ -2438,7 +2438,7 @@ mod tests {
 
     #[test]
     fn a_type_that_names_no_type_or_a_default_that_does_not_fit_is_a_problem() {
-        let doc = tomet_ast_parser::parse_file(DECK).unwrap();
+        let doc = tomet_ast_parser::parse_document(DECK).unwrap();
         let problems: Vec<EntryProblem> = entry_problems_in(&doc)
             .into_iter()
             .map(|(_, p)| p)
@@ -2477,7 +2477,7 @@ mod tests {
 
     #[test]
     fn the_problem_is_reported_once_where_the_vocabulary_is_read() {
-        let doc = tomet_ast_parser::parse_file(DECK).unwrap();
+        let doc = tomet_ast_parser::parse_document(DECK).unwrap();
         let mut loaded = LoadedVocabularies::default();
         loaded.add("deck.vocabulary.tmt", &doc);
         assert_eq!(loaded.errors.len(), 3, "{:?}", loaded.errors);
@@ -2545,7 +2545,7 @@ mod tests {
     /// all along.
     #[test]
     fn a_caller_that_cannot_read_files_can_pass_the_vocabularies_in() {
-        let doc = tomet_ast_parser::parse_file("::kind(writ)\n\n@layers(){ \"1\": (\"a\") }\n")
+        let doc = tomet_ast_parser::parse_document("::kind(writ)\n\n@layers(){ \"1\": (\"a\") }\n")
             .expect("document parses");
 
         // Nothing in scope: `std` only, so the kind's element is unknown.
@@ -2569,7 +2569,7 @@ mod tests {
     #[test]
     fn use_brings_a_namespace_into_scope_by_name() {
         let deck = vocab("::vocabulary(deck)\n\n::element(ref: ())\n");
-        let doc = tomet_ast_parser::parse_file("::kind(writ)\n::use(deck)\n\n@deck.ref(id:1)\n")
+        let doc = tomet_ast_parser::parse_document("::kind(writ)\n::use(deck)\n\n@deck.ref(id:1)\n")
             .expect("document parses");
 
         let bound = Bindings::for_document(&doc, [vocab(WRIT), deck]);
@@ -2591,7 +2591,7 @@ mod tests {
             "::kind(writ, 1)\n::use(deck, 3)\n\n@deck.ref(id:1)\n",
             "::kind(writ)\n::use(deck)\n\n@deck.ref(id:1)\n",
         ] {
-            let doc = tomet_ast_parser::parse_file(src).expect("document parses");
+            let doc = tomet_ast_parser::parse_document(src).expect("document parses");
             let bound = Bindings::for_document(&doc, [vocab(WRIT), deck.clone()]);
             assert!(bound.version_mismatches.is_empty(), "{src}");
             assert!(bound.classify(&name("layers")).is_ok(), "{src}");
@@ -2680,7 +2680,7 @@ mod tests {
     fn an_available_vocabulary_is_not_in_scope_unless_the_document_asks() {
         let deck = vocab("::vocabulary(deck)\n\n::element(ref: ())\n");
         let doc =
-            tomet_ast_parser::parse_file("::kind(writ)\n\n@layers()\n").expect("document parses");
+            tomet_ast_parser::parse_document("::kind(writ)\n\n@layers()\n").expect("document parses");
 
         let bound = Bindings::for_document(&doc, [vocab(WRIT), deck]);
         assert!(bound.classify(&name("layers")).is_ok());
@@ -2720,7 +2720,7 @@ mod tests {
     /// paths meet at the same `Bindings::for_document`.
     #[test]
     fn kind_doc_index_binds_from_the_builtin_vocabulary() {
-        let doc = tomet_ast_parser::parse_file("::kind(doc.index)\n\n#[ An index ]\n")
+        let doc = tomet_ast_parser::parse_document("::kind(doc.index)\n\n#[ An index ]\n")
             .expect("document parses");
         let bound = Bindings::for_document(&doc, builtin_doc_vocabularies());
         assert!(bound.kind.is_some());
@@ -2751,7 +2751,7 @@ mod tests {
     #[test]
     fn doc_icon_resolves_with_no_use_or_vocabulary_declaration() {
         let doc =
-            tomet_ast_parser::parse_file("::kind(writ)\n\n@layers()\n").expect("document parses");
+            tomet_ast_parser::parse_document("::kind(writ)\n\n@layers()\n").expect("document parses");
         let bound = Bindings::for_document(&doc, builtin_doc_vocabularies());
         assert_eq!(
             bound.classify(&name("doc.icon")),
@@ -2766,7 +2766,7 @@ mod tests {
     #[test]
     fn doc_rejects_a_name_it_does_not_declare() {
         let doc =
-            tomet_ast_parser::parse_file("::kind(writ)\n\n@layers()\n").expect("document parses");
+            tomet_ast_parser::parse_document("::kind(writ)\n\n@layers()\n").expect("document parses");
         let bound = Bindings::for_document(&doc, builtin_doc_vocabularies());
         assert!(bound.classify(&name("doc.glyph")).is_err());
     }
@@ -2778,7 +2778,7 @@ mod tests {
     #[test]
     fn doc_icon_declares_name_and_pkg() {
         let doc =
-            tomet_ast_parser::parse_file("::kind(writ)\n\n@layers()\n").expect("document parses");
+            tomet_ast_parser::parse_document("::kind(writ)\n\n@layers()\n").expect("document parses");
         let bound = Bindings::for_document(&doc, builtin_doc_vocabularies());
         let decl = bound
             .declaration(&name("doc.icon"))
@@ -2788,8 +2788,8 @@ mod tests {
         assert!(decl.param("pkg").is_some_and(|p| !p.required));
     }
 
-    fn parsed(src: &str) -> File {
-        tomet_ast_parser::parse_file(src).expect("document parses")
+    fn parsed(src: &str) -> Document {
+        tomet_ast_parser::parse_document(src).expect("document parses")
     }
 
     fn vocab_src(ns: &str) -> String {

@@ -33,7 +33,7 @@
 use std::collections::HashMap;
 use std::fmt;
 
-pub type File = tomet_ast::File<Value>;
+pub type Document = tomet_ast::Document<Value>;
 use tomet_ast::Value;
 use tomet_declaration::{DeclKind, Declaration, Host, Problem, check_declarations};
 use tomet_expr::{DocRef, EvalContext, NoResolver};
@@ -68,8 +68,8 @@ impl std::error::Error for Error {}
 ///
 /// Returns the parsed [`File`] with expressions replaced by their evaluated data values,
 /// or every encountered error with line and column.
-pub fn eval_str(src: &str, vars: &[(String, Value)]) -> Result<File, Vec<Error>> {
-    let file = tomet_ast_parser::parse_data_file(src).map_err(|e| {
+pub fn eval_str(src: &str, vars: &[(String, Value)]) -> Result<Document, Vec<Error>> {
+    let doc = tomet_ast_parser::parse_data_document(src).map_err(|e| {
         vec![Error {
             message: e.message,
             line: e.line,
@@ -77,18 +77,18 @@ pub fn eval_str(src: &str, vars: &[(String, Value)]) -> Result<File, Vec<Error>>
             span: Span::new(e.offset, e.offset),
         }]
     })?;
-    eval_file(file, src, vars)
+    eval_document(doc, src, vars)
 }
 
 /// Evaluates a pre-parsed [`File`], resolving `{$ ... }` expressions against `src`.
-pub fn eval_file(file: File, src: &str, vars: &[(String, Value)]) -> Result<File, Vec<Error>> {
+pub fn eval_document(doc: Document, src: &str, vars: &[(String, Value)]) -> Result<Document, Vec<Error>> {
     let lines = LineIndex::new(src);
     let mut errors = Vec::new();
 
     let mut macros = HashMap::new();
     let mut var_decls = Vec::new();
 
-    for decl in &file.header {
+    for decl in &doc.header {
         let Some(d) = Declaration::from_ast(decl) else {
             continue;
         };
@@ -142,13 +142,13 @@ pub fn eval_file(file: File, src: &str, vars: &[(String, Value)]) -> Result<File
         notes: Default::default(),
     };
 
-    let body = walk_value(file.body, &lines, &cx, &mut errors);
+    let body = walk_value(doc.body, &lines, &cx, &mut errors);
 
     if errors.is_empty() {
-        Ok(File {
-            header: file.header,
+        Ok(Document {
+            header: doc.header,
             body,
-            span: file.span,
+            span: doc.span,
         })
     } else {
         Err(errors)
@@ -157,7 +157,7 @@ pub fn eval_file(file: File, src: &str, vars: &[(String, Value)]) -> Result<File
 
 fn walk_value(value: Value, lines: &LineIndex, cx: &EvalContext, errors: &mut Vec<Error>) -> Value {
     match value {
-        Value::Interp(interp) => match tomet_eval::evaluate_data(&interp.expr, cx) {
+        Value::Expr(interp) => match tomet_eval::evaluate_data(&interp.expr, cx) {
             Ok(data) => walk_value(data, lines, cx, errors),
             Err(err) => {
                 let at = lines.line_col(interp.span.start);
@@ -173,13 +173,13 @@ fn walk_value(value: Value, lines: &LineIndex, cx: &EvalContext, errors: &mut Ve
                     column: at.column,
                     span: interp.span,
                 });
-                Value::Interp(interp)
+                Value::Expr(interp)
             }
         },
         Value::Tuple(tuple) => {
             Value::Tuple(tuple.map_values(|value| walk_value(value, lines, cx, errors)))
         }
-        Value::Call(name, args) => Value::Call(
+        Value::Constructor(name, args) => Value::Constructor(
             name,
             args.map_values(|value| walk_value(value, lines, cx, errors)),
         ),
@@ -203,8 +203,8 @@ mod tests {
 pos: $macro.vocab("writ", "1.0.0")
 nam: $macro.named(who: "world")
 "#;
-        let file = eval_str(src, &[]).unwrap();
-        let Value::Tuple(tuple) = file.body else {
+        let doc = eval_str(src, &[]).unwrap();
+        let Value::Tuple(tuple) = doc.body else {
             panic!("expected tuple");
         };
         assert_eq!(
@@ -268,8 +268,8 @@ nam: $macro.named(who: "world")
     #[test]
     fn var_default() {
         let src = "::var(rev: (type: string, default: \"main\"))\na: $(var.rev)\n";
-        let file = eval_str(src, &[]).unwrap();
-        let Value::Tuple(tuple) = file.body else {
+        let doc = eval_str(src, &[]).unwrap();
+        let Value::Tuple(tuple) = doc.body else {
             panic!("expected tuple");
         };
         assert_eq!(
@@ -281,8 +281,8 @@ nam: $macro.named(who: "world")
     #[test]
     fn var_that_holds_a_list_giving_a_list() {
         let src = "::var(tags: (type: list, default: (\"a\", \"b\")))\na: $(var.tags)\n";
-        let file = eval_str(src, &[]).unwrap();
-        let Value::Tuple(tuple) = file.body else {
+        let doc = eval_str(src, &[]).unwrap();
+        let Value::Tuple(tuple) = doc.body else {
             panic!("expected tuple");
         };
         assert_eq!(
@@ -311,8 +311,8 @@ nam: $macro.named(who: "world")
             "host".to_string(),
             Value::Scalar(Scalar::Text("localhost".to_string())),
         )]));
-        let file = eval_str(src, &[("cfg".to_string(), passed.clone())]).unwrap();
-        let Value::Tuple(tuple) = file.body else {
+        let doc = eval_str(src, &[("cfg".to_string(), passed.clone())]).unwrap();
+        let Value::Tuple(tuple) = doc.body else {
             panic!("expected tuple");
         };
         assert_eq!(tuple.get("a"), Some(&passed));
@@ -321,7 +321,7 @@ nam: $macro.named(who: "world")
     #[test]
     fn var_given_by_caller() {
         let src = "::var(rev: (type: string, default: \"main\"))\na: $(var.rev)\n";
-        let file = eval_str(
+        let doc = eval_str(
             src,
             &[(
                 "rev".to_string(),
@@ -329,7 +329,7 @@ nam: $macro.named(who: "world")
             )],
         )
         .unwrap();
-        let Value::Tuple(tuple) = file.body else {
+        let Value::Tuple(tuple) = doc.body else {
             panic!("expected tuple");
         };
         assert_eq!(
@@ -383,8 +383,8 @@ nam: $macro.named(who: "world")
     #[test]
     fn built_in_add() {
         let src = "a: $add(1, 2)\n";
-        let file = eval_str(src, &[]).unwrap();
-        let Value::Tuple(tuple) = file.body else {
+        let doc = eval_str(src, &[]).unwrap();
+        let Value::Tuple(tuple) = doc.body else {
             panic!("expected tuple");
         };
         assert_eq!(tuple.get("a"), Some(&Value::Scalar(Scalar::Int(3))));
@@ -407,8 +407,8 @@ nam: $macro.named(who: "world")
     #[test]
     fn expression_nested_in_map_in_list() {
         let src = "items: ((num: $add(10, 20)))\n";
-        let file = eval_str(src, &[]).unwrap();
-        let Value::Tuple(tuple) = file.body else {
+        let doc = eval_str(src, &[]).unwrap();
+        let Value::Tuple(tuple) = doc.body else {
             panic!("expected tuple");
         };
         assert_eq!(
@@ -422,8 +422,8 @@ nam: $macro.named(who: "world")
     #[test]
     fn quoted_expression_left_as_text() {
         let src = "a: \"$macro.vocab(\\\"writ\\\")\"\n";
-        let file = eval_str(src, &[]).unwrap();
-        let Value::Tuple(tuple) = file.body else {
+        let doc = eval_str(src, &[]).unwrap();
+        let Value::Tuple(tuple) = doc.body else {
             panic!("expected tuple");
         };
         assert_eq!(
@@ -451,7 +451,7 @@ nam: $macro.named(who: "world")
         assert!(
             errs_decl[0]
                 .message
-                .contains("a declaration takes no expression")
+                .contains("an attribute takes no expression")
         );
     }
 

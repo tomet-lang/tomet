@@ -82,7 +82,7 @@ pub fn admits(ty: &Type, value: &Value) -> Result<(), Mismatch> {
 /// document made from the one that holds it is a document, so what it will be is not known and
 /// nothing is said of it against a type.
 pub fn is_placeholder(value: &Value) -> bool {
-    matches!(value, Value::Interp(_) | Value::TypeSeat(_))
+    matches!(value, Value::Expr(_) | Value::TypeSlot(_))
 }
 
 /// The value a [`Datum`] is when a document holds it: text is text, a whole number an integer and
@@ -158,10 +158,10 @@ pub fn describe_value(value: &Value) -> String {
     match value {
         Value::Scalar(s) => s.describe(),
         Value::Tuple(tuple) => describe_tuple(tuple).to_string(),
-        Value::Call(name, _) => format!("`{name}(...)`"),
-        Value::Interp(_) => "`{$ ... }`".to_string(),
+        Value::Constructor(name, _) => format!("`{name}(...)`"),
+        Value::Expr(_) => "`{$ ... }`".to_string(),
         Value::Hole(_) => "`<?...>`".to_string(),
-        Value::TypeSeat(_) => "`<$...>`".to_string(),
+        Value::TypeSlot(_) => "`<$...>`".to_string(),
         Value::Element(_) => "an element".to_string(),
         Value::Blocks(_) => "blocks".to_string(),
     }
@@ -356,7 +356,7 @@ mod tests {
 
     #[test]
     fn an_expression_and_a_seat_are_placeholders_and_a_value_is_not() {
-        let parsed = tomet_ast_parser::parse_file("::meta(a: $(x), b: <$int>, c: 1)\n").unwrap();
+        let parsed = tomet_ast_parser::parse_document("::meta(a: $(x), b: <$int>, c: 1)\n").unwrap();
         let Some(tuple) = &parsed.header[0].data.args else {
             panic!("a tuple");
         };

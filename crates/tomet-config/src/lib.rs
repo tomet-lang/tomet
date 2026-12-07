@@ -38,7 +38,7 @@ pub use layer::{ConfigLayer, registered_by, registry_entries};
 pub use schema::{ConfigEntrySpec, ConfigGroupSpec, ConfigSpecProvider, all_config_specs};
 pub use tomet_spec_derive::Config;
 
-use tomet_ast::{File, Tuple, Value};
+use tomet_ast::{Document, Tuple, Value};
 use tomet_scalar::Scalar;
 use tomet_style::GroupOrder;
 use tree::merge_entry;
@@ -63,7 +63,7 @@ pub type PrinterConfig = Config;
 
 impl Config {
     /// The config one file declares, with nothing under or over it.
-    pub fn from_doc<B>(doc: &File<B>) -> Self {
+    pub fn from_doc<B>(doc: &Document<B>) -> Self {
         Self::from_layers([&ConfigLayer::from_doc(doc)])
     }
 
@@ -663,7 +663,7 @@ mod tests {
     #[test]
     fn dotted_fields_merge_across_layers_regardless_of_form() {
         let doc =
-            |src: &str| ConfigLayer::from_doc(&tomet_ast_parser::parse_file(src).expect("parses"));
+            |src: &str| ConfigLayer::from_doc(&tomet_ast_parser::parse_document(src).expect("parses"));
         let outer = doc("::field(url.wiki { type: list, always_newline: true })\n");
         let inner_flat = doc("::field(url.wiki: (always_newline: false, prefix: \"wiki:\"))\n");
         let cfg = Config::from_layers([&outer, &inner_flat]);

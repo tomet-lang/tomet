@@ -19,7 +19,7 @@ pub(crate) fn raw_content_text(blocks: &[Block]) -> Option<String> {
             Inline::Raw(r) => out.push_str(&r.value),
             Inline::Text(t) => out.push_str(&t.value),
             Inline::SoftBreak(_) | Inline::LineBreak(_) => out.push('\n'),
-            Inline::Interp(_) | Inline::Element(_) | Inline::Hole(_) | Inline::TypeSeat(_) => {
+            Inline::Expr(_) | Inline::Element(_) | Inline::Hole(_) | Inline::TypeSlot(_) => {
                 return None;
             }
         }
@@ -50,9 +50,9 @@ pub(crate) fn render_inlines(inlines: &[Inline], config: &PrinterConfig) -> Stri
                 | Inline::Raw(_)
                 | Inline::SoftBreak(_)
                 | Inline::LineBreak(_)
-                | Inline::Interp(_)
+                | Inline::Expr(_)
                 // Nothing attaches to a type seat: it takes no group, so what follows it is text.
-                | Inline::TypeSeat(_) => false,
+                | Inline::TypeSlot(_) => false,
             };
         match &inlines[idx] {
             Inline::Text(t) => {
@@ -93,8 +93,8 @@ pub(crate) fn render_inlines(inlines: &[Inline], config: &PrinterConfig) -> Stri
             // lines. Folding to a space here would silently turn that
             // into always-one-line output.
             Inline::SoftBreak(_) | Inline::LineBreak(_) => s.push('\n'),
-            Inline::Interp(interp) => s.push_str(&crate::element::render_interp(interp)),
-            Inline::TypeSeat(seat) => s.push_str(&crate::element::render_type_seat(seat)),
+            Inline::Expr(interp) => s.push_str(&crate::element::render_interp(interp)),
+            Inline::TypeSlot(seat) => s.push_str(&crate::element::render_type_seat(seat)),
             Inline::Element(el) => push_node(
                 &mut s,
                 el.placement == Placement::Block,
@@ -117,10 +117,10 @@ fn text_or_raw_str(inline: &Inline) -> Option<&str> {
         Inline::Raw(r) => Some(&r.value),
         Inline::SoftBreak(_)
         | Inline::LineBreak(_)
-        | Inline::Interp(_)
+        | Inline::Expr(_)
         | Inline::Element(_)
         | Inline::Hole(_)
-        | Inline::TypeSeat(_) => None,
+        | Inline::TypeSlot(_) => None,
     }
 }
 
@@ -366,7 +366,7 @@ fn escape_and_push_text(s: &mut String, text: &str, prev_was_form: bool, rest_in
 fn next_inline_starts_with_dollar(rest_inlines: &[Inline]) -> bool {
     matches!(
         rest_inlines.first(),
-        Some(Inline::Interp(interp)) if crate::element::render_interp(interp).starts_with('$')
+        Some(Inline::Expr(interp)) if crate::element::render_interp(interp).starts_with('$')
     )
 }
 
@@ -550,7 +550,7 @@ fn rest_inlines_have_backtick_on_line(rest: &[Inline]) -> bool {
                     return false;
                 }
             }
-            Inline::Interp(_) | Inline::Element(_) | Inline::Hole(_) | Inline::TypeSeat(_) => {}
+            Inline::Expr(_) | Inline::Element(_) | Inline::Hole(_) | Inline::TypeSlot(_) => {}
         }
     }
     false

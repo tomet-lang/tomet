@@ -21,7 +21,7 @@
 
 use std::path::Path;
 
-use tomet_ast_parser::parse_file;
+use tomet_ast_parser::parse_document;
 use tomet_tests::{KNOWN_UNPARSEABLE, corpus, read_fixture};
 
 /// The prefix of every fixture that is a form the parser refuses.
@@ -158,7 +158,7 @@ const NO_LONGER_REFUSED: &[(&str, &str, &str)] = &[
 #[test]
 fn a_form_no_longer_refused_reads_as_a_namespaced_attribute() {
     for (rel, namespace, name) in NO_LONGER_REFUSED {
-        let doc = parse_file(&read_fixture(Path::new(rel)))
+        let doc = parse_document(&read_fixture(Path::new(rel)))
             .unwrap_or_else(|e| panic!("{rel} should parse: {e}"));
         let head = &doc.header.last().expect("a declaration").name;
         assert_eq!(
@@ -169,7 +169,7 @@ fn a_form_no_longer_refused_reads_as_a_namespaced_attribute() {
     }
 }
 
-fn element_names(doc: &tomet_ast::File) -> Vec<String> {
+fn element_names(doc: &tomet_ast::Document) -> Vec<String> {
     let mut names = Vec::new();
     tomet_tree::for_each_element(doc, |el| names.push(el.name.name.clone()));
     names
@@ -179,7 +179,7 @@ fn element_names(doc: &tomet_ast::File) -> Vec<String> {
 fn every_invalid_form_is_refused_where_and_why_it_says() {
     for (rel, at, reason) in REJECTED {
         let src = read_fixture(Path::new(rel));
-        let err = match parse_file(&src) {
+        let err = match parse_document(&src) {
             Ok(_) => panic!("{rel} should be refused, and parses"),
             Err(e) => e.to_string(),
         };
@@ -237,7 +237,7 @@ fn an_at_name_with_no_group_is_prose_inline() {
         "a @hr b\n",
         "同じ行に @mention と @other\n",
     ] {
-        let doc = parse_file(src).unwrap_or_else(|e| panic!("`{src}` should be prose: {e}"));
+        let doc = parse_document(src).unwrap_or_else(|e| panic!("`{src}` should be prose: {e}"));
         assert!(
             element_names(&doc).is_empty(),
             "`{src}` read as an element: {:?}",
@@ -266,7 +266,7 @@ fn an_inline_at_name_with_a_secondary_group_is_an_error() {
             "`::connect` cannot stand without one",
         ),
     ] {
-        let err = parse_file(src)
+        let err = parse_document(src)
             .err()
             .unwrap_or_else(|| panic!("`{src}` should be refused"))
             .to_string();
@@ -300,17 +300,17 @@ fn the_exceptions_still_parse() {
         // The empty element is written with its group.
         "@hr()\n",
     ] {
-        parse_file(src).unwrap_or_else(|e| panic!("`{src}` should parse: {e}"));
+        parse_document(src).unwrap_or_else(|e| panic!("`{src}` should parse: {e}"));
     }
     // The pipe run belongs to the line directly before it; a blank line in
     // between leaves `@table` without a primary group.
-    assert!(parse_file("@table\n\n|[ a ][ b ]\n").is_err());
+    assert!(parse_document("@table\n\n|[ a ][ b ]\n").is_err());
 }
 
 #[test]
 fn the_twelve_declarations_read_their_parenthesised_arguments() {
     let src = read_fixture(Path::new("syntax/nexus-declarations.tmt"));
-    let doc = parse_file(&src).expect("the declarations fixture parses");
+    let doc = parse_document(&src).expect("the declarations fixture parses");
     for name in PAREN_DECLARATIONS {
         let decl = doc
             .header
@@ -322,7 +322,7 @@ fn the_twelve_declarations_read_their_parenthesised_arguments() {
             "`::{name}(...)` should carry its entries as `(args)`"
         );
         assert!(
-            decl.data.value.is_none(),
+            decl.data.meta.is_none(),
             "`::{name}(...)` has no `{{...}}` body"
         );
     }
@@ -330,7 +330,7 @@ fn the_twelve_declarations_read_their_parenthesised_arguments() {
     let decl = doc
         .header
         .iter()
-        .find(|d| d.name.name == "blueprint" && d.data.value.is_some())
+        .find(|d| d.name.name == "blueprint" && d.data.meta.is_some())
         .expect("no `::blueprint(...){...}` in the fixture");
     assert!(decl.data.args.is_some(), "`::blueprint(...)` names itself");
 }
@@ -338,7 +338,7 @@ fn the_twelve_declarations_read_their_parenthesised_arguments() {
 #[test]
 fn an_empty_declaration_keeps_its_parentheses() {
     let src = read_fixture(Path::new("syntax/nexus-declarations-empty.tmt"));
-    parse_file(&src).expect("`::meta()`, `::macro()` and `::element[ ... ]` parse");
+    parse_document(&src).expect("`::meta()`, `::macro()` and `::element[ ... ]` parse");
 }
 
 #[test]
@@ -349,7 +349,7 @@ fn the_old_spelling_of_each_declaration_is_refused() {
             format!("::{name}{{}}\n"),
             format!("::{name}\n"),
         ] {
-            let err = parse_file(&src)
+            let err = parse_document(&src)
                 .err()
                 .unwrap_or_else(|| panic!("{src:?} should be refused"))
                 .to_string();

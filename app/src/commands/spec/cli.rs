@@ -22,10 +22,10 @@ mod tests {
     use crate::commands::spec::{SpecTarget, spec_cmd};
     use clap::Command;
     use std::fs;
-    use tomet_ast::{Block, Entry, File};
+    use tomet_ast::{Block, Entry, Document};
     use tomet_spec::util::{guard_triggers, inlines};
 
-    fn document(root: &mut Command) -> File {
+    fn document(root: &mut Command) -> Document {
         tomet_spec::cli::document(root, DOC_ID, NOTICE)
     }
 
@@ -51,7 +51,7 @@ mod tests {
     #[test]
     fn the_output_is_valid_tmt_and_already_formatted() {
         let text = rendered();
-        tomet_ast_parser::parse_file(&text).expect("the generated reference parses");
+        tomet_ast_parser::parse_document(&text).expect("the generated reference parses");
         assert_eq!(
             tomet_formatter::format_source_with_config(&text, &PrinterConfig::default()),
             text,
@@ -71,7 +71,7 @@ mod tests {
                     Block::Paragraph(_) => *paragraphs += 1,
                     Block::Element(_) => {}
                     Block::List(_) => {}
-                    Block::Interp(_) | Block::Hole(_) | Block::TypeSeat(_) => {}
+                    Block::Expr(_) | Block::Hole(_) | Block::TypeSlot(_) => {}
                 }
             }
         }
@@ -80,7 +80,7 @@ mod tests {
         let (mut want_s, mut want_p) = (0, 0);
         count(&document(&mut root).body, &mut want_s, &mut want_p);
 
-        let parsed = tomet_ast_parser::parse_file(&rendered()).unwrap();
+        let parsed = tomet_ast_parser::parse_document(&rendered()).unwrap();
         let (mut got_s, mut got_p) = (0, 0);
         count(&parsed.body, &mut got_s, &mut got_p);
         assert_eq!((got_s, got_p), (want_s, want_p));
@@ -134,7 +134,7 @@ mod tests {
                     Block::Section(s) => walk(&s.blocks, found),
                     Block::Element(el) => {
                         walk(el.content.as_deref().unwrap_or(&[]), found);
-                        if let Some(tomet_ast::Group(entries)) = &el.data.value {
+                        if let Some(tomet_ast::MetaGroup(entries)) = &el.data.meta {
                             for entry in entries {
                                 match entry {
                                     Entry::Element(item) => {
@@ -146,7 +146,7 @@ mod tests {
                         }
                     }
                     Block::List(list) => walk_list(list, found),
-                    Block::Interp(_) | Block::Hole(_) | Block::TypeSeat(_) => {}
+                    Block::Expr(_) | Block::Hole(_) | Block::TypeSlot(_) => {}
                 }
             }
         }
@@ -158,7 +158,7 @@ mod tests {
                 }
             }
         }
-        let parsed = tomet_ast_parser::parse_file(&rendered()).unwrap();
+        let parsed = tomet_ast_parser::parse_document(&rendered()).unwrap();
         let mut found = Vec::new();
         walk(&parsed.body, &mut found);
         assert!(found.is_empty(), "text came back as elements: {found:?}");

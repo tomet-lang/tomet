@@ -33,7 +33,7 @@ fn every_sigil_takes_every_group_opener() {
     const KNOWN_GAPS: &[(&str, char)] = &[];
 
     fn produced(src: &str) -> Option<String> {
-        let doc = parse_file(src).ok()?;
+        let doc = parse_document(src).ok()?;
         if let Some(d) = doc.header.first() {
             return Some(d.name.name.clone());
         }
@@ -42,7 +42,7 @@ fn every_sigil_takes_every_group_opener() {
             Block::Section(_) => Some("section".into()),
             Block::Paragraph(_) => None,
             Block::List(list) => Some(if list.ordered { "ol" } else { "ul" }.into()),
-            Block::Interp(_) | Block::Hole(_) | Block::TypeSeat(_) => None,
+            Block::Expr(_) | Block::Hole(_) | Block::TypeSlot(_) => None,
         }
     }
 
@@ -54,7 +54,7 @@ fn every_sigil_takes_every_group_opener() {
             let src = format!("{sigil}{group}\n");
             if *nexus && *opener == '{' {
                 assert!(
-                    parse_file(&src).is_err(),
+                    parse_document(&src).is_err(),
                     "{sigil} must not stand on a lone {{...}}: {src:?}"
                 );
                 continue;
@@ -91,7 +91,7 @@ fn a_bare_bracket_pair_inside_a_content_no_longer_truncates_it() {
     // which would corrupt the rest of it as stray trailing text. Applies
     // to every ordinary (non-raw) `[content]`, not just an opt-in one.
     let doc =
-        parse_file("@caution[\nline one\nline two with * and [brackets] inside\n]\n").unwrap();
+        parse_document("@caution[\nline one\nline two with * and [brackets] inside\n]\n").unwrap();
     assert_eq!(doc.body.len(), 1);
     match &doc.body[0] {
         Block::Element(el) => {
@@ -110,7 +110,7 @@ fn a_bare_bracket_pair_inside_a_content_no_longer_truncates_it() {
 
 #[test]
 fn an_unbalanced_bracket_inside_a_content_still_errors() {
-    assert!(parse_file("@caution[ has an [ that never closes\n]\n").is_err());
+    assert!(parse_document("@caution[ has an [ that never closes\n]\n").is_err());
 }
 
 #[test]
@@ -118,7 +118,7 @@ fn empty_paren_and_brace_groups_are_a_deliberately_empty_map() {
     // `()`/`{}` written out (as opposed to the group being omitted
     // entirely, which leaves `args`/`value` as `None`) is a valid,
     // deliberately-empty tuple. `()` is also what a nexus with nothing to say is written as.
-    let doc = parse_file("@T()\n").unwrap();
+    let doc = parse_document("@T()\n").unwrap();
     match &doc.body[0] {
         Block::Element(el) => {
             assert_eq!(el.data.args, Some(Tuple::new()));
@@ -127,17 +127,17 @@ fn empty_paren_and_brace_groups_are_a_deliberately_empty_map() {
         other => panic!("expected an element, got {other:?}"),
     }
 
-    let doc = parse_file("::meta()\n").unwrap();
+    let doc = parse_document("::meta()\n").unwrap();
     assert_eq!(doc.header.len(), 1);
     let d = &doc.header[0];
     assert_eq!(d.data.args, Some(Tuple::new()));
 
     // `{}` is a group of its own, and empty, behind a primary group.
-    let doc = parse_file("@T(){}\n").unwrap();
+    let doc = parse_document("@T(){}\n").unwrap();
     match &doc.body[0] {
         Block::Element(el) => {
             assert_eq!(el.data.args, Some(Tuple::new()));
-            assert_eq!(el.data.value, Some(Group::from_map(Tuple::new())));
+            assert_eq!(el.data.meta, Some(MetaGroup::from_map(Tuple::new())));
         }
         other => panic!("expected an element, got {other:?}"),
     }
@@ -149,7 +149,7 @@ fn a_second_group_written_against_the_first_is_an_error() {
     // group would stay where it stood and be read as prose, which would
     // also cost the element its block placement, so `@T(a:1)(b:2)`
     // would quietly become a paragraph.
-    let err = parse_file("@T(a:1)(b:2)\n").expect_err("a second (args) group should not parse");
+    let err = parse_document("@T(a:1)(b:2)\n").expect_err("a second (args) group should not parse");
     assert!(
         err.message.contains("a second `(args)` group"),
         "{}",
@@ -168,7 +168,7 @@ fn every_kind_of_group_written_twice_against_itself_is_an_error() {
         ("a @T(a:1)(b:2) b\n", "a second `(args)` group", 9),
         ("@T()#(a)#(b)\n", "a second `#(...)`", 8),
     ] {
-        let err = parse_file(src).expect_err(src);
+        let err = parse_document(src).expect_err(src);
         assert!(err.message.contains(kind), "`{src}`: {}", err.message);
         assert_eq!(err.offset, at, "`{src}`: {}", err.message);
     }
@@ -183,7 +183,7 @@ fn a_second_group_apart_from_the_first_is_not_an_error() {
         "- (a)(b)\n",
         "=[ t ](a)(b)\n",
     ] {
-        assert!(parse_file(src).is_ok(), "`{src}` should parse");
+        assert!(parse_document(src).is_ok(), "`{src}` should parse");
     }
 }
 
@@ -193,7 +193,7 @@ fn a_parenthesis_after_an_element_is_prose() {
     // to be written *against* the element to count as a second one.
     // `@file(x) (it was ...)` is how `docs/.writ.tmt` and
     // `tmtroot/agents.tmt` both write, and both parse.
-    let doc = parse_file("@T(a:1) (b:2)\n").unwrap();
+    let doc = parse_document("@T(a:1) (b:2)\n").unwrap();
     assert_eq!(doc.body.len(), 1);
     let Block::Paragraph(p) = &doc.body[0] else {
         panic!("expected a paragraph, got {:?}", doc.body[0]);
@@ -220,7 +220,7 @@ fn a_comment_between_groups_does_not_detach_the_next_group() {
     // is inside the whitespace/newline gap tolerance, so it does not
     // end the element early and leave the next group as
     // unrelated trailing text.
-    let doc = parse_file("@T(a:1) // note\n[content]\n").unwrap();
+    let doc = parse_document("@T(a:1) // note\n[content]\n").unwrap();
     assert_eq!(doc.body.len(), 1);
     match &doc.body[0] {
         Block::Element(el) => {

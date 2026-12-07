@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use tomet_ast::{Block, File, Inline, Tuple, TupleEntry, Value};
+use tomet_ast::{Block, Document, Inline, Tuple, TupleEntry, Value};
 use tomet_expr::{DocRef, EvalContext, EvalValue, MemoryResolver, NoResolver, Resolver};
 use tomet_scalar::Scalar;
 
@@ -32,7 +32,7 @@ fn vault() -> MemoryResolver {
 /// The macro `name` defined by `entry`, e.g. `card: [ ... ]` or `generated_by: @comment[ ... ]`.
 fn macro_entry(entry: &str) -> (String, Value) {
     let src = format!("::macro({entry})\n");
-    let file = tomet_ast_parser::parse_file(&src).expect("the macro parses");
+    let file = tomet_ast_parser::parse_document(&src).expect("the macro parses");
     let Some(tuple) = &file.header[0].data.args else {
         panic!("expected `(name: template)` entries");
     };
@@ -49,12 +49,12 @@ fn block_macro(name: &str, body: &str) -> Value {
 }
 
 /// Resolves `src` as the document `here.tmt` of the small vault above.
-fn run_with(src: &str, vars: &EvalValue) -> (File, Vec<Unresolved>) {
+fn run_with(src: &str, vars: &EvalValue) -> (Document, Vec<Unresolved>) {
     let resolver = vault();
     run_in(src, &resolver, vars)
 }
 
-fn run_in(src: &str, resolver: &dyn Resolver, vars: &EvalValue) -> (File, Vec<Unresolved>) {
+fn run_in(src: &str, resolver: &dyn Resolver, vars: &EvalValue) -> (Document, Vec<Unresolved>) {
     let mut macros = HashMap::new();
     macros.insert(
         "gh".to_string(),
@@ -85,17 +85,17 @@ fn run_in(src: &str, resolver: &dyn Resolver, vars: &EvalValue) -> (File, Vec<Un
         heading_level: 0,
         notes: Default::default(),
     };
-    let mut doc = tomet_ast_parser::parse_file(src).expect("source parses");
+    let mut doc = tomet_ast_parser::parse_document(src).expect("source parses");
     let unresolved = resolve_expressions(&mut doc, &cx);
     (doc, unresolved)
 }
 
-fn run(src: &str) -> (File, Vec<Unresolved>) {
+fn run(src: &str) -> (Document, Vec<Unresolved>) {
     run_with(src, &EvalValue::Scalar(Scalar::None))
 }
 
 /// Every text node in the document, in order, joined with `|` between blocks.
-fn text_of(doc: &File) -> String {
+fn text_of(doc: &Document) -> String {
     #[deny(clippy::wildcard_enum_match_arm)]
     fn inlines(out: &mut String, items: &[Inline]) {
         for inline in items {
@@ -110,9 +110,9 @@ fn text_of(doc: &File) -> String {
                 }
                 Inline::SoftBreak(_)
                 | Inline::LineBreak(_)
-                | Inline::Interp(_)
+                | Inline::Expr(_)
                 | Inline::Hole(_)
-                | Inline::TypeSeat(_) => {}
+                | Inline::TypeSlot(_) => {}
             }
         }
     }
@@ -143,8 +143,8 @@ fn text_of(doc: &File) -> String {
                 Block::Element(el) => {
                     out.push_str(&format!("<{}>", el.name));
                 }
-                Block::Interp(interp) => out.push_str(&interp.to_string()),
-                Block::Hole(_) | Block::TypeSeat(_) => {}
+                Block::Expr(interp) => out.push_str(&interp.to_string()),
+                Block::Hole(_) | Block::TypeSlot(_) => {}
             }
         }
     }
@@ -352,7 +352,7 @@ fn macro_table_cases() {
     };
     let test_run = |expr: &str| {
         let src = format!("Test {}.\n", expr);
-        let mut doc = tomet_ast_parser::parse_file(&src).unwrap();
+        let mut doc = tomet_ast_parser::parse_document(&src).unwrap();
         let unresolved = resolve_expressions(&mut doc, &cx);
         (text_of(&doc), unresolved)
     };
@@ -448,7 +448,7 @@ fn a_document_cannot_be_stored_as_data_and_the_expression_stays() {
     let Some(tuple) = &el.data.args else {
         panic!("args");
     };
-    assert!(matches!(tuple.get("doc"), Some(Value::Interp(_))));
+    assert!(matches!(tuple.get("doc"), Some(Value::Expr(_))));
 }
 
 #[test]
@@ -459,7 +459,7 @@ fn expressions_inside_an_elements_content_are_resolved_too() {
     };
     let content = el.content.as_ref().unwrap();
     assert_eq!(
-        text_of(&File {
+        text_of(&Document {
             body: content.clone(),
             ..doc.clone()
         }),
@@ -518,7 +518,7 @@ fn only_a_variable_that_has_no_value_yet_awaits_input() {
         heading_level: 0,
         notes: Default::default(),
     };
-    let mut doc = tomet_ast_parser::parse_file("$(var.title) $(nope) $(var.other)\n").unwrap();
+    let mut doc = tomet_ast_parser::parse_document("$(var.title) $(nope) $(var.other)\n").unwrap();
     let unresolved = resolve_expressions(&mut doc, &cx);
     let awaiting: Vec<(&str, bool)> = unresolved
         .iter()
@@ -532,7 +532,7 @@ fn only_a_variable_that_has_no_value_yet_awaits_input() {
 
 #[test]
 fn with_no_vault_a_reference_to_another_document_fails_and_stays() {
-    let mut doc = tomet_ast_parser::parse_file("see {$ tmt(\"x.tmt\")#a::id }\n").unwrap();
+    let mut doc = tomet_ast_parser::parse_document("see {$ tmt(\"x.tmt\")#a::id }\n").unwrap();
     let macros = HashMap::new();
     let vars = EvalValue::Scalar(Scalar::None);
     let cx = EvalContext {
@@ -681,10 +681,10 @@ fn only_the_selected_expressions_are_resolved() {
         heading_level: 0,
         notes: Default::default(),
     };
-    let mut doc = tomet_ast_parser::parse_file(src).expect("source parses");
+    let mut doc = tomet_ast_parser::parse_document(src).expect("source parses");
     // Pick every expression that mentions `path`, by the span it is written at.
     let mut picked = Vec::new();
-    tomet_tree::for_each_interpolation(&doc, |interp| {
+    tomet_tree::for_each_expr(&doc, |interp| {
         if interp.expr.to_string().contains("path") {
             picked.push(interp.span);
         }
@@ -696,7 +696,7 @@ fn only_the_selected_expressions_are_resolved() {
     assert_eq!(unresolved, vec![], "the unpicked are not reported");
 
     let mut left = Vec::new();
-    tomet_tree::for_each_interpolation(&doc, |interp| left.push(interp.expr.to_string()));
+    tomet_tree::for_each_expr(&doc, |interp| left.push(interp.expr.to_string()));
     assert_eq!(left, vec!["macro.gh(1)", "self::filename"]);
 }
 
@@ -719,7 +719,7 @@ fn written_number_in_metadata_interpolates_as_written() {
         notes: Default::default(),
     };
     let mut doc =
-        tomet_ast_parser::parse_file("::meta(rev: 1.10)\n\nVersion is $(self::meta.rev).\n")
+        tomet_ast_parser::parse_document("::meta(rev: 1.10)\n\nVersion is $(self::meta.rev).\n")
             .unwrap();
     let unresolved = resolve_expressions(&mut doc, &cx);
     assert!(unresolved.is_empty());
@@ -825,7 +825,7 @@ fn a_seat_that_arrives_by_an_expression_is_a_stop_and_not_a_seat_in_the_document
         .with_source("other.tmt", "=[ Top ]#(top)\n\n<$string>\n")
         .unwrap();
     let mut doc =
-        tomet_ast_parser::parse_file("::blueprint(note)\n\n$include(tmt(\"other.tmt\")#top)\n")
+        tomet_ast_parser::parse_document("::blueprint(note)\n\n$include(tmt(\"other.tmt\")#top)\n")
             .unwrap();
     let macros = HashMap::new();
     let cx = EvalContext {
@@ -845,8 +845,8 @@ fn a_seat_that_arrives_by_an_expression_is_a_stop_and_not_a_seat_in_the_document
     assert_eq!(found[0].reason, tomet_transform::SeatReason::Left);
 }
 
-fn instantiate_with_eval(src: &str, vars: EvalValue) -> (File, tomet_transform::Instantiated) {
-    let mut doc = tomet_ast_parser::parse_file(src).unwrap();
+fn instantiate_with_eval(src: &str, vars: EvalValue) -> (Document, tomet_transform::Instantiated) {
+    let mut doc = tomet_ast_parser::parse_document(src).unwrap();
     let macros = HashMap::new();
     let cx = EvalContext {
         resolver: &NoResolver,
@@ -878,7 +878,7 @@ fn instantiates_blueprint_to_kind_and_resolves_expressions() {
     assert!(report.unresolved.is_empty(), "{:?}", report.unresolved);
 
     let mut top_level = Vec::new();
-    tomet_tree::for_each_declaration(&doc, |declaration| top_level.push(declaration.clone()));
+    tomet_tree::for_each_attribute(&doc, |declaration| top_level.push(declaration.clone()));
 
     let kind = top_level
         .iter()
@@ -924,5 +924,5 @@ fn an_expression_with_no_value_is_left_and_reported() {
         "{:?}",
         report.unresolved
     );
-    assert!(format!("{doc:?}").contains("Interp"));
+    assert!(format!("{doc:?}").contains("Expr"));
 }

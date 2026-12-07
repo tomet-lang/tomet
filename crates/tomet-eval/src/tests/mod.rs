@@ -45,8 +45,8 @@ fn map(entries: Vec<(&str, EvalValue)>) -> EvalValue {
     ))
 }
 
-fn parse(src: &str) -> tomet_ast::InterpExpr {
-    tomet_ast_parser::parse_interpolation_str(&format!("{{$ {src} }}"))
+fn parse(src: &str) -> tomet_ast::Expr {
+    tomet_ast_parser::parse_expr_str(&format!("{{$ {src} }}"))
         .unwrap_or_else(|e| panic!("`{src}` does not parse: {e}"))
         .expr
 }

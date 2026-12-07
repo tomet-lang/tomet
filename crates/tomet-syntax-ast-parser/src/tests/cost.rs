@@ -14,7 +14,7 @@ const LIMIT: Duration = Duration::from_secs(30);
 
 fn within_the_limit(name: &str, src: &str) {
     let started = Instant::now();
-    let _ = parse_file(src);
+    let _ = parse_document(src);
     let took = started.elapsed();
     assert!(took < LIMIT, "{name}: {took:?} for {} bytes", src.len());
 }
@@ -56,7 +56,7 @@ fn list_items_in_the_groups_of_list_items_cost_no_more_per_level() {
 }
 
 fn only_item(src: &str) -> tomet_ast::ListItem {
-    let doc = parse_file(src).unwrap();
+    let doc = parse_document(src).unwrap();
     match doc.body.into_iter().next() {
         Some(Block::List(mut list)) => list.items.remove(0),
         other => panic!("expected a list, got {other:?}"),
@@ -70,7 +70,7 @@ fn a_group_that_is_not_valid_stays_in_the_text() {
     for src in ["- text {x}\n", "- note: see (the manual)\n", "- a: b\n"] {
         let item = only_item(src);
         assert_eq!(item.id, None, "{src:?}");
-        assert_eq!(item.data.value, None, "{src:?}");
+        assert_eq!(item.data.meta, None, "{src:?}");
         assert_eq!(item.data.args, None, "{src:?}");
         assert!(item.connects.is_empty(), "{src:?}");
     }
@@ -81,7 +81,7 @@ fn the_tail_starts_after_the_last_group_that_is_not_valid() {
     // Reading `{x} #(id)` as groups fails on the `{x}`; the `#(id)` after it is still the item's.
     let item = only_item("- a {x} #(id)\n");
     assert_eq!(item.id, Some(Id("id".into())));
-    assert_eq!(item.data.value, None);
+    assert_eq!(item.data.meta, None);
     assert_eq!(
         item.content,
         wrap(vec![Inline::Text("a {x}".into())]).unwrap()

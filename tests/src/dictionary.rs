@@ -7,8 +7,8 @@
 
 use tomet_style::ContentLayout;
 
-fn file(src: &str) -> tomet_ast::File {
-    tomet_ast_parser::parse_file(src).unwrap_or_else(|e| panic!("{src:?}: {e}"))
+fn file(src: &str) -> tomet_ast::Document {
+    tomet_ast_parser::parse_document(src).unwrap_or_else(|e| panic!("{src:?}: {e}"))
 }
 
 // ---- aligning the values of `key: value` lines ---------------------------------------------------

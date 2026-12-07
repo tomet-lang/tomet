@@ -10,9 +10,9 @@ use crate::admits::value_to_datum;
 ///
 /// Accepts a name (`string`, `list`, `datetime`) or the text form of a type
 /// (`"list(string)"`) as a string, and a call in AST form (`list(string)`, a
-/// [`Value::Call`]). A tuple `(string)` is a value, not a type.
+/// [`Value::Constructor`]). A tuple `(string)` is a value, not a type.
 ///
-/// A [`Value::Call`] has no named arguments, so what is written here is a
+/// A [`Value::Constructor`] has no named arguments, so what is written here is a
 /// type's name and the arguments it takes by position: the item type of a
 /// `list`. The arguments a type takes by name (`length`, `prefix`, `default`)
 /// are written where a type is written in full, in its text form. A value keeps
@@ -23,7 +23,7 @@ use crate::admits::value_to_datum;
 pub fn parse_type_spec(spec: &Value) -> Result<Type, TypeError> {
     match spec {
         Value::Scalar(Scalar::Text(text)) => text.parse(),
-        Value::Call(name, args) => {
+        Value::Constructor(name, args) => {
             if !args.has_no_named() {
                 return Err(TypeError::NotAType);
             }
@@ -38,7 +38,7 @@ pub fn parse_type_spec(spec: &Value) -> Result<Type, TypeError> {
 /// plain value for a scalar (which `build` refuses where it is not wanted).
 fn arg(value: &Value) -> Result<Arg, TypeError> {
     match value {
-        Value::Scalar(Scalar::Text(_)) | Value::Call(..) => parse_type_spec(value).map(Arg::Type),
+        Value::Scalar(Scalar::Text(_)) | Value::Constructor(..) => parse_type_spec(value).map(Arg::Type),
         _ => value_to_datum(value)
             .map(Arg::Datum)
             .ok_or(TypeError::NotAType),
@@ -56,7 +56,7 @@ mod tests {
     }
 
     fn call(name: &str, args: Vec<Value>) -> Value {
-        Value::Call(name.to_string(), Tuple::from_unnamed(args))
+        Value::Constructor(name.to_string(), Tuple::from_unnamed(args))
     }
 
     #[test]

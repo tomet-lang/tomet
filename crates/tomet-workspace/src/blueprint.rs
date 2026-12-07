@@ -94,10 +94,10 @@ pub fn find_blueprint(root: &Path, name: &str, config: &PrinterConfig) -> Option
 fn blueprint_name(path: &Path) -> Option<String> {
     let src = fs::read_to_string(path).ok()?;
     if path.extension().and_then(|ext| ext.to_str()) == Some("ctmt") {
-        let doc = tomet_ast_parser::parse_data_file(&src).ok()?;
+        let doc = tomet_ast_parser::parse_data_document(&src).ok()?;
         tomet_declaration::document_blueprint(&doc)
     } else {
-        let doc = tomet_ast_parser::parse_file(&src).ok()?;
+        let doc = tomet_ast_parser::parse_document(&src).ok()?;
         tomet_declaration::document_blueprint(&doc)
     }
 }
@@ -251,7 +251,7 @@ pub fn instantiate_blueprint_file_with(
     let src = fs::read_to_string(blueprint_path)
         .with_context(|| format!("failed to read blueprint at {}", blueprint_path.display()))?;
 
-    let mut doc = tomet_ast_parser::parse_file(&src)
+    let mut doc = tomet_ast_parser::parse_document(&src)
         .map_err(|e| anyhow::anyhow!("failed to parse blueprint: {e}"))?;
 
     let self_doc = DocRef(target.to_string_lossy().replace('\\', "/"));
@@ -460,7 +460,7 @@ pub fn apply_blueprint_to_file_with(
         )
     })?;
 
-    let mut doc = tomet_ast_parser::parse_file(&doc_src)
+    let mut doc = tomet_ast_parser::parse_document(&doc_src)
         .map_err(|e| anyhow::anyhow!("failed to parse document: {e}"))?;
 
     let name = match blueprint_name {
@@ -491,7 +491,7 @@ pub fn apply_blueprint_to_file_with(
     let bp_src = fs::read_to_string(&blueprint_file)
         .with_context(|| format!("failed to read blueprint at {}", blueprint_file.display()))?;
 
-    let blueprint = tomet_ast_parser::parse_file(&bp_src)
+    let blueprint = tomet_ast_parser::parse_document(&bp_src)
         .map_err(|e| anyhow::anyhow!("failed to parse blueprint: {e}"))?;
 
     let self_doc = DocRef(rel_path.to_string_lossy().replace('\\', "/"));

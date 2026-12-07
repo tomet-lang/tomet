@@ -1,6 +1,6 @@
 //! Type seat decoding (`SeatSpec`, `SeatType`, `EnumVariant`) for `.blueprint.ctmt` schemas.
 //!
-//! Translates AST [`TypeSeat`] expressions into structured schema specifications:
+//! Translates AST [`TypeSlot`] expressions into structured schema specifications:
 //! built-in [`tomet_type::Type`]s, namespaced constructors (`namespace.name`),
 //! `enum(...)` unions (including nested `enum(...)` and tuple `Seq` variants),
 //! and tuple/map schemas, while separating blueprint-level `optional: true`
@@ -9,7 +9,7 @@
 use std::collections::HashMap;
 use std::fmt;
 
-use tomet_ast::{InterpExpr, InterpExprKind, TypeSeat};
+use tomet_ast::{Expr, ExprKind, TypeSlot};
 use tomet_expr::{DocRef, EvalContext, EvalValue, NoResolver, evaluate_type};
 use tomet_scalar::Scalar;
 use tomet_semantics::Bindings;
@@ -102,15 +102,15 @@ impl fmt::Display for SeatType {
 }
 
 impl SeatSpec {
-    /// Decodes a [`TypeSeat`] AST node into a [`SeatSpec`].
-    pub fn from_type_seat(seat: &TypeSeat) -> Result<Self, String> {
+    /// Decodes a [`TypeSlot`] AST node into a [`SeatSpec`].
+    pub fn from_type_seat(seat: &TypeSlot) -> Result<Self, String> {
         Self::from_interp_expr(&seat.expr, seat.span)
     }
 
-    /// Decodes an [`InterpExpr`] in seat position into a [`SeatSpec`].
-    pub(crate) fn from_interp_expr(expr: &InterpExpr, span: Span) -> Result<Self, String> {
+    /// Decodes an [`Expr`] in seat position into a [`SeatSpec`].
+    pub(crate) fn from_interp_expr(expr: &Expr, span: Span) -> Result<Self, String> {
         match &expr.kind {
-            InterpExprKind::Identifier(name) => {
+            ExprKind::Identifier(name) => {
                 if name == "enum" {
                     return Err("`enum` requires at least one variant".to_string());
                 }
@@ -122,7 +122,7 @@ impl SeatSpec {
                     span,
                 })
             }
-            InterpExprKind::Member { object, member } => {
+            ExprKind::Member { object, member } => {
                 let ns = single_namespace(object)?;
                 Ok(SeatSpec {
                     ty: SeatType::Constructor {
@@ -134,18 +134,18 @@ impl SeatSpec {
                     span,
                 })
             }
-            InterpExprKind::Call { callee, args } => {
+            ExprKind::Call { callee, args } => {
                 let (optional, remaining) = extract_optional_arg(args)?;
                 match &callee.kind {
-                    InterpExprKind::Identifier(name) if name == "enum" => {
+                    ExprKind::Identifier(name) if name == "enum" => {
                         decode_enum_seat(&remaining, optional, span)
                     }
-                    InterpExprKind::Identifier(_) => {
+                    ExprKind::Identifier(_) => {
                         let stripped = if remaining.is_empty() {
                             callee.as_ref().clone()
                         } else {
-                            InterpExpr {
-                                kind: InterpExprKind::Call {
+                            Expr {
+                                kind: ExprKind::Call {
                                     callee: callee.clone(),
                                     args: remaining,
                                 },
@@ -161,7 +161,7 @@ impl SeatSpec {
                             span,
                         })
                     }
-                    InterpExprKind::Member { object, member } => {
+                    ExprKind::Member { object, member } => {
                         let ns = single_namespace(object)?;
                         let default =
                             extract_constructor_default(&remaining, &format!("{ns}.{member}"))?;
@@ -178,7 +178,7 @@ impl SeatSpec {
                     _ => Err(format!("`{expr}` is not a valid type seat")),
                 }
             }
-            InterpExprKind::Seq(items) => {
+            ExprKind::Seq(items) => {
                 let tuple = decode_interp_tuple(items)?;
                 Ok(SeatSpec {
                     ty: SeatType::Tuple(Box::new(tuple)),
@@ -187,8 +187,8 @@ impl SeatSpec {
                     span,
                 })
             }
-            InterpExprKind::Group(inner) => {
-                if matches!(&inner.kind, InterpExprKind::NamedArg { .. }) {
+            ExprKind::Group(inner) => {
+                if matches!(&inner.kind, ExprKind::NamedArg { .. }) {
                     let tuple = decode_interp_tuple(std::slice::from_ref(inner.as_ref()))?;
                     Ok(SeatSpec {
                         ty: SeatType::Tuple(Box::new(tuple)),
@@ -205,16 +205,16 @@ impl SeatSpec {
     }
 }
 
-fn single_namespace(object: &InterpExpr) -> Result<String, String> {
+fn single_namespace(object: &Expr) -> Result<String, String> {
     match &object.kind {
-        InterpExprKind::Identifier(ns) => Ok(ns.clone()),
+        ExprKind::Identifier(ns) => Ok(ns.clone()),
         _ => Err(format!(
             "constructor reference `{object}` must have the form `namespace.name`"
         )),
     }
 }
 
-fn eval_builtin_type(expr: &InterpExpr) -> Result<Type, String> {
+fn eval_builtin_type(expr: &Expr) -> Result<Type, String> {
     let cx = EvalContext {
         resolver: &NoResolver,
         self_doc: DocRef(String::new()),
@@ -232,18 +232,18 @@ fn eval_builtin_type(expr: &InterpExpr) -> Result<Type, String> {
     Ok(ty)
 }
 
-fn extract_optional_arg(args: &[InterpExpr]) -> Result<(bool, Vec<InterpExpr>), String> {
+fn extract_optional_arg(args: &[Expr]) -> Result<(bool, Vec<Expr>), String> {
     let mut optional: Option<bool> = None;
     let mut remaining = Vec::with_capacity(args.len());
     for arg in args {
-        if let InterpExprKind::NamedArg { name, value } = &arg.kind
+        if let ExprKind::NamedArg { name, value } = &arg.kind
             && name == "optional"
         {
             if optional.is_some() {
                 return Err("duplicate `optional` argument".to_string());
             }
             match &value.kind {
-                InterpExprKind::Literal(Scalar::Bool(b)) => optional = Some(*b),
+                ExprKind::Literal(Scalar::Bool(b)) => optional = Some(*b),
                 _ => return Err("`optional` must be a boolean (`true` or `false`)".to_string()),
             }
         } else {
@@ -253,17 +253,17 @@ fn extract_optional_arg(args: &[InterpExpr]) -> Result<(bool, Vec<InterpExpr>), 
     Ok((optional.unwrap_or(false), remaining))
 }
 
-fn extract_constructor_default(args: &[InterpExpr], head: &str) -> Result<Option<Datum>, String> {
+fn extract_constructor_default(args: &[Expr], head: &str) -> Result<Option<Datum>, String> {
     let mut default: Option<Datum> = None;
     for arg in args {
         match &arg.kind {
-            InterpExprKind::NamedArg { name, value } if name == "default" => {
+            ExprKind::NamedArg { name, value } if name == "default" => {
                 if default.is_some() {
                     return Err(format!("`{head}`: duplicate `default` argument"));
                 }
                 default = Some(expr_to_datum(value)?);
             }
-            InterpExprKind::NamedArg { name, .. } => {
+            ExprKind::NamedArg { name, .. } => {
                 return Err(format!("`{head}` does not take blueprint argument `{name}`"));
             }
             _ => {
@@ -277,7 +277,7 @@ fn extract_constructor_default(args: &[InterpExpr], head: &str) -> Result<Option
 }
 
 fn decode_enum_seat(
-    args: &[InterpExpr],
+    args: &[Expr],
     optional: bool,
     span: Span,
 ) -> Result<SeatSpec, String> {
@@ -301,20 +301,20 @@ fn decode_enum_seat(
 }
 
 fn decode_enum_variants(
-    args: &[InterpExpr],
+    args: &[Expr],
     allow_default: bool,
 ) -> Result<(Vec<EnumVariant>, Option<Datum>), String> {
     let mut variants = Vec::new();
     let mut default: Option<Datum> = None;
     for arg in args {
         match &arg.kind {
-            InterpExprKind::NamedArg { name, value } if allow_default && name == "default" => {
+            ExprKind::NamedArg { name, value } if allow_default && name == "default" => {
                 if default.is_some() {
                     return Err("`enum`: duplicate `default` argument".to_string());
                 }
                 default = Some(expr_to_datum(value)?);
             }
-            InterpExprKind::NamedArg { name, .. } => {
+            ExprKind::NamedArg { name, .. } => {
                 return Err(format!("`enum` does not take argument `{name}`"));
             }
             _ => {
@@ -340,17 +340,17 @@ fn datum_fits_variant(val: &tomet_ast::Value, variant: &EnumVariant) -> bool {
     }
 }
 
-fn decode_enum_variant(expr: &InterpExpr) -> Result<EnumVariant, String> {
+fn decode_enum_variant(expr: &Expr) -> Result<EnumVariant, String> {
     match &expr.kind {
-        InterpExprKind::Literal(scalar) => Ok(EnumVariant::Literal(scalar.clone())),
-        InterpExprKind::Member { object, member } => {
+        ExprKind::Literal(scalar) => Ok(EnumVariant::Literal(scalar.clone())),
+        ExprKind::Member { object, member } => {
             let ns = single_namespace(object)?;
             Ok(EnumVariant::Constructor {
                 namespace: ns,
                 name: member.clone(),
             })
         }
-        InterpExprKind::Identifier(name) => {
+        ExprKind::Identifier(name) => {
             if name == "enum" {
                 Err("`enum` requires at least one variant".to_string())
             } else if let Some(kind) = Kind::from_name(name) {
@@ -361,8 +361,8 @@ fn decode_enum_variant(expr: &InterpExpr) -> Result<EnumVariant, String> {
                 ))
             }
         }
-        InterpExprKind::Call { callee, args } => {
-            if matches!(&callee.kind, InterpExprKind::Identifier(name) if name == "enum") {
+        ExprKind::Call { callee, args } => {
+            if matches!(&callee.kind, ExprKind::Identifier(name) if name == "enum") {
                 let (variants, _) = decode_enum_variants(args, false)?;
                 Ok(EnumVariant::Enum(variants))
             } else {
@@ -370,11 +370,11 @@ fn decode_enum_variant(expr: &InterpExpr) -> Result<EnumVariant, String> {
                 Ok(EnumVariant::Type(ty))
             }
         }
-        InterpExprKind::Seq(items) => {
+        ExprKind::Seq(items) => {
             Ok(EnumVariant::Tuple(Box::new(decode_interp_tuple(items)?)))
         }
-        InterpExprKind::Group(inner) => {
-            if matches!(&inner.kind, InterpExprKind::NamedArg { .. }) {
+        ExprKind::Group(inner) => {
+            if matches!(&inner.kind, ExprKind::NamedArg { .. }) {
                 Ok(EnumVariant::Tuple(Box::new(decode_interp_tuple(
                     std::slice::from_ref(inner.as_ref()),
                 )?)))
@@ -386,13 +386,13 @@ fn decode_enum_variant(expr: &InterpExpr) -> Result<EnumVariant, String> {
     }
 }
 
-fn decode_interp_tuple(items: &[InterpExpr]) -> Result<TupleSchema, String> {
+fn decode_interp_tuple(items: &[Expr]) -> Result<TupleSchema, String> {
     let mut positional = Vec::new();
     let mut fixed: Vec<(String, MapEntrySchema)> = Vec::new();
 
     for item in items {
         match &item.kind {
-            InterpExprKind::NamedArg { name, value } => {
+            ExprKind::NamedArg { name, value } => {
                 if fixed.iter().any(|(k, _)| k == name) {
                     return Err(format!("duplicate key `{name}` in tuple"));
                 }
@@ -422,14 +422,14 @@ fn decode_interp_tuple(items: &[InterpExpr]) -> Result<TupleSchema, String> {
     })
 }
 
-fn decode_interp_value_schema(expr: &InterpExpr) -> Result<ValueSchema, String> {
+fn decode_interp_value_schema(expr: &Expr) -> Result<ValueSchema, String> {
     match &expr.kind {
-        InterpExprKind::Literal(s) => Ok(ValueSchema::Literal(s.clone())),
-        InterpExprKind::Seq(items) => {
+        ExprKind::Literal(s) => Ok(ValueSchema::Literal(s.clone())),
+        ExprKind::Seq(items) => {
             Ok(ValueSchema::Tuple(Box::new(decode_interp_tuple(items)?)))
         }
-        InterpExprKind::Group(inner) => {
-            if matches!(&inner.kind, InterpExprKind::NamedArg { .. }) {
+        ExprKind::Group(inner) => {
+            if matches!(&inner.kind, ExprKind::NamedArg { .. }) {
                 Ok(ValueSchema::Tuple(Box::new(decode_interp_tuple(
                     std::slice::from_ref(inner.as_ref()),
                 )?)))
@@ -437,20 +437,20 @@ fn decode_interp_value_schema(expr: &InterpExpr) -> Result<ValueSchema, String> 
                 decode_interp_value_schema(inner)
             }
         }
-        InterpExprKind::Identifier(_)
-        | InterpExprKind::Member { .. }
-        | InterpExprKind::Call { .. } => {
+        ExprKind::Identifier(_)
+        | ExprKind::Member { .. }
+        | ExprKind::Call { .. } => {
             SeatSpec::from_interp_expr(expr, expr.span).map(ValueSchema::Seat)
         }
         _ => Err(format!("unsupported item `{expr}` in blueprint tuple")),
     }
 }
 
-fn expr_to_datum(expr: &InterpExpr) -> Result<Datum, String> {
+fn expr_to_datum(expr: &Expr) -> Result<Datum, String> {
     match &expr.kind {
-        InterpExprKind::Literal(s) => Ok(Datum::Scalar(s.clone())),
-        InterpExprKind::Group(inner) => expr_to_datum(inner),
-        InterpExprKind::Seq(items) => {
+        ExprKind::Literal(s) => Ok(Datum::Scalar(s.clone())),
+        ExprKind::Group(inner) => expr_to_datum(inner),
+        ExprKind::Seq(items) => {
             let mut out = Vec::with_capacity(items.len());
             for item in items {
                 out.push(expr_to_datum(item)?);
@@ -468,11 +468,11 @@ mod tests {
 
     fn decode_seat(expr_src: &str) -> Result<SeatSpec, String> {
         let src = format!("::kind(blueprint)\n::blueprint(test)\n\nv: <${expr_src}>\n");
-        let file = tomet_ast_parser::parse_data_file(&src).expect("valid .ctmt");
+        let file = tomet_ast_parser::parse_data_document(&src).expect("valid .ctmt");
         let Value::Tuple(body) = file.body else {
             panic!("expected tuple body");
         };
-        let Value::TypeSeat(seat) = body.get("v").expect("v entry") else {
+        let Value::TypeSlot(seat) = body.get("v").expect("v entry") else {
             panic!("expected type seat");
         };
         SeatSpec::from_type_seat(seat)
@@ -532,26 +532,26 @@ mod tests {
         assert!(named_tuple.named.fixed[0].1.optional);
 
         // Also verify `SeatSpec::from_interp_expr` handles top-level `Seq` directly.
-        let seq_expr = InterpExpr {
-            kind: InterpExprKind::Seq(vec![
-                InterpExpr {
-                    kind: InterpExprKind::Identifier("string".to_string()),
+        let seq_expr = Expr {
+            kind: ExprKind::Seq(vec![
+                Expr {
+                    kind: ExprKind::Identifier("string".to_string()),
                     span: Span::dummy(),
                 },
-                InterpExpr {
-                    kind: InterpExprKind::NamedArg {
+                Expr {
+                    kind: ExprKind::NamedArg {
                         name: "executable".to_string(),
-                        value: Box::new(InterpExpr {
-                            kind: InterpExprKind::Call {
-                                callee: Box::new(InterpExpr {
-                                    kind: InterpExprKind::Identifier("bool".to_string()),
+                        value: Box::new(Expr {
+                            kind: ExprKind::Call {
+                                callee: Box::new(Expr {
+                                    kind: ExprKind::Identifier("bool".to_string()),
                                     span: Span::dummy(),
                                 }),
-                                args: vec![InterpExpr {
-                                    kind: InterpExprKind::NamedArg {
+                                args: vec![Expr {
+                                    kind: ExprKind::NamedArg {
                                         name: "optional".to_string(),
-                                        value: Box::new(InterpExpr {
-                                            kind: InterpExprKind::Literal(Scalar::Bool(true)),
+                                        value: Box::new(Expr {
+                                            kind: ExprKind::Literal(Scalar::Bool(true)),
                                             span: Span::dummy(),
                                         }),
                                     },

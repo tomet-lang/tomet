@@ -106,13 +106,13 @@ pub(super) fn merge_connect(
                 read.args_writers.push(child);
             }
             K::META => {
-                let value = crate::element::lower_meta_group(&child, policy)?;
-                merge_value_group(read, value, &child)?;
+                let meta = crate::element::lower_meta_group(&child, policy)?;
+                merge_meta_group(read, meta, &child)?;
             }
             K::CONTENT => {
                 return Err(err(
                     range_of(&child).0,
-                    "a nameless `::` connect merges `(args)` or `{value}` into its owner; \
+                    "a nameless `::` connect merges `(args)` or `{meta}` into its owner; \
                      `[content]` needs a name: write `::name[...]`",
                 ));
             }
@@ -122,30 +122,30 @@ pub(super) fn merge_connect(
     Ok(())
 }
 
-/// Merges `value`, written by `writer`, into the `{value}` group `read` already has.
+/// Merges `meta`, written by `writer`, into the `{meta}` group `read` already has.
 ///
 /// The `key: value` pairs of the two groups merge as tuples do ([`merge_tuples`]). An entry that
 /// is not a pair (an element, a hole) has no key, so it clashes with nothing: the entries of the
 /// first group stay where they were written, and what only the second has comes after them.
-fn merge_value_group(
+fn merge_meta_group(
     read: &mut Groups,
-    value: tomet_ast::Group,
+    meta: tomet_ast::MetaGroup,
     writer: &SyntaxNode,
 ) -> Result<()> {
-    let merged = match read.data.value.take() {
-        None => value,
+    let merged = match read.data.meta.take() {
+        None => meta,
         Some(first) => {
             let pairs = merge_tuples(
                 &first.as_data(),
-                &value.as_data(),
+                &meta.as_data(),
                 &mut Vec::new(),
                 &Writers {
-                    earlier: &read.value_writers,
+                    earlier: &read.meta_writers,
                     second: writer,
                 },
             )?;
             let in_first = |key: &str| first.pairs().any(|(k, _)| k == key);
-            let added: Vec<Entry> = value
+            let added: Vec<Entry> = meta
                 .0
                 .iter()
                 .filter(|entry| !matches!(entry, Entry::Pair(key, _) if in_first(key)))
@@ -158,11 +158,11 @@ fn merge_value_group(
                 },
                 Entry::Element(_) | Entry::Hole(_) => entry.clone(),
             });
-            tomet_ast::Group(kept.chain(added).collect())
+            tomet_ast::MetaGroup(kept.chain(added).collect())
         }
     };
-    read.data.value = Some(merged);
-    read.value_writers.push(writer.clone());
+    read.data.meta = Some(merged);
+    read.meta_writers.push(writer.clone());
     Ok(())
 }
 
@@ -185,7 +185,7 @@ pub(super) fn desugar_connect(
     }
     let connect = lower_connect(node, policy)?;
     let (at, _) = range_of(node);
-    if connect.content.is_some() || connect.data.value.is_some() {
+    if connect.content.is_some() || connect.data.meta.is_some() {
         return Err(err(
             at,
             format!("`::{written}` takes its `(...)` only: write `::{written}(...)`"),
@@ -214,7 +214,7 @@ pub(super) fn desugar_connect(
                 "`::meta` takes `key: value` pairs: write `::meta(a: 1)`",
             ));
         }
-        merge_value_group(read, tomet_ast::Group::from_map(args), node)?;
+        merge_meta_group(read, tomet_ast::MetaGroup::from_map(args), node)?;
     }
     Ok(true)
 }
@@ -308,8 +308,8 @@ fn entry_at(within: &SyntaxNode, path: &[String]) -> Option<SyntaxNode> {
                         .and_then(|(p, _, _)| p);
                 match entry_path {
                     Some(EntryPath::Single(EntryKey::Name(name))) => match_segments(path, &[name]),
-                    Some(EntryPath::Single(EntryKey::TypeSeat(seat))) => {
-                        match_segments(path, &[seat.to_string()])
+                    Some(EntryPath::Single(EntryKey::TypeSlot(slot))) => {
+                        match_segments(path, &[slot.to_string()])
                     }
                     Some(EntryPath::Segments(segs)) => match_segments(path, &segs),
                     None => {

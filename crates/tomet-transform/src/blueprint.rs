@@ -1,6 +1,6 @@
 //! Blueprint schema extraction, transformation, and instantiation.
 
-use tomet_ast::{Block, File, Inline, Name, Section, Tuple, Value};
+use tomet_ast::{Block, Document, Inline, Name, Section, Tuple, Value};
 use tomet_expr::{EvalContext, evaluate_type};
 use tomet_id::IdSpec;
 use tomet_scalar::Scalar;
@@ -8,7 +8,7 @@ use tomet_semantics::DeclKind;
 use tomet_semantics::{ElementKind, classify_declaration_lenient, declaration_args_view};
 use tomet_semantics_core::admits;
 use tomet_tree::{
-    DataExt, ValueExt, declaration_new, for_each_declaration, for_each_declaration_mut,
+    DataExt, ValueExt, attribute_new, for_each_attribute, for_each_attribute_mut,
 };
 use tomet_type::Type;
 
@@ -25,9 +25,9 @@ pub struct BlueprintInfo {
 }
 
 /// Extracts [`BlueprintInfo`] from `doc` if it declares a top-level `::blueprint` directive.
-pub fn extract_blueprint_info(doc: &File) -> Option<BlueprintInfo> {
+pub fn extract_blueprint_info(doc: &Document) -> Option<BlueprintInfo> {
     let mut result = None;
-    for_each_declaration(doc, |declaration| {
+    for_each_attribute(doc, |declaration| {
         if result.is_some()
             || classify_declaration_lenient(declaration)
                 != ElementKind::Declaration(DeclKind::Blueprint)
@@ -55,7 +55,7 @@ pub fn extract_blueprint_info(doc: &File) -> Option<BlueprintInfo> {
 
         if let Some(entries) = declaration
             .data
-            .value
+            .meta
             .as_ref()
             .map(|v| v.pairs().collect::<Vec<_>>())
         {
@@ -99,7 +99,7 @@ pub struct Instantiated {
 /// `source` is the clock and the random source `default: auto` is made from; nothing else here reads
 /// either.
 pub fn instantiate_blueprint_with(
-    doc: &mut File,
+    doc: &mut Document,
     cx: &EvalContext,
     source: &dyn Source,
     evaluator: &dyn Evaluator,
@@ -143,7 +143,7 @@ pub fn instantiate_blueprint_with(
     changed |= dropped_vars;
 
     // Step 1: Transform ::blueprint -> ::kind
-    for_each_declaration_mut(doc, |declaration| {
+    for_each_attribute_mut(doc, |declaration| {
         if classify_declaration_lenient(declaration)
             == ElementKind::Declaration(DeclKind::Blueprint)
         {
@@ -164,7 +164,7 @@ pub fn instantiate_blueprint_with(
             ))]));
             // `{version, description}` describes the blueprint, not the
             // document it produces, so it does not survive promotion.
-            declaration.data.value = None;
+            declaration.data.meta = None;
             changed = true;
         }
     });
@@ -234,12 +234,12 @@ fn collect_doc_sections<'a>(blocks: &'a [Block], doc_sections: &mut Vec<&'a Sect
 /// 1. `::kind`: If `doc` has no `::kind` declaration, inserts `::kind(target_kind)` at index 0.
 /// 2. `::id`: If `blueprint` declares `::id`:
 ///    - If `doc` has no `::id`: inserts `::id(...)` placed after `::kind` / `::version`.
-///    - If `doc` has `::id`: keeps existing ID UNLESS blueprint's `::id` is a `TypeSeat` with
+///    - If `doc` has `::id`: keeps existing ID UNLESS blueprint's `::id` is a `TypeSlot` with
 ///      `overwrite: true` AND existing ID does not satisfy the seat's `Type`.
 /// 3. `::meta`: If `blueprint` declares `::meta`:
 ///    - For each `(key, bp_val)`:
 ///      - If missing in `doc`: adds it.
-///      - If present in `doc`: keeps existing value UNLESS `bp_val` is a `TypeSeat` with
+///      - If present in `doc`: keeps existing value UNLESS `bp_val` is a `TypeSlot` with
 ///        `overwrite: true` AND existing value does not satisfy the seat's `Type`.
 /// 4. Top-level sections: For each top-level section in `blueprint.body`:
 ///    - If missing in `doc` (matched by id or title): appends to `doc.body`.
@@ -247,8 +247,8 @@ fn collect_doc_sections<'a>(blocks: &'a [Block], doc_sections: &mut Vec<&'a Sect
 /// Returns `Err(problems)` if any seat in the elements being added or overwritten cannot be filled,
 /// leaving `doc` untouched.
 pub fn apply_blueprint_with(
-    doc: &mut File,
-    blueprint: &File,
+    doc: &mut Document,
+    blueprint: &Document,
     cx: &EvalContext,
     source: &dyn Source,
     evaluator: &dyn Evaluator,
@@ -288,7 +288,7 @@ pub fn apply_blueprint_with(
                     .as_ref()
                     .and_then(|args| args.get("id"))
                     .cloned();
-                if let Some(Value::TypeSeat(seat)) = &bp_id_val {
+                if let Some(Value::TypeSlot(seat)) = &bp_id_val {
                     if let Ok(ty) = evaluate_type(&seat.expr, cx) {
                         if ty.overwrite() {
                             let doc_val = declaration_args_view(doc_id)
@@ -332,7 +332,7 @@ pub fn apply_blueprint_with(
                     meta_patch_entries.push((key, bp_val));
                 }
                 Some(doc_val) => {
-                    if let Value::TypeSeat(seat) = &bp_val {
+                    if let Value::TypeSlot(seat) = &bp_val {
                         if let Ok(ty) = evaluate_type(&seat.expr, cx) {
                             if ty.overwrite() && !value_satisfies_type(doc_val, &ty) {
                                 meta_patch_entries.push((key, bp_val));
@@ -384,21 +384,21 @@ pub fn apply_blueprint_with(
     }
 
     // Construct patch AST
-    let mut patch = File::default();
+    let mut patch = Document::default();
     if let Some(target_kind) = &add_kind {
-        let mut kind_decl = declaration_new("kind");
+        let mut kind_decl = attribute_new("kind");
         kind_decl.data.args = Some(Tuple::from_unnamed([Value::Scalar(Scalar::Text(
             target_kind.clone(),
         ))]));
         patch.header.push(kind_decl);
     }
     if add_id || overwrite_id {
-        let mut id_decl = declaration_new("id");
+        let mut id_decl = attribute_new("id");
         id_decl.data.args = bp_id_decl.and_then(|d| d.data.args.clone());
         patch.header.push(id_decl);
     }
     if !meta_patch_entries.is_empty() {
-        let mut meta_decl = declaration_new("meta");
+        let mut meta_decl = attribute_new("meta");
         meta_decl.data.args = Some(Tuple::from_named(meta_patch_entries));
         patch.header.push(meta_decl);
     }
@@ -488,7 +488,7 @@ pub fn apply_blueprint_with(
                     doc_meta.data.set_prop(&k, v);
                 }
             } else {
-                let mut new_meta = declaration_new("meta");
+                let mut new_meta = attribute_new("meta");
                 new_meta.data.args = Some(Tuple::from_named(filled_entries));
                 doc.header.push(new_meta);
             }
@@ -520,22 +520,22 @@ mod tests {
     impl Evaluator for StubEvaluator {
         fn evaluate(
             &self,
-            _expr: &tomet_ast::InterpExpr,
+            _expr: &tomet_ast::Expr,
             _cx: &EvalContext,
         ) -> Result<EvalValue, tomet_expr::EvalError> {
             Err(tomet_expr::EvalError::message("stub evaluator"))
         }
         fn evaluate_data(
             &self,
-            _expr: &tomet_ast::InterpExpr,
+            _expr: &tomet_ast::Expr,
             _cx: &EvalContext,
         ) -> Result<tomet_ast::Value, tomet_expr::EvalError> {
             Err(tomet_expr::EvalError::message("stub evaluator"))
         }
     }
 
-    fn instantiate(src: &str, vars: EvalValue) -> (File, Instantiated) {
-        let mut doc = tomet_ast_parser::parse_file(src).unwrap();
+    fn instantiate(src: &str, vars: EvalValue) -> (Document, Instantiated) {
+        let mut doc = tomet_ast_parser::parse_document(src).unwrap();
         let macros = HashMap::new();
         let cx = EvalContext {
             resolver: &NoResolver,
@@ -568,7 +568,7 @@ mod tests {
         );
 
         let mut kinds = Vec::new();
-        for_each_declaration(&doc, |declaration| {
+        for_each_attribute(&doc, |declaration| {
             if classify_declaration_lenient(declaration) == ElementKind::Declaration(DeclKind::Kind)
                 && let Some(s) = declaration
                     .data
@@ -587,7 +587,7 @@ mod tests {
     fn extracts_blueprint_info() {
         let src =
             "::blueprint(daily-note){\n  description: \"Daily note\"\n}\n\n=[ Plan ]#(plan)\n";
-        let doc = tomet_ast_parser::parse_file(src).unwrap();
+        let doc = tomet_ast_parser::parse_document(src).unwrap();
         let info = extract_blueprint_info(&doc).unwrap();
         assert_eq!(info.target_kind, "daily-note");
         assert_eq!(info.description.as_deref(), Some("Daily note"));
@@ -599,9 +599,9 @@ mod tests {
         doc_src: &str,
         bp_src: &str,
         ids: &[&str],
-    ) -> Result<(File, ApplyOutcome), Vec<SeatProblem>> {
-        let mut doc = tomet_ast_parser::parse_file(doc_src).unwrap();
-        let bp = tomet_ast_parser::parse_file(bp_src).unwrap();
+    ) -> Result<(Document, ApplyOutcome), Vec<SeatProblem>> {
+        let mut doc = tomet_ast_parser::parse_document(doc_src).unwrap();
+        let bp = tomet_ast_parser::parse_document(bp_src).unwrap();
         let macros = HashMap::new();
         let cx = EvalContext {
             resolver: &NoResolver,
@@ -674,7 +674,7 @@ mod tests {
     fn apply_already_conforming_document_is_untouched() {
         let doc_src = "::kind(task)\n::id(123e4567-e89b-12d3-a456-426614174000)\n::meta(\n  title: \"Existing\"\n)\n\n=[ Details ]#(details)\n\nBody content.\n";
         let bp_src = "::kind(blueprint)\n::blueprint(task)\n::id(<$uuid(default: auto)>)\n::meta(\n  title: <$string(default: \"Untitled\")>\n)\n\n=[ Details ]#(details)\n";
-        let before = tomet_ast_parser::parse_file(doc_src).unwrap();
+        let before = tomet_ast_parser::parse_document(doc_src).unwrap();
         let (doc, outcome) = apply_test(doc_src, bp_src, &[UUID]).unwrap();
         assert!(!outcome.changed);
         assert_eq!(doc, before);
@@ -774,10 +774,10 @@ mod tests {
     #[test]
     fn apply_unfillable_seat_in_missing_section_or_field_returns_err_without_modifying_doc() {
         let doc_src = "::kind(task)\nExisting paragraph.\n";
-        let before = tomet_ast_parser::parse_file(doc_src).unwrap();
+        let before = tomet_ast_parser::parse_document(doc_src).unwrap();
         let bp_src = "::kind(blueprint)\n::blueprint(task)\n::meta(\n  unfillable: <$string>\n)\n";
-        let mut doc = tomet_ast_parser::parse_file(doc_src).unwrap();
-        let bp = tomet_ast_parser::parse_file(bp_src).unwrap();
+        let mut doc = tomet_ast_parser::parse_document(doc_src).unwrap();
+        let bp = tomet_ast_parser::parse_document(bp_src).unwrap();
         let macros = HashMap::new();
         let cx = EvalContext {
             resolver: &NoResolver,

@@ -13,7 +13,7 @@ use crate::id::render_id;
 use crate::inline::{render_content_blocks, render_inlines};
 use crate::value::render_args;
 
-pub(crate) fn render_file(file: &tomet_ast::File, config: &PrinterConfig, out: &mut String) {
+pub(crate) fn render_file(file: &tomet_ast::Document, config: &PrinterConfig, out: &mut String) {
     let blank_between = config.format.declaration_blank_between.unwrap_or(true);
     for (i, decl) in file.header.iter().enumerate() {
         if i > 0 && blank_between {
@@ -129,8 +129,8 @@ fn flows(block: &Block, config: &PrinterConfig) -> bool {
             Block::Element(el) => classify_std_lenient(el.as_view()) != ElementKind::Heading,
             // No exception of their own; a section and a list are already out.
             Block::Hole(_)
-            | Block::Interp(_)
-            | Block::TypeSeat(_)
+            | Block::Expr(_)
+            | Block::TypeSlot(_)
             | Block::Section(_)
             | Block::List(_) => true,
         }
@@ -195,11 +195,11 @@ pub(crate) fn render_block(block: &Block, config: &PrinterConfig, out: &mut Stri
             render_section(sec, config, out);
         }
         Block::List(list) => render_list(list, config, out),
-        Block::Interp(interp) => {
+        Block::Expr(interp) => {
             out.push_str(&render_interp(interp));
             out.push('\n');
         }
-        Block::TypeSeat(seat) => {
+        Block::TypeSlot(seat) => {
             out.push_str(&render_type_seat(seat));
             out.push('\n');
         }
@@ -236,7 +236,7 @@ pub(crate) fn render_section(sec: &Section, config: &PrinterConfig, out: &mut St
         out.push_str(&render_args(args, None, config));
         out.push(')');
     }
-    if let Some(value) = &sec.data.value {
+    if let Some(value) = &sec.data.meta {
         out.push(' ');
         out.push_str(&render_element_value(value, config));
     }
@@ -281,7 +281,7 @@ pub(crate) fn render_heading_element(el: &Element, config: &PrinterConfig, out: 
     let content = el.content.as_deref().unwrap_or(&[]);
     out.push_str(&"#".repeat(level));
     out.push_str(&section_spacing(config).wrap(&render_content_blocks(content, config)));
-    if let Some(value) = &el.data.value {
+    if let Some(value) = &el.data.meta {
         out.push(' ');
         out.push_str(&render_element_value(value, config));
     }
@@ -342,7 +342,7 @@ pub(crate) fn render_list_with_indent(
         let content_str = render_content_blocks(&item.content, config);
         let content_str = content_str.trim_end_matches('\n');
         let lines: Vec<&str> = content_str.lines().collect();
-        let item_attrs = item.data.value.as_ref();
+        let item_attrs = item.data.meta.as_ref();
 
         if lines.len() > 1
             && let Some(layout) = config.format.list_multiline_style_content

@@ -1,6 +1,6 @@
 //! Documents, directories and the parts inside documents.
 
-use tomet_ast::{Block, Connect, File, Group, Tuple, Value};
+use tomet_ast::{Block, Connect, Document, MetaGroup, Tuple, Value};
 use tomet_scalar::Scalar;
 
 use tomet_expr::{DirRef, DocRef, EvalContext, EvalError, EvalValue, Part};
@@ -9,7 +9,7 @@ use super::args::Args;
 use super::methods::index_into;
 
 /// The document behind a reference.
-pub(crate) fn load(doc: &DocRef, cx: &EvalContext) -> Result<std::sync::Arc<File>, EvalError> {
+pub(crate) fn load(doc: &DocRef, cx: &EvalContext) -> Result<std::sync::Arc<Document>, EvalError> {
     cx.resolver
         .document(doc)
         .map_err(|why| EvalError::Unresolved(format!("document `{}`: {why}", doc.0)))
@@ -106,7 +106,7 @@ fn block_value(doc: &DocRef, block: &Block) -> EvalValue {
 /// on a conflict, since `{value}` is where a node's real data usually
 /// lives (`::meta(...)`) while `(args)` tends toward attributes. When neither is
 /// a tuple, whichever scalar group there is.
-fn data(doc: &DocRef, args: &Option<Tuple>, value: &Option<Group>) -> EvalValue {
+fn data(doc: &DocRef, args: &Option<Tuple>, value: &Option<MetaGroup>) -> EvalValue {
     let value_tuple = value.as_ref().map(|v| v.as_data());
     let merged = match (args, value_tuple) {
         (Some(args_tuple), Some(val_tuple)) => {
@@ -129,7 +129,7 @@ fn child_blocks(part: &Part) -> Vec<Block> {
     match part {
         Part::Element(el) => el.content.clone().unwrap_or_default(),
         Part::Connect(conn) => conn.content.clone().unwrap_or_default(),
-        Part::Declaration(d) => d.content.clone().unwrap_or_default(),
+        Part::Attribute(d) => d.content.clone().unwrap_or_default(),
         Part::Item(item) => item.content.clone(),
         Part::Section(sec) => sec.blocks.clone(),
         Part::List(list) => vec![Block::List((**list).clone())],
@@ -143,7 +143,7 @@ fn children(doc: &DocRef, part: &Part) -> Vec<EvalValue> {
     match part {
         Part::Element(_)
         | Part::Connect(_)
-        | Part::Declaration(_)
+        | Part::Attribute(_)
         | Part::Item(_)
         | Part::Section(_) => child_blocks(part)
             .iter()
@@ -166,7 +166,7 @@ fn part_field(doc: &DocRef, part: &Part, member: &str) -> Option<EvalValue> {
         Part::Element(el) => {
             if let Some(val) = el
                 .data
-                .value
+                .meta
                 .as_ref()
                 .and_then(|v| v.as_data().get(member).cloned())
             {
@@ -183,10 +183,10 @@ fn part_field(doc: &DocRef, part: &Part, member: &str) -> Option<EvalValue> {
                 .and_then(|args| args.get(member))
                 .map(|v| EvalValue::from_ast(v, doc))
         }
-        Part::Declaration(d) => {
+        Part::Attribute(d) => {
             if let Some(val) = d
                 .data
-                .value
+                .meta
                 .as_ref()
                 .and_then(|v| v.as_data().get(member).cloned())
             {
@@ -206,7 +206,7 @@ fn part_field(doc: &DocRef, part: &Part, member: &str) -> Option<EvalValue> {
         Part::Section(sec) => {
             if let Some(val) = sec
                 .data
-                .value
+                .meta
                 .as_ref()
                 .and_then(|v| v.as_data().get(member).cloned())
             {
@@ -221,7 +221,7 @@ fn part_field(doc: &DocRef, part: &Part, member: &str) -> Option<EvalValue> {
         Part::Connect(conn) => {
             if let Some(val) = conn
                 .data
-                .value
+                .meta
                 .as_ref()
                 .and_then(|v| v.as_data().get(member).cloned())
             {
@@ -236,7 +236,7 @@ fn part_field(doc: &DocRef, part: &Part, member: &str) -> Option<EvalValue> {
         Part::Item(item) => {
             if let Some(val) = item
                 .data
-                .value
+                .meta
                 .as_ref()
                 .and_then(|v| v.as_data().get(member).cloned())
             {
@@ -301,7 +301,7 @@ pub(crate) fn part_connect(
         "name" => Ok(EvalValue::Scalar(Scalar::Text(match part {
             Part::Element(el) => el.name.to_string(),
             Part::Connect(conn) => conn.name.to_string(),
-            Part::Declaration(d) => d.name.to_string(),
+            Part::Attribute(d) => d.name.to_string(),
             Part::Item(item) => item
                 .name
                 .as_ref()
@@ -322,7 +322,7 @@ pub(crate) fn part_connect(
         _ => connects_of(part)
             .iter()
             .find(|conn| conn.name.is_bare_named(member))
-            .map(|conn| data(doc, &conn.data.args, &conn.data.value))
+            .map(|conn| data(doc, &conn.data.args, &conn.data.meta))
             .ok_or_else(|| EvalError::UnknownMember {
                 on: "element",
                 member: member.to_string(),
@@ -333,11 +333,11 @@ pub(crate) fn part_connect(
 /// The `{...}` a part carries, as a tuple: empty when it has none.
 fn part_meta(doc: &DocRef, part: &Part) -> EvalValue {
     let group = match part {
-        Part::Element(el) => &el.data.value,
-        Part::Section(sec) => &sec.data.value,
-        Part::Connect(conn) => &conn.data.value,
-        Part::Declaration(d) => &d.data.value,
-        Part::Item(item) => &item.data.value,
+        Part::Element(el) => &el.data.meta,
+        Part::Section(sec) => &sec.data.meta,
+        Part::Connect(conn) => &conn.data.meta,
+        Part::Attribute(d) => &d.data.meta,
+        Part::Item(item) => &item.data.meta,
         Part::List(_) => &None,
     };
     match group {
@@ -353,7 +353,7 @@ fn connects_of(part: &Part) -> &[Connect] {
         Part::Section(sec) => &sec.connects,
         Part::List(list) => &list.connects,
         Part::Item(item) => &item.connects,
-        Part::Connect(_) | Part::Declaration(_) => &[],
+        Part::Connect(_) | Part::Attribute(_) => &[],
     }
 }
 

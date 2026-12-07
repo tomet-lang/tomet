@@ -1,4 +1,4 @@
-//! Cotomet Scope (`{}`) and bare dotted-key tests for `parse_value` and `parse_data_file`.
+//! Cotomet Scope (`{}`) and bare dotted-key tests for `parse_value` and `parse_data_document`.
 
 use super::*;
 
@@ -33,7 +33,7 @@ ui.hero_chips: (
 "##;
 
     let from_val = parse_value(src).expect("parse_value");
-    let from_file = parse_data_file(src).expect("parse_data_file");
+    let from_file = parse_data_document(src).expect("parse_data_document");
     assert!(from_file.header.is_empty());
     assert_eq!(from_val, from_file.body);
 
@@ -77,7 +77,7 @@ ui.hero_chips: (
 fn quoted_keys_and_scopes_do_not_split_on_dot() {
     let src = "\"a.tmt\": 1\n\"a.b\" {\n  c: 2\n}\n";
     let val = parse_value(src).unwrap();
-    let file = parse_data_file(src).unwrap();
+    let file = parse_data_document(src).unwrap();
     assert_eq!(val, file.body);
 
     let Value::Tuple(root) = &file.body else {
@@ -100,7 +100,7 @@ fn empty_and_reopened_scopes_and_parent_paths_merge() {
     ] {
         assert_eq!(
             parse_value(src).unwrap(),
-            parse_data_file(src).unwrap().body,
+            parse_data_document(src).unwrap().body,
             "{src:?}"
         );
     }
@@ -109,7 +109,7 @@ fn empty_and_reopened_scopes_and_parent_paths_merge() {
 #[test]
 fn declaration_header_splits_cleanly_before_scope_and_shifts_spans() {
     let src = "::kind(shelf)\n::meta(id: docs)\n\nbook {\n  title: $(var.title)\n}\n";
-    let file = parse_data_file(src).unwrap();
+    let file = parse_data_document(src).unwrap();
     assert_eq!(file.header.len(), 2);
     assert_eq!(file.header[0].name, Name::bare("kind"));
     assert_eq!(file.header[1].name, Name::bare("meta"));
@@ -120,7 +120,7 @@ fn declaration_header_splits_cleanly_before_scope_and_shifts_spans() {
     let Some(Value::Tuple(book)) = root.get("book") else {
         panic!("expected book scope");
     };
-    let Some(Value::Interp(interp)) = book.get("title") else {
+    let Some(Value::Expr(interp)) = book.get("title") else {
         panic!("expected interp");
     };
     assert_eq!(&src[interp.span.start..interp.span.end], "$(var.title)");
@@ -129,15 +129,15 @@ fn declaration_header_splits_cleanly_before_scope_and_shifts_spans() {
         "var.title"
     );
 
-    // Declaration after a scope is rejected with exact line/column.
+    // Attribute after a scope is rejected with exact line/column.
     let late = "book {\n  title: \"a\"\n}\n::kind(shelf)\n";
-    let err = parse_data_file(late).unwrap_err();
-    assert!(err.message.contains("top of the file"), "{}", err.message);
+    let err = parse_data_document(late).unwrap_err();
+    assert!(err.message.contains("top of the document"), "{}", err.message);
     assert_eq!((err.line, err.column), (4, 1));
 
     // Scope on the same line after a declaration is rejected.
     let same_line = "::kind(shelf) book { title: \"a\" }\n";
-    let err = parse_data_file(same_line).unwrap_err();
+    let err = parse_data_document(same_line).unwrap_err();
     assert!(
         err.message.contains("stands alone on its line"),
         "{}",
@@ -187,7 +187,7 @@ fn error_line_and_column_are_accurate_after_declarations_for_conflicts_and_synta
     ];
 
     for (src, msg_part, line, col) in cases {
-        let err = parse_data_file(src).expect_err(src);
+        let err = parse_data_document(src).expect_err(src);
         assert!(err.message.contains(msg_part), "{src:?}: {}", err.message);
         assert_eq!((err.line, err.column), (line, col), "{src:?}: {err:?}");
     }
@@ -196,7 +196,7 @@ fn error_line_and_column_are_accurate_after_declarations_for_conflicts_and_synta
 #[test]
 fn single_pass_data_file_handles_double_colon_inside_multiline_strings_and_scopes() {
     let src = "::kind(shelf)\nmulti: \"line 1\n::not_a_decl(1)\nline 3\"\n";
-    let file = parse_data_file(src).unwrap();
+    let file = parse_data_document(src).unwrap();
     assert_eq!(file.header.len(), 1);
     let Value::Tuple(root) = &file.body else {
         panic!("expected tuple");
@@ -209,7 +209,7 @@ fn single_pass_data_file_handles_double_colon_inside_multiline_strings_and_scope
     );
 
     let in_scope = "::kind(shelf)\nbook {\n  ::meta(a: 1)\n}\n";
-    let err = parse_data_file(in_scope).unwrap_err();
+    let err = parse_data_document(in_scope).unwrap_err();
     assert!(
         err.message.contains("expected 'key: value' entry"),
         "{}",
@@ -222,7 +222,7 @@ fn single_pass_data_file_handles_double_colon_inside_multiline_strings_and_scope
 fn scopes_parse_inside_parens_declarations_and_tmt_value_groups() {
     let paren_scope_src =
         "::constructor(git { args.url { type: string } })\ncustom: (book { a: 1 })\n";
-    let parsed = parse_data_file(paren_scope_src).unwrap();
+    let parsed = parse_data_document(paren_scope_src).unwrap();
     let ctor_git = parsed.header[0]
         .data
         .args
@@ -242,9 +242,9 @@ fn scopes_parse_inside_parens_declarations_and_tmt_value_groups() {
     };
     assert_eq!(book.get("a"), Some(&Value::Scalar(Scalar::Int(1))));
 
-    let tmt_doc = parse_file("==[ H ]{ ui { theme: dark } }\n").unwrap();
+    let tmt_doc = parse_document("==[ H ]{ ui { theme: dark } }\n").unwrap();
     let Block::Section(sec) = &tmt_doc.body[0] else {
         panic!("expected section");
     };
-    assert!(sec.data.value.as_ref().unwrap().get("ui").is_some());
+    assert!(sec.data.meta.as_ref().unwrap().get("ui").is_some());
 }

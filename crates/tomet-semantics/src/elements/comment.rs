@@ -45,9 +45,9 @@ pub fn comment_text(el: ElementView<'_>) -> String {
         }
         let mut state = state.borrow_mut();
         match node {
-            Node::Block(Block::Hole(_) | Block::TypeSeat(_))
-            | Node::Inline(Inline::Hole(_) | Inline::TypeSeat(_)) => return Visit::Skip,
-            Node::Block(Block::Interp(interp)) => {
+            Node::Block(Block::Hole(_) | Block::TypeSlot(_))
+            | Node::Inline(Inline::Hole(_) | Inline::TypeSlot(_)) => return Visit::Skip,
+            Node::Block(Block::Expr(interp)) => {
                 state.block_starts();
                 state.push(&interp.to_string());
             }
@@ -55,13 +55,13 @@ pub fn comment_text(el: ElementView<'_>) -> String {
             Node::Inline(Inline::Text(text)) => state.push(&text.value),
             Node::Inline(Inline::Raw(raw)) => state.push(&code_span(&raw.value)),
             Node::Inline(Inline::SoftBreak(_) | Inline::LineBreak(_)) => state.push("\n"),
-            Node::Inline(Inline::Interp(interp)) => state.push(&interp.to_string()),
+            Node::Inline(Inline::Expr(interp)) => state.push(&interp.to_string()),
             Node::Inline(Inline::Element(_)) => state.inline_elements += 1,
-            Node::Declaration(_)
+            Node::Attribute(_)
             | Node::Value(_)
             | Node::Entry(_)
             | Node::Connect(_)
-            | Node::TypeSeat(_) => {}
+            | Node::TypeSlot(_) => {}
         }
         Visit::<()>::Descend
     };
@@ -224,9 +224,9 @@ fn push_lines(inlines: &mut Vec<Inline>, text: String) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use tomet_ast::File;
+    use tomet_ast::Document;
 
-    fn first_element(file: &File) -> &Element {
+    fn first_element(file: &Document) -> &Element {
         match &file.body[0] {
             Block::Element(el) => el,
             Block::Paragraph(p) => p
@@ -242,7 +242,7 @@ mod tests {
     }
 
     fn text_of(src: &str) -> String {
-        let file = tomet_ast_parser::parse_file(src).unwrap();
+        let file = tomet_ast_parser::parse_document(src).unwrap();
         comment_text(first_element(&file).as_view())
     }
 

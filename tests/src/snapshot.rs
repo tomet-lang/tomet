@@ -21,7 +21,7 @@ fn printed_source_matches_reference() {
     // test checks that the result reparses to the same document; this pins
     // what it actually looks like, which reparsing alone does not.
     for (rel, src) in parseable_corpus() {
-        let doc = tomet_ast_parser::parse_file(&src)
+        let doc = tomet_ast_parser::parse_document(&src)
             .unwrap_or_else(|e| panic!("{} failed to parse: {e}", rel.display()));
         assert_snapshot(
             &snapshot_name(&rel, "printed.tmt"),

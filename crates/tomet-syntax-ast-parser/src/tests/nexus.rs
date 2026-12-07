@@ -13,14 +13,14 @@ const NO_CONNECT: &str = "takes no `::connect`";
 /// Each source is refused with `message`, at the byte offset beside it.
 fn refused(message: &str, cases: &[(&str, usize)]) {
     for (src, at) in cases {
-        let err = parse_file(src).expect_err(src);
+        let err = parse_document(src).expect_err(src);
         assert!(err.message.contains(message), "{src:?}: {}", err.message);
         assert_eq!(err.offset, *at, "{src:?}: {}", err.message);
     }
 }
 
-fn ok(src: &str) -> tomet_ast::File {
-    parse_file(src).unwrap_or_else(|e| panic!("{src:?}: {e}"))
+fn ok(src: &str) -> tomet_ast::Document {
+    parse_document(src).unwrap_or_else(|e| panic!("{src:?}: {e}"))
 }
 
 fn element(block: &Block) -> &Element {
@@ -79,11 +79,11 @@ fn a_connect_is_not_a_primary_group() {
 
 #[test]
 fn the_refusal_names_what_cannot_stand_alone() {
-    let err = parse_file("@name{a: 1}#(id)\n").unwrap_err();
+    let err = parse_document("@name{a: 1}#(id)\n").unwrap_err();
     assert!(err.message.contains("`@name`"), "{}", err.message);
     assert!(err.message.contains("`{...}`"), "{}", err.message);
     assert!(err.message.contains("`#(id)`"), "{}", err.message);
-    let err = parse_file("@name\n").unwrap_err();
+    let err = parse_document("@name\n").unwrap_err();
     assert!(err.message.contains("`@name()`"), "{}", err.message);
 }
 
@@ -271,7 +271,7 @@ fn a_declaration_with_a_primary_group_is_valid() {
     }
     let doc = ok("::vocabulary(ns){ a: 1 }\n");
     assert!(doc.header[0].data.args.is_some());
-    assert!(doc.header[0].data.value.is_some());
+    assert!(doc.header[0].data.meta.is_some());
 }
 
 #[test]
@@ -285,7 +285,7 @@ fn a_data_file_header_is_held_to_the_same_rule() {
         ("::meta:(a: 1)\nk: v\n", NO_CONNECT, 0),
         ("::meta(a: 1)::{b: 2}\nk: v\n", NO_CONNECT, 0),
     ] {
-        let err = parse_data_file(src).expect_err(src);
+        let err = parse_data_document(src).expect_err(src);
         assert!(err.message.contains(message), "{src:?}: {}", err.message);
         assert_eq!(err.offset, at, "{src:?}");
         assert_eq!((err.line, err.column), {
@@ -299,7 +299,7 @@ fn a_data_file_header_is_held_to_the_same_rule() {
         "::kind(x)\n::macro(a: 1)\n::var(b: 2)\nk: v\n",
         "::meta(a: 1)\n",
     ] {
-        let file = parse_data_file(src).unwrap_or_else(|e| panic!("{src:?}: {e}"));
+        let file = parse_data_document(src).unwrap_or_else(|e| panic!("{src:?}: {e}"));
         assert!(!file.header.is_empty(), "{src:?}");
     }
 }
@@ -361,7 +361,7 @@ fn a_named_connect_on_a_bracket_less_line_is_refused_like_one_on_a_full_form_hea
             ("=#(id) ::rule{a: 1}\n", 7),
         ],
     );
-    let err = parse_file("- item ::rule{a: 1}\n").unwrap_err();
+    let err = parse_document("- item ::rule{a: 1}\n").unwrap_err();
     assert!(err.message.contains("`::rule`"), "{}", err.message);
 }
 
@@ -425,7 +425,7 @@ fn prose_that_looks_a_little_like_a_connect_stays_prose() {
 
 #[test]
 fn a_nameless_connect_is_refused_when_it_holds_content() {
-    let err = parse_file("@el(a)::[x]\n").unwrap_err();
+    let err = parse_document("@el(a)::[x]\n").unwrap_err();
     assert!(err.message.contains("nameless"), "{}", err.message);
     assert_eq!(err.offset, 8, "at the `[`");
 }
@@ -454,8 +454,8 @@ fn nameless_connects_keep_working_on_a_valid_owner() {
     let el = element(&doc.body[0]);
     assert!(el.data.args.is_some());
     assert_eq!(
-        el.data.value,
-        Some(Group::from_map(Tuple::from_named(vec![(
+        el.data.meta,
+        Some(MetaGroup::from_map(Tuple::from_named(vec![(
             "b".into(),
             Value::Scalar(Scalar::Int(2))
         )])))
@@ -525,12 +525,12 @@ fn forms_that_are_not_nexuses_need_no_primary_group() {
     let Block::List(list) = &doc.body[0] else {
         panic!("expected a list")
     };
-    assert!(list.items[0].data.value.is_some());
+    assert!(list.items[0].data.meta.is_some());
 
     let Block::Section(s) = &ok("= heading {a: 1}\n").body[0] else {
         panic!("expected a section")
     };
-    assert!(s.data.value.is_some());
+    assert!(s.data.meta.is_some());
 
     let Block::Section(s) = &ok("==#(id)\n").body[0] else {
         panic!("expected a section")

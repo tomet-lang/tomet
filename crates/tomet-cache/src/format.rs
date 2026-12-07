@@ -82,7 +82,7 @@ pub fn parse_cache_entry(
     src: &str,
     expected_key: Option<&str>,
 ) -> Result<CacheEntry, CacheParseError> {
-    let file = tomet_ast_parser::parse_data_file(src)
+    let file = tomet_ast_parser::parse_data_document(src)
         .map_err(|e| CacheParseError::Syntax(e.to_string()))?;
 
     if let Some((span, message)) = find_not_data(&file.body) {
@@ -151,16 +151,16 @@ pub fn format_cache_entry(entry: &CacheEntry) -> String {
 /// Rejects non-data constructs (`$expr`, `<$type>`) inside a `.cache.ctmt` body.
 fn find_not_data(v: &Value) -> Option<(Span, &'static str)> {
     match v {
-        Value::Interp(interp) => Some((
+        Value::Expr(interp) => Some((
             interp.span,
             "an expression (`{$ ... }`, `$(...)`, `$name(...)`) is not valid in cache data",
         )),
-        Value::TypeSeat(seat) => Some((
+        Value::TypeSlot(seat) => Some((
             seat.span,
             "a type seat (`<$type>`) is not valid in cache data",
         )),
-        Value::Tuple(tuple) | Value::Call(_, tuple) => tuple.entries().find_map(|entry| {
-            if let Some(seat) = entry.type_seat_key() {
+        Value::Tuple(tuple) | Value::Constructor(_, tuple) => tuple.entries().find_map(|entry| {
+            if let Some(seat) = entry.type_slot_key() {
                 return Some((
                     seat.span,
                     "a type seat (`<$type>`) is not valid in cache data",

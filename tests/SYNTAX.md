@@ -387,7 +387,7 @@ unknown element `memo`: only `std` and this document's own `::kind` may be writt
 ```
 
 ```
-Declaration ::config
+Attribute ::config
   content
     Block  @raw
       content
@@ -720,7 +720,7 @@ unknown element `memo`: only `std` and this document's own `::kind` may be writt
 ```
 
 ```
-Declaration ::field
+Attribute ::field
   args    {tags: {type: list("string")}}
 ```
 
@@ -1574,7 +1574,7 @@ Interp $
 ```
 
 ```
-TypeSeat <$
+TypeSlot <$
   type    uuid
 ```
 
@@ -1591,7 +1591,7 @@ TypeSeat <$
 ```
 
 ```
-TypeSeat <$
+TypeSlot <$
   type    uuid()
 ```
 
@@ -1608,7 +1608,7 @@ TypeSeat <$
 ```
 
 ```
-TypeSeat <$
+TypeSlot <$
   type    list(string, length: 6)
 ```
 
@@ -1625,7 +1625,7 @@ TypeSeat <$
 ```
 
 ```
-TypeSeat <$
+TypeSlot <$
   type    nanoid(length: 8, prefix: "note-", default: auto)
 ```
 
@@ -1645,7 +1645,7 @@ TypeSeat <$
 ```
 
 ```
-TypeSeat <$
+TypeSlot <$
   type    list(string, length: 6)
 ```
 
@@ -1664,7 +1664,7 @@ id は <$uuid> と書く。
 ```
 Paragraph
   Text "id は "
-  TypeSeat <$
+  TypeSlot <$
     type    uuid
   Text " と書く。"
 ```
@@ -1685,7 +1685,7 @@ Paragraph
 Section level=1
   Title:
     Text "題 "
-    TypeSeat <$
+    TypeSlot <$
       type    string
 ```
 
@@ -1761,7 +1761,7 @@ unknown element `memo`: only `std` and this document's own `::kind` may be writt
 ```
 
 ```
-Declaration ::meta
+Attribute ::meta
   args    {title: <$string>}
 ```
 
@@ -1778,7 +1778,7 @@ Declaration ::meta
 ```
 
 ```
-TypeSeat <$
+TypeSlot <$
   type    string(prefix: ">", suffix: ")>")
 ```
 
@@ -1795,7 +1795,7 @@ TypeSeat <$
 ```
 
 ```
-TypeSeat <$
+TypeSlot <$
   type    int(min: (a > b))
 ```
 
@@ -1813,13 +1813,13 @@ TypeSeat <$
 
 ```
 Paragraph
-  TypeSeat <$
+  TypeSlot <$
     type    x
   Text "y> と "
-  TypeSeat <$
+  TypeSlot <$
     type    x(a)
   Text " > "
-  TypeSeat <$
+  TypeSlot <$
     type    y
 ```
 
@@ -1839,7 +1839,7 @@ Paragraph
 
 ```
 Paragraph
-  TypeSeat <$
+  TypeSlot <$
     type    x
   Text "[ t ]"
 ```
@@ -1879,7 +1879,7 @@ Paragraph
 ```
 
 ```
-TypeSeat <$
+TypeSlot <$
   type    x.y
 ```
 
@@ -2297,9 +2297,9 @@ Paragraph
 ```
 
 ```
-Declaration ::kind
+Attribute ::kind
   args    ("note")
-Declaration ::meta
+Attribute ::meta
   args    {id: "x"}
 ```
 
@@ -2316,7 +2316,7 @@ Declaration ::meta
 ```
 
 ```
-Declaration ::x
+Attribute ::x
   args    ("a")
   content
     Paragraph
@@ -2350,29 +2350,29 @@ unknown attribute `x`: only `std` and this document's own `::kind` may be writte
 ```
 
 ```
-Declaration ::meta
+Attribute ::meta
   args    {title: "x"}
-Declaration ::macro
+Attribute ::macro
   args    {gh: "https://x/$(1)"}
-Declaration ::var
+Attribute ::var
   args    {a: {type: "string"}}
-Declaration ::format
+Attribute ::format
   args    {table: {max_col_width: 50}}
-Declaration ::field
+Attribute ::field
   args    {created: {type: "datetime"}}
-Declaration ::workspace
+Attribute ::workspace
   args    {ignore: ("a")}
-Declaration ::export
+Attribute ::export
   args    {type: "commonmark"}
-Declaration ::blueprint
+Attribute ::blueprint
   args    {b: "b.tmt"}
-Declaration ::vocabulary
+Attribute ::vocabulary
   args    (@file("v.tmt"))
-Declaration ::dictionary
+Attribute ::dictionary
   args    {d: "d.tmt"}
-Declaration ::migration
+Attribute ::migration
   args    {m: 1}
-Declaration ::element
+Attribute ::element
   args    {card: {display: "block"}}
 ```
 
@@ -2387,15 +2387,15 @@ Declaration ::element
 ```
 
 ```
-Declaration ::vocabulary
+Attribute ::vocabulary
   args    ("ns")
   group
     version: "1.0.0"
-Declaration ::blueprint
+Attribute ::blueprint
   args    ("note")
   group
     version: "1.0"
-Declaration ::dictionary
+Attribute ::dictionary
   args    ("tomet")
 Block  @term
   args    ("vault")
@@ -2417,7 +2417,7 @@ Block  @term
 ```
 
 ```
-Declaration ::meta
+Attribute ::meta
   args    ()
 ```
 
@@ -2429,9 +2429,9 @@ Declaration ::meta
 ```
 
 ```
-Declaration ::kind
+Attribute ::kind
   args    ("note")
-Declaration ::use
+Attribute ::use
   args    ("deck")
 ```
 
@@ -2681,7 +2681,7 @@ parse error: 2:1: `::meta` needs a primary group, `(...)` or `[...]`: `#(id)` ca
 ```
 
 ```
-parse error: 1:1: a `::` declaration takes no `::connect`: a connect belongs to an element
+parse error: 1:1: a `::` attribute takes no `::connect`: a connect belongs to an element
 ```
 
 ## 撤去された構文
@@ -2777,7 +2777,7 @@ parse error: 1:6: a nameless connect is written `::{...}` or `::(...)`, not `:{.
 ```
 
 ```
-parse error: 2:1: a declaration belongs at the top of the file
+parse error: 2:1: an attribute belongs at the top of the document
 ```
 
 ### 値の位置の `( )` は、値と `key: value` の項目をまとめて持てる。名前のない項目は位置がキー
@@ -2819,7 +2819,7 @@ parse error: 2:3: a '{...}' group takes no nameless entry: write a named element
 ```
 
 ```
-Declaration ::workspace
+Attribute ::workspace
   args    {ignore: list("a")}
 ```
 

@@ -3,11 +3,11 @@
 //! Provides pure in-memory querying over Tomet AST elements by tag,
 //! attribute/property key, and value content.
 
-use tomet_ast::{Data, Declaration, Element, File, Tuple, Value};
+use tomet_ast::{Data, Attribute, Element, Document, Tuple, Value};
 use tomet_scalar::Scalar;
 use tomet_semantics::Bindings;
 use tomet_span::Span;
-use tomet_tree::{DataExt, for_each_declaration, for_each_element};
+use tomet_tree::{DataExt, for_each_attribute, for_each_element};
 
 /// Criteria for matching AST elements.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -41,7 +41,7 @@ pub fn matches_query(el: &Element, bindings: &Bindings, query: &StructuralQuery)
 
 /// Checks if a single declaration matches `query`, its name resolved against `bindings`.
 pub fn matches_declaration_query(
-    declaration: &Declaration,
+    declaration: &Attribute,
     bindings: &Bindings,
     query: &StructuralQuery,
 ) -> bool {
@@ -77,7 +77,7 @@ fn matches_parts(tag: &str, data: &Data, query: &StructuralQuery) -> bool {
             .as_ref()
             .is_some_and(|t| tuple_contains_str(t, sub));
         let in_val = data
-            .value
+            .meta
             .as_ref()
             .is_some_and(|v| tuple_contains_str(&v.as_data(), sub));
         if !in_args && !in_val {
@@ -90,14 +90,14 @@ fn matches_parts(tag: &str, data: &Data, query: &StructuralQuery) -> bool {
 
 /// Counts matching elements and declarations in `doc` for `query`. `bindings` are the names
 /// `doc` has in scope, as whoever loaded it bound them.
-pub fn count_structural_matches(doc: &File, bindings: &Bindings, query: &StructuralQuery) -> usize {
+pub fn count_structural_matches(doc: &Document, bindings: &Bindings, query: &StructuralQuery) -> usize {
     find_structural_matches(doc, bindings, query).len()
 }
 
 /// Finds all matching element and declaration occurrences in `doc` for
 /// `query`, in document order. `bindings` as in [`count_structural_matches`].
 pub fn find_structural_matches(
-    doc: &File,
+    doc: &Document,
     bindings: &Bindings,
     query: &StructuralQuery,
 ) -> Vec<StructuralMatch> {
@@ -110,7 +110,7 @@ pub fn find_structural_matches(
             });
         }
     });
-    for_each_declaration(doc, |declaration| {
+    for_each_attribute(doc, |declaration| {
         if matches_declaration_query(declaration, bindings, query) {
             matches.push(StructuralMatch {
                 span: declaration.span,
@@ -141,9 +141,9 @@ fn value_contains_str(v: &Value, sub: &str) -> bool {
             }
         },
         Value::Tuple(tuple) => tuple_contains_str(tuple, sub),
-        Value::Call(name, args) => name.contains(sub) || tuple_contains_str(args, sub),
-        Value::Interp(it) => it.expr.to_string().contains(sub),
-        Value::TypeSeat(seat) => seat.expr.to_string().contains(sub),
+        Value::Constructor(name, args) => name.contains(sub) || tuple_contains_str(args, sub),
+        Value::Expr(it) => it.expr.to_string().contains(sub),
+        Value::TypeSlot(seat) => seat.expr.to_string().contains(sub),
         Value::Element(_) | Value::Hole(_) | Value::Blocks(_) => false,
     }
 }
@@ -151,16 +151,16 @@ fn value_contains_str(v: &Value, sub: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use tomet_ast_parser::parse_file;
+    use tomet_ast_parser::parse_document;
 
     /// What a document read with no vault has in scope: the vocabularies tomet carries.
-    fn carried(doc: &File) -> Bindings {
+    fn carried(doc: &Document) -> Bindings {
         tomet_semantics::LoadedVocabularies::default().bindings_for(doc)
     }
 
     #[test]
     fn matches_query_by_tag() {
-        let doc = parse_file("::meta(author: \"Alice\")\n#[ Title ]\n").unwrap();
+        let doc = parse_document("::meta(author: \"Alice\")\n#[ Title ]\n").unwrap();
         let query = StructuralQuery {
             tag: Some("meta".to_string()),
             ..Default::default()
@@ -173,7 +173,7 @@ mod tests {
 
     #[test]
     fn matches_query_by_key() {
-        let doc = parse_file("::meta(author: \"Alice\", draft: true)\n").unwrap();
+        let doc = parse_document("::meta(author: \"Alice\", draft: true)\n").unwrap();
         let q_author = StructuralQuery {
             key: Some("author".to_string()),
             ..Default::default()
@@ -192,7 +192,7 @@ mod tests {
 
     #[test]
     fn matches_query_by_value_contains() {
-        let doc = parse_file("::meta(author: \"Alice Wonderland\")\n").unwrap();
+        let doc = parse_document("::meta(author: \"Alice Wonderland\")\n").unwrap();
         let q_val = StructuralQuery {
             value_contains: Some("Wonder".to_string()),
             ..Default::default()
@@ -212,7 +212,7 @@ mod tests {
     #[test]
     fn matches_query_by_value_contains_in_call_and_interp() {
         let doc =
-            parse_file("::meta(rule: allow:(\"special-item\"), expr: $(vault.name))\n").unwrap();
+            parse_document("::meta(rule: allow:(\"special-item\"), expr: $(vault.name))\n").unwrap();
         let q_call = StructuralQuery {
             value_contains: Some("special".to_string()),
             ..Default::default()
@@ -227,9 +227,9 @@ mod tests {
     }
 
     /// The names `doc` has in scope in a vault holding a `node-graph` vocabulary.
-    fn with_node_graph(doc: &File) -> Bindings {
+    fn with_node_graph(doc: &Document) -> Bindings {
         let mut loaded = tomet_semantics::LoadedVocabularies::default();
-        loaded.add("node-graph", &parse_file(NODE_GRAPH).unwrap());
+        loaded.add("node-graph", &parse_document(NODE_GRAPH).unwrap());
         assert!(loaded.errors.is_empty(), "{:?}", loaded.errors);
         loaded.bindings_for(doc)
     }
@@ -250,7 +250,7 @@ mod tests {
             // bare under the document's own kind: resolves only with the vocabulary in hand
             "::kind(node-graph)\n::layout(tree)\n\n@node(a)\n",
         ] {
-            let doc = parse_file(src).unwrap();
+            let doc = parse_document(src).unwrap();
             let bindings = with_node_graph(&doc);
             let found = find_structural_matches(&doc, &bindings, &query("node-graph.node"));
             assert_eq!(found.len(), 1, "{src}");

@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use tomet_ast::{Block, File};
+use tomet_ast::{Block, Document};
 use tomet_config::PrinterConfig;
 use tomet_expr::{MemoryResolver, NoResolver, Resolver};
 use tomet_transform::Unresolved;
@@ -12,7 +12,7 @@ const PROMISE: &str = "::profile(standalone)\n";
 fn prepare_doc(
     vault: &Vault,
     path: &Path,
-    doc: &mut File,
+    doc: &mut Document,
     resolver: &dyn Resolver,
 ) -> Vec<Unresolved> {
     let scope = vault.scope_for(doc, path, resolver);
@@ -21,13 +21,13 @@ fn prepare_doc(
     unresolved
 }
 
-fn prepared(vault: &Vault, path: &str, src: &str) -> (File, Vec<Unresolved>) {
+fn prepared(vault: &Vault, path: &str, src: &str) -> (Document, Vec<Unresolved>) {
     let (mut doc, _) = vault.parse(src).expect("parses");
     let unresolved = prepare_doc(vault, Path::new(path), &mut doc, &NoResolver);
     (doc, unresolved)
 }
 
-fn text_of(doc: &File) -> String {
+fn text_of(doc: &Document) -> String {
     doc.body
         .iter()
         .filter_map(|block| match block {
@@ -50,7 +50,7 @@ fn vault_with_dictionary() -> Vault {
     let mut dictionaries = tomet_semantics::LoadedDictionaries::default();
     dictionaries.add(
         "tomet.tmt",
-        &tomet_ast_parser::parse_file(
+        &tomet_ast_parser::parse_document(
             "::dictionary(tomet)\n\n;@term(\"vault.config.tmt\")#(vault-config)\n| The file that marks a vault.\n",
         )
         .expect("parses"),

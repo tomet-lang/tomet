@@ -1,4 +1,4 @@
-use tomet_ast_parser::parse_file;
+use tomet_ast_parser::parse_document;
 use tomet_deps::{
     Change, Dependency, DependencyGraph, DependencyKind, DocumentNode, compute_affected_paths,
     extract_document_node, fnv1a_hash,
@@ -274,7 +274,7 @@ fn test_extract_document_node_from_ast() {
 Welcome to the documentation.
 Check out @link("guide/setup") or @embed("snippets/code").
 "#;
-    let doc = parse_file(src).expect("valid tomet source");
+    let doc = parse_document(src).expect("valid tomet source");
 
     let resolve = |from: &str, raw: &str| -> Option<String> {
         if raw.starts_with('/') {
@@ -312,7 +312,7 @@ Check out @link("guide/setup") or @embed("snippets/code").
 /// parentheses, and changing one changes the hash.
 #[test]
 fn test_exports_hash_follows_the_fields_of_meta() {
-    let hash = |src: &str| tomet_deps::extract_exports_hash(&parse_file(src).unwrap());
+    let hash = |src: &str| tomet_deps::extract_exports_hash(&parse_document(src).unwrap());
     assert_ne!(hash("::meta(title: One)\n"), hash("::meta(title: Two)\n"));
     assert_ne!(hash("::meta(a: 1)\n"), hash("::meta(b: 1)\n"));
     assert_eq!(hash("::meta(a: 1)\n"), hash("::meta(a: 1)\n"));

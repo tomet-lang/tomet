@@ -1,7 +1,7 @@
 //! The mutable walk: a sink for the things a walk may change.
 
 use tomet_ast::{
-    Block, Connect, Data, Declaration, Element, Entry, File, Group, Id, Inline, List, Value,
+    Attribute, Block, Connect, Data, Document, Element, Entry, Id, Inline, List, MetaGroup, Value,
 };
 use tomet_span::Span;
 
@@ -26,9 +26,9 @@ pub(super) struct MutWalk<'s, S: Sink> {
 }
 
 impl<S: Sink> MutWalk<'_, S> {
-    fn declaration(&mut self, d: &mut Declaration) {
-        self.sink.id(&mut d.id, d.span);
-        self.groups(&mut d.data, d.content.as_deref_mut());
+    fn attribute(&mut self, a: &mut Attribute) {
+        self.sink.id(&mut a.id, a.span);
+        self.groups(&mut a.data, a.content.as_deref_mut());
     }
 
     #[deny(clippy::wildcard_enum_match_arm)]
@@ -48,7 +48,7 @@ impl<S: Sink> MutWalk<'_, S> {
                 self.connects(&mut s.connects);
             }
             Block::List(l) => self.list(l),
-            Block::Interp(_) | Block::TypeSeat(_) => {}
+            Block::Expr(_) | Block::TypeSlot(_) => {}
         }
     }
 
@@ -63,8 +63,8 @@ impl<S: Sink> MutWalk<'_, S> {
                 | Inline::SoftBreak(_)
                 | Inline::LineBreak(_)
                 | Inline::Raw(_)
-                | Inline::Interp(_)
-                | Inline::TypeSeat(_) => {}
+                | Inline::Expr(_)
+                | Inline::TypeSlot(_) => {}
             }
         }
     }
@@ -111,7 +111,7 @@ impl<S: Sink> MutWalk<'_, S> {
                 self.value(v);
             }
         }
-        if let Some(Group(entries)) = &mut d.value {
+        if let Some(MetaGroup(entries)) = &mut d.meta {
             for entry in entries {
                 match entry {
                     Entry::Pair(_, v) => self.value(v),
@@ -128,7 +128,7 @@ impl<S: Sink> MutWalk<'_, S> {
         match value {
             Value::Element(el) => self.element(el),
             Value::Hole(h) => self.groups(&mut h.data, h.content.as_deref_mut()),
-            Value::Tuple(tuple) | Value::Call(_, tuple) => {
+            Value::Tuple(tuple) | Value::Constructor(_, tuple) => {
                 for v in tuple.values_mut() {
                     self.value(v);
                 }
@@ -138,51 +138,51 @@ impl<S: Sink> MutWalk<'_, S> {
                     self.block(b);
                 }
             }
-            Value::Scalar(_) | Value::Interp(_) | Value::TypeSeat(_) => {}
+            Value::Scalar(_) | Value::Expr(_) | Value::TypeSlot(_) => {}
         }
     }
 }
 
-pub(super) fn walk_mut(file: &mut File, sink: &mut impl Sink, connects: bool) {
+pub(super) fn walk_mut(doc: &mut Document, sink: &mut impl Sink, connects: bool) {
     let mut walk = MutWalk { sink, connects };
-    for decl in &mut file.header {
-        walk.declaration(decl);
+    for attr in &mut doc.header {
+        walk.attribute(attr);
     }
-    for block in &mut file.body {
+    for block in &mut doc.body {
         walk.block(block);
     }
 }
 
-/// Traverses all elements in `file` mutably in document order and executes `f` for each in place.
+/// Traverses all elements in `doc` mutably in document order and executes `f` for each in place.
 /// It reaches what [`for_each_element`](crate::for_each_element) reaches, in the same order: an element in a `::connect` is
 /// not reached.
-pub fn for_each_element_mut(file: &mut File, f: impl FnMut(&mut Element)) {
+pub fn for_each_element_mut(doc: &mut Document, f: impl FnMut(&mut Element)) {
     struct Elements<F>(F);
     impl<F: FnMut(&mut Element)> Sink for Elements<F> {
         fn element(&mut self, el: &mut Element) {
             (self.0)(el);
         }
     }
-    walk_mut(file, &mut Elements(f), false);
+    walk_mut(doc, &mut Elements(f), false);
 }
 
-/// Traverses all declarations in `file` mutably in document order and executes `f` for each in place.
-pub fn for_each_declaration_mut(file: &mut File, mut f: impl FnMut(&mut Declaration)) {
-    for decl in &mut file.header {
-        f(decl);
+/// Traverses all attributes in `doc` mutably in document order and executes `f` for each in place.
+pub fn for_each_attribute_mut(doc: &mut Document, mut f: impl FnMut(&mut Attribute)) {
+    for attr in &mut doc.header {
+        f(attr);
     }
 }
 
-/// Hands `f` the `#(id)` of every node of `file` that can carry one (an element, a declaration, a
+/// Hands `f` the `#(id)` of every node of `doc` that can carry one (an element, an attribute, a
 /// section, a list or a list item), with the node's span, in document order, each node
 /// before what it holds. It goes into `::connect`s too, as [`for_each_node`](crate::for_each_node) does; the nodes it
 /// reaches are those for which [`Node::id`](crate::Node::id) answers.
-pub fn for_each_id_mut(file: &mut File, f: impl FnMut(&mut Option<Id>, Span)) {
+pub fn for_each_id_mut(doc: &mut Document, f: impl FnMut(&mut Option<Id>, Span)) {
     struct Ids<F>(F);
     impl<F: FnMut(&mut Option<Id>, Span)> Sink for Ids<F> {
         fn id(&mut self, id: &mut Option<Id>, span: Span) {
             (self.0)(id, span);
         }
     }
-    walk_mut(file, &mut Ids(f), true);
+    walk_mut(doc, &mut Ids(f), true);
 }

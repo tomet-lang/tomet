@@ -14,11 +14,11 @@ mod versions;
 mod warnings;
 
 use super::*;
-use tomet_ast::File;
+use tomet_ast::Document;
 use tomet_scalar::Scalar;
 
-fn parse(source: &str) -> File {
-    tomet_ast_parser::parse_file(source).expect("valid Tomet source")
+fn parse(source: &str) -> Document {
+    tomet_ast_parser::parse_document(source).expect("valid Tomet source")
 }
 
 /// These test `check_rule_connects` directly rather than through
@@ -27,7 +27,7 @@ fn parse(source: &str) -> File {
 /// element's `[content]` also trips the unrelated, pre-existing
 /// `ShapeMismatch` check (inline position vs. block-required kind),
 /// which is real but has nothing to do with what these tests check.
-fn rule_errors(doc: &File, bindings: &Bindings) -> Vec<Diagnostic> {
+fn rule_errors(doc: &Document, bindings: &Bindings) -> Vec<Diagnostic> {
     let mut errors = Vec::new();
     check_rule_connects(doc, bindings, &mut errors);
     errors
@@ -69,7 +69,7 @@ fn deck_with_params() -> Bindings {
 /// (`Bindings`), so the namespace has to actually be in scope here, and
 /// saying so is what keeps these tests about duplicate ids.
 fn with_deck() -> Bindings {
-    let vocab = tomet_ast_parser::parse_file(
+    let vocab = tomet_ast_parser::parse_document(
         "::kind(vocabulary)\n::vocabulary(deck)\n\n::element(task: (), ref: ())\n",
     )
     .expect("vocabulary parses");

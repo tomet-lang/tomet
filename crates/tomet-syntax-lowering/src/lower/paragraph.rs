@@ -266,7 +266,7 @@ pub(super) fn lower_inlines(parent: &SyntaxNode, from: usize, to: usize) -> Resu
 fn lower_inline(node: &SyntaxNode) -> Result<Inline> {
     match node.kind() {
         K::INLINE_NEXUS => lower_inline_nexus(node),
-        K::EXPR => crate::interp::lower_interpolation(node).map(Inline::Interp),
+        K::EXPR => crate::expr::lower_expr(node).map(Inline::Expr),
         K::EMPHASIS | K::STRONG | K::STRIKEOUT => lower_delimited(node).map(Inline::Element),
         K::CODE_SPAN => lower_code_span(node).map(Inline::Element),
         K::AUTOLINK => Ok(Inline::Element(lower_autolink(node))),
@@ -344,7 +344,7 @@ fn lower_autolink(node: &SyntaxNode) -> Element {
             "target".to_string(),
             Value::Scalar(tomet_scalar::Scalar::Text(node.text().to_string())),
         )])),
-        value: None,
+        meta: None,
     };
     element
 }

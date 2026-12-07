@@ -25,7 +25,7 @@ pub fn format_data_source(src: &str) -> String {
 /// Comments and string literals are preserved verbatim. A file that fails to parse or whose
 /// formatted output changes the parsed `File<Value>` is returned unchanged.
 pub fn format_data_source_with_config(src: &str, config: &PrinterConfig) -> String {
-    let Ok(before) = tomet_ast_parser::parse_data_file(src) else {
+    let Ok(before) = tomet_ast_parser::parse_data_document(src) else {
         return src.to_string();
     };
     let clean = scan(src);
@@ -33,7 +33,7 @@ pub fn format_data_source_with_config(src: &str, config: &PrinterConfig) -> Stri
     let commad = crate::comma::format_data_multiline_commas(&metad, config);
     let aligned = crate::align::format_data_map_alignment(&commad, config);
     let formatted = scan(&aligned);
-    match tomet_ast_parser::parse_data_file(&formatted) {
+    match tomet_ast_parser::parse_data_document(&formatted) {
         Ok(after) if after == before => formatted,
         _ => src.to_string(),
     }
@@ -130,7 +130,7 @@ mod tests {
     #[test]
     fn leaves_a_formatted_file_alone() {
         let src = "// header\n\"tmtroot/a.tmt\": \"../a.tmt\"\n\nm {\n  x: 1\n}\n";
-        assert!(tomet_ast_parser::parse_data_file(src).is_ok());
+        assert!(tomet_ast_parser::parse_data_document(src).is_ok());
         assert_eq!(format_data_source(src), src);
     }
 
@@ -173,8 +173,8 @@ mod tests {
             "\"k  \": \"v \r\n w\"\r\n",
             "",
         ] {
-            let before = tomet_ast_parser::parse_data_file(src).unwrap();
-            let after = tomet_ast_parser::parse_data_file(&format_data_source(src)).unwrap();
+            let before = tomet_ast_parser::parse_data_document(src).unwrap();
+            let after = tomet_ast_parser::parse_data_document(&format_data_source(src)).unwrap();
             assert_eq!(before, after, "{src:?}");
         }
     }
@@ -187,8 +187,8 @@ mod tests {
             "::kind(catalog, 2)\n\n::meta(id: x)\n\n\"a\": 1\n"
         );
         // the value is the same, header included
-        let before = tomet_ast_parser::parse_data_file(src).unwrap();
-        let after = tomet_ast_parser::parse_data_file(&format_data_source(src)).unwrap();
+        let before = tomet_ast_parser::parse_data_document(src).unwrap();
+        let after = tomet_ast_parser::parse_data_document(&format_data_source(src)).unwrap();
         assert_eq!(before, after);
     }
 
@@ -217,8 +217,8 @@ mod tests {
             format_data_source(src),
             "::macro(vocab: \"x\")\n\nkey: $(macro.vocab)\n"
         );
-        let before = tomet_ast_parser::parse_data_file(src).unwrap();
-        let after = tomet_ast_parser::parse_data_file(&format_data_source(src)).unwrap();
+        let before = tomet_ast_parser::parse_data_document(src).unwrap();
+        let after = tomet_ast_parser::parse_data_document(&format_data_source(src)).unwrap();
         assert_eq!(before, after);
     }
 
@@ -284,8 +284,8 @@ longer_top: 2
 ";
         assert_eq!(once, expected);
         assert_eq!(
-            tomet_ast_parser::parse_data_file(&once).unwrap(),
-            tomet_ast_parser::parse_data_file(src).unwrap()
+            tomet_ast_parser::parse_data_document(&once).unwrap(),
+            tomet_ast_parser::parse_data_document(src).unwrap()
         );
         assert_eq!(
             format_data_source_with_config(&once, &config),
@@ -323,8 +323,8 @@ longer_top: 2
 "
         );
         assert_eq!(
-            tomet_ast_parser::parse_data_file(&no_commas).unwrap(),
-            tomet_ast_parser::parse_data_file(src).unwrap()
+            tomet_ast_parser::parse_data_document(&no_commas).unwrap(),
+            tomet_ast_parser::parse_data_document(src).unwrap()
         );
         assert_eq!(
             format_data_source_with_config(&no_commas, &config),
@@ -392,8 +392,8 @@ book {
 ";
         assert_eq!(once, expected);
         assert_eq!(
-            tomet_ast_parser::parse_data_file(&once).unwrap(),
-            tomet_ast_parser::parse_data_file(src).unwrap()
+            tomet_ast_parser::parse_data_document(&once).unwrap(),
+            tomet_ast_parser::parse_data_document(src).unwrap()
         );
         assert_eq!(format_data_source_with_config(&once, &config), once);
     }

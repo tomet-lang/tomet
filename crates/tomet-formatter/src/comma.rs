@@ -1,7 +1,7 @@
 //! Formatting optional line-ending and trailing commas in multi-line `(...)`, `{...}`, and
 //! `name { ... }` groups according to `map.multiline_comma`.
 
-use tomet_ast_parser::{parse_data_file, parse_file};
+use tomet_ast_parser::{parse_data_document, parse_document};
 use tomet_config::PrinterConfig;
 use tomet_cst::{SyntaxElement, SyntaxKind as K, SyntaxNode, SyntaxToken};
 use tomet_cst_parser::{parse_cst, parse_cst_data_file};
@@ -23,14 +23,14 @@ use crate::edit::{Edit, apply_keeping, is_formattable_map_group};
 /// AST equivalence is verified after editing: if re-parsing fails or changes the `File`, `src` is
 /// returned unchanged.
 pub fn format_multiline_commas(src: &str, config: &PrinterConfig) -> String {
-    format_multiline_commas_with(src, config, parse_cst, parse_file, |doc, spans| {
+    format_multiline_commas_with(src, config, parse_cst, parse_document, |doc, spans| {
         collect_raw_spans(doc, spans)
     })
 }
 
 /// [`format_multiline_commas`] for a standalone cotomet data file (`.ctmt`).
 pub fn format_data_multiline_commas(src: &str, config: &PrinterConfig) -> String {
-    format_multiline_commas_with(src, config, parse_cst_data_file, parse_data_file, |_, _| {})
+    format_multiline_commas_with(src, config, parse_cst_data_file, parse_data_document, |_, _| {})
 }
 
 fn format_multiline_commas_with<T, E>(
@@ -226,8 +226,8 @@ mod tests {
         };
         let out = format_multiline_commas(src, &config);
         assert_eq!(
-            parse_file(&out).unwrap(),
-            parse_file(src).unwrap(),
+            parse_document(&out).unwrap(),
+            parse_document(src).unwrap(),
             "changed the document: {out:?}"
         );
         assert_eq!(
@@ -537,8 +537,8 @@ book {
             };
             let out = format_data_multiline_commas(input, &config);
             assert_eq!(
-                parse_data_file(&out).unwrap(),
-                parse_data_file(input).unwrap(),
+                parse_data_document(&out).unwrap(),
+                parse_data_document(input).unwrap(),
                 "changed data file: {out:?}"
             );
             assert_eq!(format_data_multiline_commas(&out, &config), out);

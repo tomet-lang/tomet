@@ -10,7 +10,7 @@
 //! someone thought of.
 
 use std::collections::BTreeMap;
-use tomet_ast::File;
+use tomet_ast::Document;
 
 /// Pieces a key is built from: the characters a name has a rule about, a letter outside ASCII, and
 /// the words that are values on their own.
@@ -169,9 +169,9 @@ fn assert_none(what: &str, bad: &[String]) {
 
 /// Parses `src`, prints it, parses the print; `Err` says which of the three failed or differed.
 fn through_printer(src: &str) -> Result<(), String> {
-    let before: File = tomet_ast_parser::parse_file(src).map_err(|e| format!("source: {e}"))?;
+    let before: Document = tomet_ast_parser::parse_document(src).map_err(|e| format!("source: {e}"))?;
     let printed = tomet_printer::document_to_tm(&before);
-    let after = tomet_ast_parser::parse_file(&printed)
+    let after = tomet_ast_parser::parse_document(&printed)
         .map_err(|e| format!("printed {printed:?} does not parse: {e}"))?;
     if before == after {
         Ok(())
@@ -199,11 +199,11 @@ fn a_key_is_bare_exactly_when_the_parser_reads_it_bare() {
     let (mut wrong, mut needless) = (Vec::new(), Vec::new());
     for key in keys() {
         let quoted_src = format!("::x({}: 1)\n", quoted(&key));
-        let Ok(expected) = tomet_ast_parser::parse_file(&quoted_src) else {
+        let Ok(expected) = tomet_ast_parser::parse_document(&quoted_src) else {
             continue;
         };
         let reads_bare = matches!(
-            tomet_ast_parser::parse_file(&format!("::x({key}: 1)\n")),
+            tomet_ast_parser::parse_document(&format!("::x({key}: 1)\n")),
             Ok(file) if file == expected
         );
         match (tomet_spelling::is_bare_key(&key), reads_bare) {
@@ -266,7 +266,7 @@ fn the_printer_writes_every_key_so_it_reads_back() {
     for key in keys() {
         let src = format!("::x({}: 1)\n", quoted(&key));
         // A quoted key the parser itself refuses is not the printer's to write.
-        if tomet_ast_parser::parse_file(&src).is_err() {
+        if tomet_ast_parser::parse_document(&src).is_err() {
             continue;
         }
         if let Err(why) = through_printer(&src) {
@@ -406,7 +406,7 @@ fn the_printer_writes_a_call_as_a_call_and_anything_else_in_braces() {
     // The call form is `$callee(args)`; `{$ ... }` opens an expression space, so what is not a call
     // of a name has no other form.
     let printed =
-        |src: &str| tomet_printer::document_to_tm(&tomet_ast_parser::parse_file(src).unwrap());
+        |src: &str| tomet_printer::document_to_tm(&tomet_ast_parser::parse_document(src).unwrap());
     let mut bad = Vec::new();
     for (src, written) in [
         ("::x(v: $macro.gh(1))\n", "::x(v: $macro.gh(1))\n"),
@@ -442,7 +442,7 @@ fn a_call_is_written_as_a_call_exactly_when_the_parser_reads_the_name() {
     // document, and braces kept for a name it reads would be braces for nothing.
     let (mut wrong, mut needless, mut tried) = (Vec::new(), Vec::new(), 0usize);
     for name in runs(PARTS, MAX_PARTS) {
-        let Ok(before) = tomet_ast_parser::parse_file(&format!("see {{$ {name}(1) }} now\n"))
+        let Ok(before) = tomet_ast_parser::parse_document(&format!("see {{$ {name}(1) }} now\n"))
         else {
             continue;
         };
@@ -450,7 +450,7 @@ fn a_call_is_written_as_a_call_exactly_when_the_parser_reads_the_name() {
         let printed = tomet_printer::document_to_tm(&before);
         let call_form = format!("see ${name}(1) now\n");
         let reads_as_call = matches!(
-            tomet_ast_parser::parse_file(&call_form),
+            tomet_ast_parser::parse_document(&call_form),
             Ok(file) if file == before
         );
         match (printed == call_form, reads_as_call) {
@@ -458,7 +458,7 @@ fn a_call_is_written_as_a_call_exactly_when_the_parser_reads_the_name() {
             (false, true) => needless.push(format!("name {name:?} is written {printed:?}")),
             _ => {}
         }
-        match tomet_ast_parser::parse_file(&printed) {
+        match tomet_ast_parser::parse_document(&printed) {
             Ok(after) if after == before => {}
             Ok(_) => wrong.push(format!(
                 "name {name:?}: {printed:?} reads as another document"
@@ -485,7 +485,7 @@ fn a_name_with_a_letter_outside_ascii_is_read_as_no_name_anywhere() {
             ("element", "Element(", format!("see @{name}(1) now\n")),
             ("call", "Interp(", format!("see ${name}(1) now\n")),
             ("box", "Hole(", format!("see <?{name}> now\n")),
-            ("type seat", "TypeSeat(", format!("see <${name}> now\n")),
+            ("type seat", "TypeSlot(", format!("see <${name}> now\n")),
             ("declaration", "Declaration {", format!("::{name}(1)\n")),
             ("expression", "Interp(", format!("see $({name}) now\n")),
             (
@@ -494,7 +494,7 @@ fn a_name_with_a_letter_outside_ascii_is_read_as_no_name_anywhere() {
                 format!("see {{$ {name}(1) }} now\n"),
             ),
         ] {
-            let Ok(file) = tomet_ast_parser::parse_file(&src) else {
+            let Ok(file) = tomet_ast_parser::parse_document(&src) else {
                 continue;
             };
             // The name must be the one written: `@_é_(1)` holds an emphasis, `_é_`, which is text.

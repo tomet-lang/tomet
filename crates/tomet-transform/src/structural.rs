@@ -4,10 +4,10 @@ pub use tomet_query::structural::{
     StructuralMatch, StructuralQuery, count_structural_matches, matches_query,
 };
 
-use tomet_ast::{Data, File, Name, Value};
+use tomet_ast::{Data, Document, Name, Value};
 use tomet_scalar::Scalar;
 use tomet_semantics::Bindings;
-use tomet_tree::{DataExt, for_each_declaration_mut, for_each_element_mut};
+use tomet_tree::{DataExt, for_each_attribute_mut, for_each_element_mut};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StructuralAction {
@@ -23,7 +23,7 @@ pub enum StructuralAction {
 /// loaded it bound them): `RenameTag { from: "node-graph.node", .. }` renames `@ng.node` under
 /// `::use(node-graph, as: ng)`, and leaves the alias the document writes in place.
 pub fn apply_structural_action(
-    doc: &mut File,
+    doc: &mut Document,
     bindings: &Bindings,
     action: &StructuralAction,
 ) -> usize {
@@ -32,7 +32,7 @@ pub fn apply_structural_action(
         let kind = bindings.classify_lenient(&el.name);
         count += apply_to(action, kind.as_str(), Some(&mut el.name), &mut el.data);
     });
-    for_each_declaration_mut(doc, |declaration| {
+    for_each_attribute_mut(doc, |declaration| {
         let kind = bindings.classify_attribute_lenient(&declaration.name);
         count += apply_to(
             action,

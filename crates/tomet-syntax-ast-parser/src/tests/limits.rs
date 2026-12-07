@@ -64,7 +64,7 @@ fn on_small_stack<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> 
 fn nesting_to_the_limit_is_read() {
     for (name, _, shape) in shapes() {
         let src = shape(MAX_DEPTH);
-        let ok = on_small_stack(move || parse_file(&src).is_ok());
+        let ok = on_small_stack(move || parse_document(&src).is_ok());
         assert!(ok, "{name}: {MAX_DEPTH} levels should read");
     }
 }
@@ -77,7 +77,7 @@ fn nesting_past_the_limit_is_an_error_and_not_a_crash() {
             let (cst_has_it, err) = on_small_stack(move || {
                 let root = parse_cst(&src);
                 let has = root.descendants().any(|d| d.kind() == K::TOO_DEEP);
-                (has, parse_file(&src).err())
+                (has, parse_document(&src).err())
             });
             assert!(
                 cst_has_it,
@@ -108,14 +108,14 @@ fn cotomet_scope_nesting_to_and_past_the_limit() {
 
     let at_limit = scope_shape(MAX_DEPTH);
     let ok = on_small_stack(move || {
-        parse_value(&at_limit).is_ok() && parse_data_file(&at_limit).is_ok()
+        parse_value(&at_limit).is_ok() && parse_data_document(&at_limit).is_ok()
     });
     assert!(ok, "scope depth {MAX_DEPTH} should parse");
 
     for n in [MAX_DEPTH + 2, 10_000] {
         let src = scope_shape(n);
         let (val_err, file_err) =
-            on_small_stack(move || (parse_value(&src).err(), parse_data_file(&src).err()));
+            on_small_stack(move || (parse_value(&src).err(), parse_data_document(&src).err()));
         for err in [val_err, file_err] {
             let err = err.unwrap_or_else(|| panic!("scope x{n} must error"));
             assert!(
@@ -129,7 +129,7 @@ fn cotomet_scope_nesting_to_and_past_the_limit() {
     // Nested scopes inside `(...)` and `.tmt` `{ ... }` also respect MAX_DEPTH.
     let paren_ok = format!("p: ({})\n", scope_shape(MAX_DEPTH - 1).trim_end());
     let ok = on_small_stack(move || {
-        parse_value(&paren_ok).is_ok() && parse_data_file(&paren_ok).is_ok()
+        parse_value(&paren_ok).is_ok() && parse_data_document(&paren_ok).is_ok()
     });
     assert!(ok, "paren scope depth {} should parse", MAX_DEPTH - 1);
 
@@ -137,7 +137,7 @@ fn cotomet_scope_nesting_to_and_past_the_limit() {
     let (p_val_err, p_file_err) = on_small_stack(move || {
         (
             parse_value(&paren_deep).err(),
-            parse_data_file(&paren_deep).err(),
+            parse_data_document(&paren_deep).err(),
         )
     });
     for err in [p_val_err, p_file_err] {
@@ -146,7 +146,7 @@ fn cotomet_scope_nesting_to_and_past_the_limit() {
     }
 
     let tmt_deep = format!("@a(){{{}}}\n", scope_shape(MAX_DEPTH + 2).trim_end());
-    let t_err = on_small_stack(move || parse_file(&tmt_deep).unwrap_err());
+    let t_err = on_small_stack(move || parse_document(&tmt_deep).unwrap_err());
     assert!(
         t_err.message.contains("nested more than"),
         "{}",

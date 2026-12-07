@@ -11,17 +11,17 @@
 //! Provides:
 //! - (ValueExt) Inspection and accessor methods on [`tomet_ast::Value`].
 //! - (ElementExt) Builders and name helpers on [`tomet_ast::Element`].
-//! - (DataExt) Property access on [`tomet_ast::Data`], shared by every node that carries `(args)` and `{value}`.
-//! - (FileExt) Block-level manipulation helpers on [`tomet_ast::File`].
+//! - (DataExt) Property access on [`tomet_ast::Data`], shared by every node that carries `(args)` and `{meta}`.
+//! - (DocumentExt) Block-level manipulation helpers on [`tomet_ast::Document`].
 //! - (walk) One definition of what sits inside what ([`children`]), the one recursion over it ([`walk()`]), and the walkers built on that.
 
+pub mod document;
 pub mod element;
-pub mod file;
 pub mod value;
 pub mod walk;
 
+pub use document::*;
 pub use element::*;
-pub use file::*;
 pub use value::*;
 pub use walk::*;
 
@@ -76,34 +76,34 @@ pub fn element_attrs_mut(el: &mut tomet_ast::Element) -> Option<&mut tomet_ast::
     el.data.attrs_mut()
 }
 
-pub fn insert_block_at(file: &mut tomet_ast::File, index: usize, block: tomet_ast::Block) {
-    file.insert_block(index, block);
+pub fn insert_block_at(doc: &mut tomet_ast::Document, index: usize, block: tomet_ast::Block) {
+    doc.insert_block(index, block);
 }
 
-pub fn remove_block_at(file: &mut tomet_ast::File, index: usize) -> Option<tomet_ast::Block> {
-    file.remove_block(index)
+pub fn remove_block_at(doc: &mut tomet_ast::Document, index: usize) -> Option<tomet_ast::Block> {
+    doc.remove_block(index)
 }
 
 pub fn replace_block_at(
-    file: &mut tomet_ast::File,
+    doc: &mut tomet_ast::Document,
     index: usize,
     new_block: tomet_ast::Block,
 ) -> Option<tomet_ast::Block> {
-    file.replace_block(index, new_block)
+    doc.replace_block(index, new_block)
 }
 
-pub fn find_block_index<F>(file: &tomet_ast::File, predicate: F) -> Option<usize>
+pub fn find_block_index<F>(doc: &tomet_ast::Document, predicate: F) -> Option<usize>
 where
     F: FnMut(&tomet_ast::Block) -> bool,
 {
-    file.find_block_index(predicate)
+    doc.find_block_index(predicate)
 }
 
-pub fn find_element_block_index<F>(file: &tomet_ast::File, predicate: F) -> Option<usize>
+pub fn find_element_block_index<F>(doc: &tomet_ast::Document, predicate: F) -> Option<usize>
 where
     F: FnMut(&tomet_ast::Element) -> bool,
 {
-    file.find_element_block_index(predicate)
+    doc.find_element_block_index(predicate)
 }
 
 #[cfg(test)]
@@ -113,8 +113,8 @@ mod tests {
     use tomet_scalar::Scalar;
     use tomet_span::Span;
 
-    fn parse(src: &str) -> tomet_ast::File {
-        tomet_ast_parser::parse_file(src).expect("valid Tomet source")
+    fn parse(src: &str) -> tomet_ast::Document {
+        tomet_ast_parser::parse_document(src).expect("valid Tomet source")
     }
 
     #[test]

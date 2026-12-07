@@ -30,8 +30,8 @@ use tomet_scalar::Scalar;
 ///   array: it has no entry to say it is a list, and an object is the container that can hold what
 ///   a tuple can. A reader that must tell `(a, b)` from `("0": a, "1": b)` cannot: they are one tuple.
 /// - Everything else has no plain form and is refused ([`NotPlain`]), never lowered to a stand-in. `auto` is
-///   not `null` (that is `none`) and not the text `"auto"`; a [`Value::Call`], [`Value::Interp`],
-///   [`Value::Hole`], [`Value::TypeSeat`], [`Value::Element`], [`Value::Blocks`] and a type-seat key
+///   not `null` (that is `none`) and not the text `"auto"`; a [`Value::Constructor`], [`Value::Expr`],
+///   [`Value::Hole`], [`Value::TypeSlot`], [`Value::Element`], [`Value::Blocks`] and a type-slot key
 ///   are nodes, and an object that stood for one would be exactly the ambiguity the wire exists
 ///   to remove. A reader that wants those reads the AST wire.
 ///
@@ -80,16 +80,16 @@ pub enum NotPlainReason {
     Auto,
     /// A float, or a number kept as written, that no finite `f64` holds.
     NotFinite,
-    /// A [`Value::Call`].
-    Call,
-    /// A [`Value::Interp`].
-    Interp,
+    /// A [`Value::Constructor`].
+    Constructor,
+    /// A [`Value::Expr`].
+    Expr,
     /// A [`Value::Hole`].
     Hole,
-    /// A [`Value::TypeSeat`].
-    TypeSeat,
-    /// A tuple entry keyed by a type seat. It is `path` that names the tuple.
-    TypeSeatKey,
+    /// A [`Value::TypeSlot`].
+    TypeSlot,
+    /// A tuple entry keyed by a type slot. It is `path` that names the tuple.
+    TypeSlotKey,
     /// A [`Value::Element`].
     Element,
     /// A [`Value::Blocks`].
@@ -101,11 +101,11 @@ impl NotPlainReason {
         match self {
             NotPlainReason::Auto => "`auto`",
             NotPlainReason::NotFinite => "a number with no finite value",
-            NotPlainReason::Call => "a call",
-            NotPlainReason::Interp => "an interpolation",
+            NotPlainReason::Constructor => "a constructor",
+            NotPlainReason::Expr => "an expression",
             NotPlainReason::Hole => "a hole",
-            NotPlainReason::TypeSeat => "a type seat",
-            NotPlainReason::TypeSeatKey => "a type seat key",
+            NotPlainReason::TypeSlot => "a type slot",
+            NotPlainReason::TypeSlotKey => "a type slot key",
             NotPlainReason::Element => "an element",
             NotPlainReason::Blocks => "block content",
         }
@@ -152,7 +152,7 @@ impl Tuple {
         self.entries().filter_map(move |entry| {
             let key = match entry.key() {
                 Some(EntryKey::Name(name)) => name.clone(),
-                Some(EntryKey::TypeSeat(_)) => return None,
+                Some(EntryKey::TypeSlot(_)) => return None,
                 None => {
                     position += 1;
                     (position - 1).to_string()
@@ -196,10 +196,10 @@ fn value(v: &Value, path: &mut Vec<String>) -> Result<PlainValue, NotPlain> {
     Ok(match v {
         Value::Scalar(scalar) => scalar_to_plain(scalar, path)?,
         Value::Tuple(t) => tuple(t, path)?,
-        Value::Call(..) => return Err(not_plain(NotPlainReason::Call, path)),
-        Value::Interp(_) => return Err(not_plain(NotPlainReason::Interp, path)),
+        Value::Constructor(..) => return Err(not_plain(NotPlainReason::Constructor, path)),
+        Value::Expr(_) => return Err(not_plain(NotPlainReason::Expr, path)),
         Value::Hole(_) => return Err(not_plain(NotPlainReason::Hole, path)),
-        Value::TypeSeat(_) => return Err(not_plain(NotPlainReason::TypeSeat, path)),
+        Value::TypeSlot(_) => return Err(not_plain(NotPlainReason::TypeSlot, path)),
         Value::Element(_) => return Err(not_plain(NotPlainReason::Element, path)),
         Value::Blocks(_) => return Err(not_plain(NotPlainReason::Blocks, path)),
     })
@@ -224,8 +224,8 @@ fn tuple(t: &Tuple, path: &mut Vec<String>) -> Result<PlainValue, NotPlain> {
     for entry in t {
         let key = match entry.key() {
             Some(EntryKey::Name(name)) => name.clone(),
-            Some(EntryKey::TypeSeat(_)) => {
-                return Err(not_plain(NotPlainReason::TypeSeatKey, path));
+            Some(EntryKey::TypeSlot(_)) => {
+                return Err(not_plain(NotPlainReason::TypeSlotKey, path));
             }
             None => {
                 position += 1;
@@ -259,9 +259,7 @@ impl Serialize for PlainValue {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{
-        Block, Element, Hole, InterpExpr, InterpExprKind, Interpolation, Name, TupleEntry, TypeSeat,
-    };
+    use crate::{Block, Element, Expr, ExprKind, Expression, Hole, Name, TupleEntry, TypeSlot};
     use tomet_span::Span;
 
     fn scalar(s: Scalar) -> Value {
@@ -272,9 +270,9 @@ mod tests {
         scalar(Scalar::Int(n))
     }
 
-    fn expr() -> InterpExpr {
-        InterpExpr {
-            kind: InterpExprKind::Identifier("x".into()),
+    fn expr() -> Expr {
+        Expr {
+            kind: ExprKind::Identifier("x".into()),
             span: Span::dummy(),
         }
     }
@@ -387,7 +385,7 @@ mod tests {
 
     #[test]
     fn a_node_that_is_not_data_is_named_and_placed() {
-        let seat = TypeSeat {
+        let slot = TypeSlot {
             expr: expr(),
             span: Span::dummy(),
         };
@@ -409,23 +407,23 @@ mod tests {
         };
         let cases = [
             (
-                Value::Call("enum".into(), Tuple::new()),
-                NotPlainReason::Call,
-                "a call",
+                Value::Constructor("enum".into(), Tuple::new()),
+                NotPlainReason::Constructor,
+                "a constructor",
             ),
             (
-                Value::Interp(Interpolation {
+                Value::Expr(Expression {
                     expr: expr(),
                     span: Span::dummy(),
                 }),
-                NotPlainReason::Interp,
-                "an interpolation",
+                NotPlainReason::Expr,
+                "an expression",
             ),
             (Value::Hole(Box::new(hole)), NotPlainReason::Hole, "a hole"),
             (
-                Value::TypeSeat(seat),
-                NotPlainReason::TypeSeat,
-                "a type seat",
+                Value::TypeSlot(slot),
+                NotPlainReason::TypeSlot,
+                "a type slot",
             ),
             (
                 Value::Element(Box::new(element)),
@@ -470,21 +468,21 @@ mod tests {
     }
 
     #[test]
-    fn a_type_seat_key_is_not_plain() {
-        let seat = TypeSeat {
+    fn a_type_slot_key_is_not_plain() {
+        let slot = TypeSlot {
             expr: expr(),
             span: Span::dummy(),
         };
         let t = Tuple::from_entries([
             TupleEntry::unnamed(int(0)),
-            TupleEntry::type_seat(seat, int(1)),
+            TupleEntry::type_slot(slot, int(1)),
         ]);
         let wrapped = Value::Tuple(Tuple::from_named([("k".into(), Value::Tuple(t))]));
         let err = wrapped.to_plain().unwrap_err();
         assert_eq!(
             err,
             NotPlain {
-                reason: NotPlainReason::TypeSeatKey,
+                reason: NotPlainReason::TypeSlotKey,
                 path: vec!["k".into()]
             }
         );
@@ -492,18 +490,18 @@ mod tests {
 
     #[test]
     fn the_plain_entries_of_a_tuple_are_the_ones_that_are_data() {
-        let seat = TypeSeat {
+        let slot = TypeSlot {
             expr: expr(),
             span: Span::dummy(),
         };
-        let call = Value::Call("enum".into(), Tuple::new());
+        let ctor = Value::Constructor("enum".into(), Tuple::new());
         let tuple = Tuple::try_from_entries([
             TupleEntry::unnamed(int(1)),
             TupleEntry::named("title", scalar(Scalar::Text("T".into()))),
-            TupleEntry::named("icon", call.clone()),
+            TupleEntry::named("icon", ctor.clone()),
             TupleEntry::named("mode", scalar(Scalar::Auto)),
-            TupleEntry::type_seat(seat, int(7)),
-            TupleEntry::unnamed(call),
+            TupleEntry::type_slot(slot, int(7)),
+            TupleEntry::unnamed(ctor),
             TupleEntry::unnamed(int(3)),
             TupleEntry::named("nested", Value::Tuple(mixed())),
         ])

@@ -11,7 +11,7 @@ fn literals_evaluate_to_themselves() {
     assert_eq!(out("true").unwrap(), EvalValue::Scalar(Scalar::Bool(true)));
     assert_eq!(out("none").unwrap(), EvalValue::Scalar(Scalar::None));
     assert_eq!(out("auto").unwrap(), EvalValue::Scalar(Scalar::Auto));
-    assert!(tomet_ast_parser::parse_interpolation_str("{$ null }").is_err());
+    assert!(tomet_ast_parser::parse_expr_str("{$ null }").is_err());
     assert_eq!(out("(1)").unwrap(), int(1));
     assert_eq!(out("()").unwrap(), seq(vec![]));
     assert_eq!(out("(\"a\",)").unwrap(), seq(vec![text("a")]));

@@ -287,7 +287,7 @@ fn constructor_calls_in_tmt_and_ctmt_are_checked_against_the_vocabulary() {
 
     // 4. Constructor calls in a .ctmt file (header and body)
     let ctmt_src = "::use(catasto, version: \"1.0.0\")\n::upstreams(\n  commonfiles: catasto.git(\"https://github.com/tomet-lang/commonfiles.git\", rev: main, root: base)\n)\n\".editorconfig\": (source: catasto.upstream(commonfiles, path: \".editorconfig\"))\n";
-    let ctmt_file = tomet_ast_parser::parse_data_file(ctmt_src).expect("parses");
+    let ctmt_file = tomet_ast_parser::parse_data_document(ctmt_src).expect("parses");
     let ctmt_bindings = Bindings::for_document(&ctmt_file, [vocab.clone()]);
     let mut ctmt_errors = Vec::new();
     check_ctmt_calls(&ctmt_file, &ctmt_bindings, &mut ctmt_errors);
@@ -296,7 +296,7 @@ fn constructor_calls_in_tmt_and_ctmt_are_checked_against_the_vocabulary() {
     // And a bad call in the .ctmt body has its span shifted past the header
     let bad_ctmt_src =
         "::use(catasto)\n\".editorconfig\": (source: catasto.upstream(commonfiles))\n";
-    let bad_ctmt = tomet_ast_parser::parse_data_file(bad_ctmt_src).expect("parses");
+    let bad_ctmt = tomet_ast_parser::parse_data_document(bad_ctmt_src).expect("parses");
     let bad_bindings = Bindings::for_document(&bad_ctmt, [vocab]);
     let mut bad_errors = Vec::new();
     check_ctmt_calls(&bad_ctmt, &bad_bindings, &mut bad_errors);

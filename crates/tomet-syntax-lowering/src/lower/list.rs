@@ -184,7 +184,7 @@ fn lower_list_item(node: &SyntaxNode) -> Result<tomet_ast::ListItem> {
             .children()
             .take_while(|n| n.kind() != K::BODY)
             .any(|n| matches!(n.kind(), K::META | K::CONTENT | K::ID_GROUP));
-        let attrs = read.data.value.map(|v| v.as_data());
+        let attrs = read.data.meta.map(|v| v.as_data());
         let content = if full_form {
             let mut blocks = read.content.unwrap_or_default();
             if let Some(body) = &body {

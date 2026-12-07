@@ -2,17 +2,17 @@
 
 use std::ops::ControlFlow;
 use tomet_ast::{
-    Block, Connect, Data, Declaration, Element, ElementView, Entry, File, Group, Hole, Id, Inline,
-    Interpolation, List, ListItem, Section, TypeSeat, Value,
+    Attribute, Block, Connect, Data, Document, Element, ElementView, Entry, Expression, Hole, Id,
+    Inline, List, ListItem, MetaGroup, Section, TypeSlot, Value,
 };
 use tomet_span::Span;
 
 /// Where a node sits in the node that holds it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Place {
-    /// A declaration in the file preamble header.
+    /// An attribute in the document preamble header.
     Header,
-    /// A block of the file itself.
+    /// A block of the document itself.
     Top,
     /// An inline of a paragraph.
     Text,
@@ -22,11 +22,11 @@ pub enum Place {
     Body,
     /// The value of `(args)`.
     Args,
-    /// An entry of a `{value}` group.
+    /// An entry of a `{meta}` group.
     Entry,
     /// The value of a `key: value` entry.
     PairValue,
-    /// An item of a `(...)`, a map's value or a call's argument.
+    /// An item of a `(...)`, a map's value or a constructor's argument.
     Part,
     /// A block of a `[content]`, or of a `[...]` value.
     Content,
@@ -38,7 +38,7 @@ pub enum Place {
     Sublist,
 }
 
-/// A borrowed reference to any vertex of a file's AST ([`Declaration`], [`Block`], [`Inline`],
+/// A borrowed reference to any vertex of a document's AST ([`Attribute`], [`Block`], [`Inline`],
 /// [`Value`], [`Entry`], [`Connect`], [`ListItem`], [`List`]).
 ///
 /// Unlike `tomet_expr::Part`, which is an owned runtime value holding only a structured part of a
@@ -46,22 +46,22 @@ pub enum Place {
 /// syntax tree.
 ///
 /// An element is not a node of its own: it is the `Block`, `Inline`, `Value` or `Entry` it stands
-/// as (see [`Node::element`] and [`Node::element_view`]). A list at the top of a file is a `Block`;
+/// as (see [`Node::element`] and [`Node::element_view`]). A list at the top of a document is a `Block`;
 /// the list nested in an item is a [`Node::List`].
 #[derive(Debug, Clone, Copy)]
 pub enum Node<'a> {
-    Declaration(&'a Declaration),
+    Attribute(&'a Attribute),
     Block(&'a Block),
     Inline(&'a Inline),
     Value(&'a Value),
-    /// An entry of a `{...}` group: a `key: value` pair, an element or a hole.
+    /// An entry of a `{...}` meta group: a `key: value` pair, an element or a hole.
     Entry(&'a Entry),
     Connect(&'a Connect),
     Item(&'a ListItem),
     /// A list nested in a list item.
     List(&'a List),
-    /// A type seat in key position of a tuple entry (`<$type>: value`).
-    TypeSeat(&'a TypeSeat),
+    /// A type slot in key position of a tuple entry (`<$type>: value`).
+    TypeSlot(&'a TypeSlot),
 }
 
 impl<'a> Node<'a> {
@@ -91,7 +91,7 @@ impl<'a> Node<'a> {
     /// The span of whichever AST vertex this node wraps.
     pub fn span(self) -> Option<Span> {
         match self {
-            Node::Declaration(d) => Some(d.span),
+            Node::Attribute(a) => Some(a.span),
             Node::Block(b) => Some(b.span()),
             Node::Inline(i) => Some(i.span()),
             Node::Connect(c) => Some(c.span),
@@ -102,19 +102,19 @@ impl<'a> Node<'a> {
             Node::Entry(Entry::Pair(..)) => None,
             Node::Value(Value::Element(e)) => Some(e.span),
             Node::Value(Value::Hole(h)) => Some(h.span),
-            Node::Value(Value::Interp(it)) => Some(it.span),
-            Node::Value(Value::TypeSeat(t)) => Some(t.span),
-            Node::Value(Value::Call(_, args)) => args.span(),
+            Node::Value(Value::Expr(e)) => Some(e.span),
+            Node::Value(Value::TypeSlot(t)) => Some(t.span),
+            Node::Value(Value::Constructor(_, args)) => args.span(),
             Node::Value(_) => None,
-            Node::TypeSeat(t) => Some(t.span),
+            Node::TypeSlot(t) => Some(t.span),
         }
     }
 
-    /// The `Value::Call` this node is, with its arguments and source span (the dummy span for a call
+    /// The `Value::Constructor` this node is, with its arguments and source span (the dummy span for a constructor
     /// built in code, which is written nowhere).
-    pub fn call(self) -> Option<(&'a str, &'a tomet_ast::Tuple, Span)> {
+    pub fn constructor(self) -> Option<(&'a str, &'a tomet_ast::Tuple, Span)> {
         match self {
-            Node::Value(Value::Call(name, args)) => {
+            Node::Value(Value::Constructor(name, args)) => {
                 Some((name.as_str(), args, args.span().unwrap_or_else(Span::dummy)))
             }
             _ => None,
@@ -132,9 +132,9 @@ impl<'a> Node<'a> {
         }
     }
 
-    pub fn declaration(self) -> Option<&'a Declaration> {
+    pub fn attribute(self) -> Option<&'a Attribute> {
         match self {
-            Node::Declaration(d) => Some(d),
+            Node::Attribute(a) => Some(a),
             _ => None,
         }
     }
@@ -154,11 +154,11 @@ impl<'a> Node<'a> {
         }
     }
 
-    /// The `#(id)` this node carries, if it is a kind that can: an element, a declaration, a
+    /// The `#(id)` this node carries, if it is a kind that can: an element, an attribute, a
     /// section, a list or a list item.
     pub fn id(self) -> Option<&'a Id> {
         match self {
-            Node::Declaration(d) => d.id.as_ref(),
+            Node::Attribute(a) => a.id.as_ref(),
             Node::Block(Block::Section(s)) => s.id.as_ref(),
             Node::Block(Block::List(l)) | Node::List(l) => l.id.as_ref(),
             Node::Item(item) => item.id.as_ref(),
@@ -166,22 +166,22 @@ impl<'a> Node<'a> {
         }
     }
 
-    pub fn interpolation(self) -> Option<&'a Interpolation> {
+    pub fn expr(self) -> Option<&'a Expression> {
         match self {
-            Node::Block(Block::Interp(i))
-            | Node::Inline(Inline::Interp(i))
-            | Node::Value(Value::Interp(i)) => Some(i),
+            Node::Block(Block::Expr(e))
+            | Node::Inline(Inline::Expr(e))
+            | Node::Value(Value::Expr(e)) => Some(e),
             _ => None,
         }
     }
 
-    /// The type seat this node is, wherever it stands.
-    pub fn type_seat(self) -> Option<&'a TypeSeat> {
+    /// The type slot this node is, wherever it stands.
+    pub fn type_slot(self) -> Option<&'a TypeSlot> {
         match self {
-            Node::Block(Block::TypeSeat(t))
-            | Node::Inline(Inline::TypeSeat(t))
-            | Node::Value(Value::TypeSeat(t))
-            | Node::TypeSeat(t) => Some(t),
+            Node::Block(Block::TypeSlot(t))
+            | Node::Inline(Inline::TypeSlot(t))
+            | Node::Value(Value::TypeSlot(t))
+            | Node::TypeSlot(t) => Some(t),
             _ => None,
         }
     }
@@ -207,7 +207,7 @@ pub enum Visit<B = ()> {
 #[deny(clippy::wildcard_enum_match_arm)]
 pub fn children<'a>(node: Node<'a>, f: &mut dyn FnMut(Node<'a>, Place)) {
     match node {
-        Node::Declaration(d) => groups(&d.data, d.content.as_deref(), f),
+        Node::Attribute(a) => groups(&a.data, a.content.as_deref(), f),
         Node::Block(block) => match block {
             Block::Paragraph(p) => inlines(&p.content, Place::Text, f),
             Block::Element(el) => element(el, f),
@@ -221,7 +221,7 @@ pub fn children<'a>(node: Node<'a>, f: &mut dyn FnMut(Node<'a>, Place)) {
                 connects(&s.connects, f);
             }
             Block::List(l) => list(l, f),
-            Block::Interp(_) | Block::TypeSeat(_) => {}
+            Block::Expr(_) | Block::TypeSlot(_) => {}
         },
         Node::Inline(inline) => match inline {
             Inline::Element(el) => element(el, f),
@@ -230,16 +230,16 @@ pub fn children<'a>(node: Node<'a>, f: &mut dyn FnMut(Node<'a>, Place)) {
             | Inline::Raw(_)
             | Inline::SoftBreak(_)
             | Inline::LineBreak(_)
-            | Inline::Interp(_)
-            | Inline::TypeSeat(_) => {}
+            | Inline::Expr(_)
+            | Inline::TypeSlot(_) => {}
         },
         Node::Value(value) => match value {
             Value::Element(el) => element(el, f),
             Value::Hole(h) => groups(&h.data, h.content.as_deref(), f),
-            Value::Tuple(tuple) | Value::Call(_, tuple) => {
+            Value::Tuple(tuple) | Value::Constructor(_, tuple) => {
                 for entry in tuple.entries() {
-                    if let Some(seat) = entry.type_seat_key() {
-                        f(Node::TypeSeat(seat), Place::Part);
+                    if let Some(slot) = entry.type_slot_key() {
+                        f(Node::TypeSlot(slot), Place::Part);
                     }
                     f(Node::Value(entry.value()), Place::Part);
                 }
@@ -249,7 +249,7 @@ pub fn children<'a>(node: Node<'a>, f: &mut dyn FnMut(Node<'a>, Place)) {
                     f(Node::Block(b), Place::Content);
                 }
             }
-            Value::Scalar(_) | Value::Interp(_) | Value::TypeSeat(_) => {}
+            Value::Scalar(_) | Value::Expr(_) | Value::TypeSlot(_) => {}
         },
         Node::Entry(entry) => match entry {
             Entry::Pair(_, v) => f(Node::Value(v), Place::PairValue),
@@ -265,7 +265,7 @@ pub fn children<'a>(node: Node<'a>, f: &mut dyn FnMut(Node<'a>, Place)) {
             connects(&item.connects, f);
         }
         Node::List(l) => list(l, f),
-        Node::TypeSeat(_) => {}
+        Node::TypeSlot(_) => {}
     }
 }
 
@@ -305,30 +305,30 @@ pub(super) fn groups<'a>(
     }
 }
 
-/// `(args)` and `{value}`.
+/// `(args)` and `{meta}`.
 fn data<'a>(d: &'a Data, f: &mut dyn FnMut(Node<'a>, Place)) {
     if let Some(args) = &d.args {
         for v in args.values() {
             f(Node::Value(v), Place::Args);
         }
     }
-    if let Some(Group(entries)) = &d.value {
+    if let Some(MetaGroup(entries)) = &d.meta {
         for entry in entries {
             f(Node::Entry(entry), Place::Entry);
         }
     }
 }
 
-/// Shows `f` every node of `file`, each before what it holds, in document order, and goes into
+/// Shows `f` every node of `doc`, each before what it holds, in document order, and goes into
 /// what `f` answers [`Visit::Descend`] to. [`Visit::Break`] stops the walk and is handed back.
 pub fn walk<'a, B>(
-    file: &'a File,
+    doc: &'a Document,
     f: &mut impl FnMut(Node<'a>, Place) -> Visit<B>,
 ) -> ControlFlow<B> {
-    for decl in &file.header {
-        walk_node(Node::Declaration(decl), Place::Header, f)?;
+    for attr in &doc.header {
+        walk_node(Node::Attribute(attr), Place::Header, f)?;
     }
-    for block in &file.body {
+    for block in &doc.body {
         walk_node(Node::Block(block), Place::Top, f)?;
     }
     ControlFlow::Continue(())

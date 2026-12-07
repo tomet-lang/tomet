@@ -73,7 +73,7 @@ Reviewed on <$date(default: auto)>.
     assert_eq!(blueprints[0].0, "daily-note");
 
     // The blueprint is a valid document: its type seats are types.
-    let blueprint_ast = tomet_ast_parser::parse_file(blueprint_src).unwrap();
+    let blueprint_ast = tomet_ast_parser::parse_document(blueprint_src).unwrap();
     assert_eq!(validate_document(&blueprint_ast), vec![]);
 
     // 3. Instantiate document via workspace, from a fixed clock and a fixed id
@@ -122,7 +122,7 @@ Reviewed on <$date(default: auto)>.
     assert!(!doc_content.contains("<$"), "{doc_content}");
 
     // 4. Validate the created document against the blueprint
-    let doc_ast = tomet_ast_parser::parse_file(&doc_content).unwrap();
+    let doc_ast = tomet_ast_parser::parse_document(&doc_content).unwrap();
     assert_eq!(
         validate_document(&doc_ast),
         vec![],
@@ -140,7 +140,7 @@ Reviewed on <$date(default: auto)>.
         .replace("=[ Review ]", "=[ Freeform Notes ]")
         .replace("#(review)", "#(notes)")
         .replace("Review", "Freeform Notes");
-    let corrupted_ast = tomet_ast_parser::parse_file(&corrupted_src).unwrap();
+    let corrupted_ast = tomet_ast_parser::parse_document(&corrupted_src).unwrap();
     let errors_on_corrupt = validate_against_blueprint(&corrupted_ast, &blueprint_ast);
     assert_eq!(errors_on_corrupt.len(), 1);
     assert!(
@@ -191,7 +191,7 @@ fn a_blueprint_with_a_seat_nothing_fills_creates_nothing() {
     assert!(!temp_dir.join("notes").exists(), "nothing was written");
 
     // `tomet check` says the same of the blueprint as `tomet new` does, before anyone runs it.
-    let blueprint = tomet_ast_parser::parse_file(
+    let blueprint = tomet_ast_parser::parse_document(
         &fs::read_to_string(temp_dir.join(".tomet/blueprints/note.blueprint.tmt")).unwrap(),
     )
     .unwrap();
@@ -209,7 +209,7 @@ fn a_blueprint_with_a_seat_nothing_fills_creates_nothing() {
 #[test]
 fn a_type_seat_in_an_ordinary_document_is_an_error() {
     let found = validate_document(
-        &tomet_ast_parser::parse_file("::kind(note)\n::id(<$uuid(default: auto)>)\n").unwrap(),
+        &tomet_ast_parser::parse_document("::kind(note)\n::id(<$uuid(default: auto)>)\n").unwrap(),
     );
     assert_eq!(found.len(), 1, "{found:?}");
     assert!(
@@ -247,21 +247,21 @@ fn cotomet_blueprint_discovery_and_validation() {
     );
 
     let vocab = tomet_semantics::Vocabulary::from_file(
-        &tomet_ast_parser::parse_file(
+        &tomet_ast_parser::parse_document(
             "::kind(vocabulary)\n::vocabulary(manifest, version: \"1.0.0\")\n::attribute(\n  upstream: (host: ctmt)\n)\n::constructor(\n  git: (args: (url: (type: string, positional: true, required: true)))\n  local: (args: (path: (type: string, positional: true, required: true)))\n)\n",
         )
         .unwrap(),
     )
     .unwrap();
 
-    let bp_doc = tomet_ast_parser::parse_data_file(bp_src).unwrap();
+    let bp_doc = tomet_ast_parser::parse_data_document(bp_src).unwrap();
     let bp_bindings = tomet_semantics::Bindings::for_document(&bp_doc, [vocab.clone()]);
     assert!(
         tomet_validator::validate_ctmt_blueprint(&bp_doc, &bp_bindings).is_empty(),
         "self-validation of .blueprint.ctmt should pass"
     );
 
-    let valid_doc = tomet_ast_parser::parse_data_file(
+    let valid_doc = tomet_ast_parser::parse_data_document(
         "::kind(manifest)\n::upstream(base: manifest.git(\"https://example.com/base.git\"))\n\n\"a.tmt\": manifest.local(\"src/a.tmt\")\n",
     )
     .unwrap();
@@ -272,7 +272,7 @@ fn cotomet_blueprint_discovery_and_validation() {
     );
 
     let invalid_doc =
-        tomet_ast_parser::parse_data_file("::kind(manifest)\n\n\"a.tmt\": 42\n").unwrap();
+        tomet_ast_parser::parse_data_document("::kind(manifest)\n\n\"a.tmt\": 42\n").unwrap();
     let invalid_bindings = tomet_semantics::Bindings::for_document(&invalid_doc, [vocab]);
     let errs =
         tomet_validator::validate_ctmt_against_blueprint(&invalid_doc, &bp_doc, &invalid_bindings);

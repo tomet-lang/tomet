@@ -10,7 +10,7 @@
 //! sorted here, and a test holds the sorting to the list of functions, so a function added there
 //! has to be given a verdict here.
 
-use tomet_ast::{File, InterpExpr, InterpExprKind};
+use tomet_ast::{Document, Expr, ExprKind};
 use tomet_scalar::Scalar;
 use tomet_span::Span;
 
@@ -21,7 +21,7 @@ const OTHER_DOCUMENT_FUNCTIONS: &[&str] = &["tmt", "ref", "include"];
 const PLACEMENT_FUNCTIONS: &[&str] = &["link"];
 
 /// Functions that answer from their arguments alone, kept so that every function has a verdict
-/// (`addr` is read by the parser into [`InterpExprKind::Addr`] and is judged there). Nothing looks
+/// (`addr` is read by the parser into [`ExprKind::Addr`] and is judged there). Nothing looks
 /// at this list but the test that holds it to `FUNCTIONS`.
 #[cfg(test)]
 const INSIDE_FUNCTIONS: &[&str] = &[
@@ -103,7 +103,7 @@ pub struct OwnNames {
 
 impl OwnNames {
     /// The macros and variables `doc` itself declares.
-    pub fn of_document<B>(doc: &File<B>) -> OwnNames {
+    pub fn of_document<B>(doc: &Document<B>) -> OwnNames {
         OwnNames {
             macros: tomet_declaration::document_macros(doc)
                 .into_iter()
@@ -122,7 +122,7 @@ impl OwnNames {
 /// Nothing is evaluated, so an expression that would fail is judged by what it names. A lambda
 /// parameter is never outside (it is given by the expression's own receiver, which is walked), and
 /// `self`, `#id` and `self::kind` are the file itself.
-pub fn reaches_outside(expr: &InterpExpr, own: &OwnNames) -> Vec<Reaching> {
+pub fn reaches_outside(expr: &Expr, own: &OwnNames) -> Vec<Reaching> {
     let mut found = Vec::new();
     walk(expr, own, &mut found);
     found
@@ -135,7 +135,7 @@ fn outside_scheme(text: &str) -> Option<&'static str> {
     ["tmt", "ref", "dir"].into_iter().find(|s| *s == scheme)
 }
 
-fn walk(expr: &InterpExpr, own: &OwnNames, out: &mut Vec<Reaching>) {
+fn walk(expr: &Expr, own: &OwnNames, out: &mut Vec<Reaching>) {
     let mut push = |reach: Reach| {
         out.push(Reaching {
             reach,
@@ -143,33 +143,33 @@ fn walk(expr: &InterpExpr, own: &OwnNames, out: &mut Vec<Reaching>) {
         })
     };
     match &expr.kind {
-        InterpExprKind::Literal(_) | InterpExprKind::Id(_) => {}
-        InterpExprKind::Identifier(name) => {
+        ExprKind::Literal(_) | ExprKind::Id(_) => {}
+        ExprKind::Identifier(name) => {
             if name == "vault" {
                 push(Reach::Vault);
             } else if name == "cache" {
                 push(Reach::Cache);
             }
         }
-        InterpExprKind::Group(inner) => walk(inner, own, out),
-        InterpExprKind::Seq(items) => {
+        ExprKind::Group(inner) => walk(inner, own, out),
+        ExprKind::Seq(items) => {
             for item in items {
                 walk(item, own, out);
             }
         }
-        InterpExprKind::Lambda { body, .. } => walk(body, own, out),
-        InterpExprKind::NamedArg { value, .. } => walk(value, own, out),
-        InterpExprKind::Binary { lhs, rhs, .. } => {
+        ExprKind::Lambda { body, .. } => walk(body, own, out),
+        ExprKind::NamedArg { value, .. } => walk(value, own, out),
+        ExprKind::Binary { lhs, rhs, .. } => {
             walk(lhs, own, out);
             walk(rhs, own, out);
         }
-        InterpExprKind::DocId { doc, .. } => walk(doc, own, out),
-        InterpExprKind::Addr { text, .. } => {
+        ExprKind::DocId { doc, .. } => walk(doc, own, out),
+        ExprKind::Addr { text, .. } => {
             if let Some(scheme) = outside_scheme(text) {
                 push(Reach::Address(scheme));
             }
         }
-        InterpExprKind::Member { object, member } => {
+        ExprKind::Member { object, member } => {
             match (name_of(object), member.as_str()) {
                 (Some("var"), name) if !own.vars.iter().any(|v| v == name) => {
                     push(Reach::Var(name.to_string()));
@@ -181,7 +181,7 @@ fn walk(expr: &InterpExpr, own: &OwnNames, out: &mut Vec<Reaching>) {
             }
             walk(object, own, out);
         }
-        InterpExprKind::Connect { object, member } => {
+        ExprKind::Connect { object, member } => {
             match (name_of(object), member.as_str()) {
                 (Some("self"), "path") => push(Reach::Placement("path")),
                 (Some("self"), "filename") => push(Reach::Placement("filename")),
@@ -190,9 +190,9 @@ fn walk(expr: &InterpExpr, own: &OwnNames, out: &mut Vec<Reaching>) {
             }
             walk(object, own, out);
         }
-        InterpExprKind::Call { callee, args } => {
+        ExprKind::Call { callee, args } => {
             match &callee.kind {
-                InterpExprKind::Identifier(function) => {
+                ExprKind::Identifier(function) => {
                     if let Some(function) = OTHER_DOCUMENT_FUNCTIONS.iter().find(|f| *f == function)
                     {
                         push(Reach::OtherDocument(function));
@@ -202,7 +202,7 @@ fn walk(expr: &InterpExpr, own: &OwnNames, out: &mut Vec<Reaching>) {
                         push(Reach::Placement(function));
                     }
                 }
-                InterpExprKind::Member { object, member } => {
+                ExprKind::Member { object, member } => {
                     match (name_of(object), member.as_str()) {
                         (Some("macro"), name) => {
                             if !own.macros.iter().any(|m| m == name) {
@@ -214,7 +214,7 @@ fn walk(expr: &InterpExpr, own: &OwnNames, out: &mut Vec<Reaching>) {
                             walk(object, own, out);
                         }
                         (_, "addr") => match &object.kind {
-                            InterpExprKind::Literal(Scalar::Text(text)) => {
+                            ExprKind::Literal(Scalar::Text(text)) => {
                                 if let Some(scheme) = outside_scheme(text) {
                                     push(Reach::Address(scheme));
                                 }
@@ -237,10 +237,10 @@ fn walk(expr: &InterpExpr, own: &OwnNames, out: &mut Vec<Reaching>) {
 }
 
 /// The name an expression is, when it is a bare name (looking through parentheses).
-fn name_of(expr: &InterpExpr) -> Option<&str> {
+fn name_of(expr: &Expr) -> Option<&str> {
     match &expr.kind {
-        InterpExprKind::Identifier(name) => Some(name),
-        InterpExprKind::Group(inner) => name_of(inner),
+        ExprKind::Identifier(name) => Some(name),
+        ExprKind::Group(inner) => name_of(inner),
         _ => None,
     }
 }
@@ -250,8 +250,8 @@ mod tests {
     use super::*;
     use crate::FUNCTIONS;
 
-    fn parse(source: &str) -> InterpExpr {
-        tomet_ast_parser::parse_interpolation_str(&format!("{{$ {source} }}"))
+    fn parse(source: &str) -> Expr {
+        tomet_ast_parser::parse_expr_str(&format!("{{$ {source} }}"))
             .unwrap()
             .expr
     }
@@ -374,7 +374,7 @@ mod tests {
 
     #[test]
     fn the_names_a_document_defines_are_read_from_the_document() {
-        let doc = tomet_ast_parser::parse_file(
+        let doc = tomet_ast_parser::parse_document(
             "::macro(gh: \"https://x/$(1)\")\n::var(topic: (type: string))\n",
         )
         .unwrap();

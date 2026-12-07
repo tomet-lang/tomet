@@ -1,5 +1,5 @@
-//! The nexuses and what they carry: the [`Element`] (`@name`), the [`Declaration`] and [`Connect`] (`::name`) and the [`Hole`],
-//! the [`Data`] and [`Group`]s they share, and the [`Name`], [`Id`] and [`Placement`] they hold.
+//! The nexuses and what they carry: the [`Element`] (`@name`), the [`Attribute`] and [`Connect`] (`::name`) and the [`Hole`],
+//! the [`Data`] and [`MetaGroup`]s they share, and the [`Name`], [`Id`] and [`Placement`] they hold.
 
 use crate::{Block, Tuple, Value};
 use serde::{Deserialize, Serialize};
@@ -105,22 +105,22 @@ pub enum Placement {
     Inline,
 }
 
-/// A `::name(args){data}[content]#(id)` declaration about the file itself,
+/// A `::name(args){meta}[content]#(id)` attribute about the document itself,
 /// not content in it.
 ///
 /// It takes the groups an element does and is introduced by `::` instead of
-/// `@`. The sigil says *where* it belongs -- in the file's preamble header
-/// ([`File::header`](crate::File::header)), the run of `::` declarations at the top -- so the preamble can be
+/// `@`. The sigil says *where* it belongs -- in the document's preamble header
+/// ([`Document::header`](crate::Document::header)), the run of `::` attributes at the top -- so the preamble can be
 /// found without loading any vocabulary. Which names may be written this way is the
 /// `Region` a vocabulary declares for them, and whether one takes `[content]`
 /// is that vocabulary's call too, so the parser does not decide it.
 ///
-/// It sits in [`File::header`](crate::File::header): a `::` has to open its line and stand alone on it,
+/// It sits in [`Document::header`](crate::Document::header): a `::` has to open its line and stand alone on it,
 /// and so has no [`Placement`]. And it is attached to nothing, so unlike an
 /// [`Element`] it takes no `::connect`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-pub struct Declaration {
+pub struct Attribute {
     pub name: Name,
     pub data: Data,
     pub content: Option<Vec<Block>>,
@@ -128,8 +128,8 @@ pub struct Declaration {
     pub span: Span,
 }
 
-impl Declaration {
-    /// A zero-copy borrowed view of this declaration's body groups.
+impl Attribute {
+    /// A zero-copy borrowed view of this attribute's body groups.
     pub fn as_body_view(&self) -> BodyView<'_> {
         BodyView {
             data: &self.data,
@@ -201,7 +201,7 @@ impl Connect {
     }
 }
 
-/// The data a node carries: its `(args)` tuple and its `{value}` group, each
+/// The data a node carries: its `(args)` tuple and its `{meta}` group, each
 /// optional and at most one of each.
 ///
 /// Every node that takes either holds them as a `Data`, so what reads them
@@ -212,7 +212,7 @@ impl Connect {
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Data {
     pub args: Option<Tuple>,
-    pub value: Option<Group>,
+    pub meta: Option<MetaGroup>,
 }
 
 /// An `@name(args)[content]{value}` element.
@@ -309,9 +309,9 @@ impl<'a> ElementView<'a> {
         self.data.args.as_ref()
     }
 
-    /// The `{value}` group entries.
-    pub fn value(&self) -> Option<&'a Group> {
-        self.data.value.as_ref()
+    /// The `{meta}` group entries.
+    pub fn meta(&self) -> Option<&'a MetaGroup> {
+        self.data.meta.as_ref()
     }
 
     /// The body view (data, content, id) of this element.
@@ -343,10 +343,10 @@ impl<'a> From<&'a Element> for ElementView<'a> {
     }
 }
 
-/// A zero-copy borrowed view of a node's body: its data (`(args)` and `{value}`),
+/// A zero-copy borrowed view of a node's body: its data (`(args)` and `{meta}`),
 /// optional child `[content]`, and optional `#(id)`.
 ///
-/// Shared by nodes that carry body groups ([`ElementView`], [`Declaration`],
+/// Shared by nodes that carry body groups ([`ElementView`], [`Attribute`],
 /// [`Connect`], [`Hole`]).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct BodyView<'a> {
@@ -361,17 +361,17 @@ impl<'a> BodyView<'a> {
         self.data.args.as_ref()
     }
 
-    /// The `{value}` group entries.
-    pub fn value(&self) -> Option<&'a Group> {
-        self.data.value.as_ref()
+    /// The `{meta}` group entries.
+    pub fn meta(&self) -> Option<&'a MetaGroup> {
+        self.data.meta.as_ref()
     }
 }
 
-/// One entry inside an element's `{value}` group: either a `key: value`
+/// One entry inside a node's `{meta}` group: either a `key: value`
 /// pair or a nested element.
 ///
 /// `Pair` is a named entry (`key: value`), which lets the data view be
-/// rebuilt as a [`Tuple`] from a group without copying any other structure.
+/// rebuilt as a [`Tuple`] from a meta group without copying any other structure.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub enum Entry {
@@ -382,7 +382,7 @@ pub enum Entry {
     Hole(Hole),
 }
 
-/// The entries of a `{...}` group, in source order.
+/// The entries of a `{...}` meta group, in source order.
 ///
 /// `{...}` is always data: it parses uniformly into [`Entry`] items in
 /// source order, whatever the element is called. "Is this a data group or a
@@ -390,67 +390,67 @@ pub enum Entry {
 /// computed downstream in `tomet-semantics`, which is what lets the parser
 /// build the tree without consulting any element vocabulary.
 ///
-/// A group holds a source-order sequence of entries
+/// A meta group holds a source-order sequence of entries
 /// and provides named-entry operations exclusively for [`Entry::Pair`] entries.
 /// Non-pair entries ([`Entry::Element`], [`Entry::Hole`]) are
 /// handled directly by callers through exhaustive pattern matching.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-pub struct Group(pub Vec<Entry>);
+pub struct MetaGroup(pub Vec<Entry>);
 
-impl Group {
-    /// Builds a group from the named entries of `tuple`.
+impl MetaGroup {
+    /// Builds a meta group from the named entries of `tuple`.
     pub fn from_map(tuple: Tuple) -> Self {
-        Group(tuple.into_named().map(|(k, v)| Entry::Pair(k, v)).collect())
+        MetaGroup(tuple.into_named().map(|(k, v)| Entry::Pair(k, v)).collect())
     }
 
-    /// The data view: this group's `key: value` pairs, in source order,
+    /// The data view: this meta group's `key: value` pairs, in source order,
     /// as a [`Tuple`]. Non-pair entries are skipped.
     pub fn as_data(&self) -> Tuple {
-        let Group(entries) = self;
+        let MetaGroup(entries) = self;
         Tuple::from_named(entries.iter().filter_map(|e| match e {
             Entry::Pair(k, v) => Some((k.clone(), v.clone())),
             Entry::Element(_) | Entry::Hole(_) => None,
         }))
     }
 
-    /// This group's `key: value` pairs, in source order.
+    /// This meta group's `key: value` pairs, in source order.
     pub fn pairs(&self) -> impl Iterator<Item = (&String, &Value)> {
-        let Group(entries) = self;
+        let MetaGroup(entries) = self;
         entries.iter().filter_map(|e| match e {
             Entry::Pair(k, v) => Some((k, v)),
             Entry::Element(_) | Entry::Hole(_) => None,
         })
     }
 
-    /// Mutable counterpart of [`Group::pairs`].
+    /// Mutable counterpart of [`MetaGroup::pairs`].
     pub fn pairs_mut(&mut self) -> impl Iterator<Item = (&mut String, &mut Value)> {
-        let Group(entries) = self;
+        let MetaGroup(entries) = self;
         entries.iter_mut().filter_map(|e| match e {
             Entry::Pair(k, v) => Some((k, v)),
             Entry::Element(_) | Entry::Hole(_) => None,
         })
     }
 
-    /// The value bound to `key`, if this group has such a pair.
+    /// The value bound to `key`, if this meta group has such a pair.
     pub fn get(&self, key: &str) -> Option<&Value> {
         self.pairs().find(|(k, _)| *k == key).map(|(_, v)| v)
     }
 
-    /// Mutable counterpart of [`Group::get`].
+    /// Mutable counterpart of [`MetaGroup::get`].
     pub fn get_mut(&mut self, key: &str) -> Option<&mut Value> {
         self.pairs_mut().find(|(k, _)| *k == key).map(|(_, v)| v)
     }
 
     /// Appends a `key: value` pair.
     pub fn push_pair(&mut self, key: impl Into<String>, value: Value) {
-        let Group(entries) = self;
+        let MetaGroup(entries) = self;
         entries.push(Entry::Pair(key.into(), value));
     }
 
     /// Removes the first pair bound to `key` and returns its value.
     pub fn remove(&mut self, key: &str) -> Option<Value> {
-        let Group(entries) = self;
+        let MetaGroup(entries) = self;
         let idx = entries
             .iter()
             .position(|e| matches!(e, Entry::Pair(k, _) if k == key))?;
@@ -474,7 +474,7 @@ mod tests {
         let args_tuple = Tuple::from_unnamed([Value::Scalar(tomet_scalar::Scalar::Int(42))]);
         let data = Data {
             args: Some(args_tuple.clone()),
-            value: Some(Group::from_map(Tuple::from_named([(
+            meta: Some(MetaGroup::from_map(Tuple::from_named([(
                 "key".to_string(),
                 Value::Scalar(tomet_scalar::Scalar::Text("val".to_string())),
             )]))),
@@ -520,7 +520,7 @@ mod tests {
         assert_eq!(el_view.name, &name);
         assert_eq!(el_view.placement, Placement::Block);
         assert_eq!(el_view.args(), Some(&args_tuple));
-        assert!(el_view.value().is_some());
+        assert!(el_view.meta().is_some());
         assert_eq!(el_view.id, Some(&id));
         assert_eq!(el_view.connects, &connects);
 
@@ -549,15 +549,15 @@ mod tests {
         assert!(plain_item.as_element_view().is_none());
         assert_eq!(plain_item.as_body_view(), body);
 
-        // BodyView on Declaration, Hole, Connect
-        let decl = Declaration {
+        // BodyView on Attribute, Hole, Connect
+        let attr = Attribute {
             name: name.clone(),
             data: data.clone(),
             content: Some(content_blocks.clone()),
             id: Some(id.clone()),
             span: Span::dummy(),
         };
-        assert_eq!(decl.as_body_view(), body);
+        assert_eq!(attr.as_body_view(), body);
 
         let hole = Hole {
             matcher: Some(name.clone()),

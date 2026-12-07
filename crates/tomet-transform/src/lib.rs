@@ -44,8 +44,8 @@ mod tests {
     use tomet_ast::{Tuple, Value};
     use tomet_scalar::Scalar;
 
-    fn parse_doc(src: &str) -> tomet_ast::File {
-        tomet_ast_parser::parse_file(src).expect("valid source")
+    fn parse_doc(src: &str) -> tomet_ast::Document {
+        tomet_ast_parser::parse_document(src).expect("valid source")
     }
 
     /// The value `call` stands for where an element's args hold it.
@@ -76,7 +76,7 @@ mod tests {
             ("https://x/a\"b)", "$macro.p(\"a\\\"b)\")"),
         ] {
             assert_eq!(
-                set.rewrite_url(url).map(Value::Interp),
+                set.rewrite_url(url).map(Value::Expr),
                 Some(macro_call(call)),
                 "{url}"
             );
@@ -98,12 +98,12 @@ mod tests {
         let set = MacroSet::from_map(&macros);
         assert_eq!(
             set.rewrite_url("https://github.com/tomet/tomet")
-                .map(Value::Interp),
+                .map(Value::Expr),
             Some(macro_call("$macro.gh(\"tomet/tomet\")"))
         );
         assert_eq!(
             set.rewrite_url("https://github.com/tomet/tomet/issues/42")
-                .map(Value::Interp),
+                .map(Value::Expr),
             Some(macro_call("$macro.gh_issue(\"tomet/tomet\", 42)"))
         );
 
@@ -149,7 +149,7 @@ mod tests {
         assert!(promote_meta_type_to_kind(&mut doc));
 
         let mut names = Vec::new();
-        tomet_tree::for_each_declaration(&doc, |declaration| {
+        tomet_tree::for_each_attribute(&doc, |declaration| {
             names.push(declaration.name.clone());
         });
         assert!(names.iter().any(|n| n.is_bare_named("kind")));
@@ -164,7 +164,7 @@ mod tests {
 
         let mut id = None;
         let mut meta_keys = Vec::new();
-        tomet_tree::for_each_declaration(&doc, |declaration| {
+        tomet_tree::for_each_attribute(&doc, |declaration| {
             if declaration.name.is_bare_named("id") {
                 id = declaration.data.args.clone();
             }

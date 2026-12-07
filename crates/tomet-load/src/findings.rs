@@ -7,7 +7,7 @@
 
 use std::path::Path;
 
-use tomet_ast::File;
+use tomet_ast::Document;
 
 use crate::{Unresolved, Vault};
 
@@ -50,7 +50,7 @@ impl Vault {
     /// copy of it is prepared, to report what could not be resolved; `doc`
     /// itself is not changed, so the spans in the findings are the ones in the
     /// text the caller has.
-    pub fn findings(&self, path: &Path, doc: &File) -> Findings {
+    pub fn findings(&self, path: &Path, doc: &Document) -> Findings {
         // The blueprint for the document's kind, if the vault declares one:
         // the one part of the check that needs the disk.
         let blueprint = tomet_declaration::document_kind(doc)
@@ -59,7 +59,7 @@ impl Vault {
                 tomet_workspace::blueprint::find_blueprint(&self.root, &kind, &self.config)
             })
             .and_then(|path| std::fs::read_to_string(path).ok())
-            .and_then(|src| tomet_ast_parser::parse_file(&src).ok());
+            .and_then(|src| tomet_ast_parser::parse_document(&src).ok());
         let mut diagnostics = self.diagnostics(doc, blueprint.as_slice());
 
         // What only the vault config may set has no effect anywhere else. This
@@ -124,7 +124,7 @@ impl Vault {
 /// so there is nothing for the setting to fail to affect. A Folder's entry file
 /// (named `entry`, see [`tomet_config::WorkspaceConfig::folder_entry`]) and an
 /// ordinary document are the layers it would be wrongly written in.
-fn may_set_vault_only(path: &Path, doc: &File, entry: &str) -> bool {
+fn may_set_vault_only(path: &Path, doc: &Document, entry: &str) -> bool {
     let name = path.file_name().and_then(|name| name.to_str());
     if name == Some(tomet_load_config::VAULT_CONFIG_FILE) {
         return true;
@@ -134,7 +134,7 @@ fn may_set_vault_only(path: &Path, doc: &File, entry: &str) -> bool {
 
 /// The report on `workspace.folder.entry` in the vault config `doc`, when it is not a bare file
 /// name. Read off `doc` itself, not the vault's loaded config: the text may be an unsaved edit.
-fn folder_entry_problem(doc: &File) -> Option<tomet_validator::Diagnostic> {
+fn folder_entry_problem(doc: &Document) -> Option<tomet_validator::Diagnostic> {
     let reason = tomet_config::Config::from_doc(doc)
         .workspace
         .folder_entry_problem()?;
@@ -154,7 +154,7 @@ impl Vault {
     /// The entries of `doc`'s `::blueprint` and `::dictionary` whose key is not the name the
     /// registered file gives itself. A file that cannot be read or parsed is not reported here: the
     /// vault reports that once, where it loads it.
-    fn registry_name_mismatches(&self, doc: &File) -> Vec<tomet_validator::Diagnostic> {
+    fn registry_name_mismatches(&self, doc: &Document) -> Vec<tomet_validator::Diagnostic> {
         use tomet_declaration::DeclKind;
 
         let mut out = Vec::new();
@@ -172,11 +172,11 @@ impl Vault {
                 let declared = if found.kind == DeclKind::Blueprint
                     && full_path.extension().and_then(|ext| ext.to_str()) == Some("ctmt")
                 {
-                    tomet_ast_parser::parse_data_file(&src)
+                    tomet_ast_parser::parse_data_document(&src)
                         .ok()
                         .and_then(|registered| tomet_declaration::document_blueprint(&registered))
                 } else {
-                    let Some(registered) = tomet_ast_parser::parse_file(&src).ok() else {
+                    let Some(registered) = tomet_ast_parser::parse_document(&src).ok() else {
                         continue;
                     };
                     match found.kind {

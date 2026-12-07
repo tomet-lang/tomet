@@ -64,12 +64,12 @@ fn title_from_content(at: usize, mut blocks: Vec<Block>) -> Result<Vec<Inline>> 
                 el.placement = Placement::Inline;
                 Ok(vec![Inline::Element(el)])
             }
-            Some(Block::Interp(interp)) => Ok(vec![Inline::Interp(interp)]),
+            Some(Block::Expr(expr)) => Ok(vec![Inline::Expr(expr)]),
             Some(Block::Hole(mut hole)) => {
                 hole.placement = Placement::Inline;
                 Ok(vec![Inline::Hole(hole)])
             }
-            Some(Block::TypeSeat(seat)) => Ok(vec![Inline::TypeSeat(seat)]),
+            Some(Block::TypeSlot(slot)) => Ok(vec![Inline::TypeSlot(slot)]),
             Some(Block::Section(_)) => Err(only("a nested section")),
             Some(Block::List(_)) => Err(only("a list")),
             None => unreachable!(),

@@ -1,13 +1,13 @@
 use std::ops::ControlFlow;
 
-use tomet_ast::{Block, File, Inline};
+use tomet_ast::{Block, Document, Inline};
 use tomet_sort::{CollationSpec, Collator};
 use tomet_tree::Visit;
 
 use crate::{BuildError, Child, Folder, Heading, NamedFile, Node, Tome, children, walk};
 
-fn parse(source: &str) -> File {
-    tomet_ast_parser::parse_file(source).expect("test source parses")
+fn parse(source: &str) -> Document {
+    tomet_ast_parser::parse_document(source).expect("test source parses")
 }
 
 fn build(files: &[(&str, &str)]) -> Tome {
@@ -43,7 +43,7 @@ fn outline(tome: &Tome) -> Vec<String> {
         let label = match node {
             Node::Vault(_) => "vault".to_string(),
             Node::Folder(f) => format!("dir {}", f.name),
-            Node::File(d) => format!("file {}", d.name),
+            Node::Document(d) => format!("file {}", d.name),
             Node::Section(s) => format!("section {}", text(&s.title)),
         };
         out.push(format!("{}{label}", "  ".repeat(depth)));
@@ -111,7 +111,7 @@ fn a_folder_without_an_entry_has_an_empty_heading_part() {
     assert!(heading.title.is_empty());
     assert!(heading.connects.is_empty());
     assert!(heading.id.is_none());
-    assert!(heading.data.args.is_none() && heading.data.value.is_none());
+    assert!(heading.data.args.is_none() && heading.data.meta.is_none());
 }
 
 #[test]
@@ -183,14 +183,14 @@ fn nested_folders_nest() {
 #[test]
 fn sections_are_borrowed_from_their_documents_and_nest() {
     let tome = build(&[("a.tmt", "=[ One ]\n\n==[ Two ]\n\ntext\n\n=[ Three ]\n")]);
-    let Child::File(doc) = &tome.vault.root.children[0] else {
+    let Child::Document(doc) = &tome.vault.root.children[0] else {
         panic!("a document")
     };
     let Block::Section(one) = &doc.file.body[0] else {
         panic!("a section")
     };
     let mut top = Vec::new();
-    children(Node::File(doc), &mut |n| top.push(n));
+    children(Node::Document(doc), &mut |n| top.push(n));
     assert_eq!(top.len(), 2);
     let Node::Section(first) = top[0] else {
         panic!("a section node")
@@ -244,13 +244,13 @@ fn every_level_has_its_heading_part() {
     );
     let d = folder(&tome, &["d"]);
     assert_eq!(declared(Node::Folder(d).heading()), ["kind"]);
-    let Child::File(file) = &d.children[0] else {
+    let Child::Document(file) = &d.children[0] else {
         panic!("a document")
     };
-    assert_eq!(declared(Node::File(file).heading()), ["kind"]);
+    assert_eq!(declared(Node::Document(file).heading()), ["kind"]);
 
     let mut sections = Vec::new();
-    children(Node::File(file), &mut |n| sections.push(n));
+    children(Node::Document(file), &mut |n| sections.push(n));
     let heading = sections[0].heading();
     assert!(heading.declarations.is_empty());
     assert_eq!(text(heading.title), "Sec");
@@ -279,7 +279,7 @@ fn walk_can_skip_and_stop() {
     let flow = walk(tome.node(), &mut |n| {
         count += 1;
         match n {
-            Node::File(d) => Visit::Break(d.name.clone()),
+            Node::Document(d) => Visit::Break(d.name.clone()),
             _ => Visit::Descend,
         }
     });

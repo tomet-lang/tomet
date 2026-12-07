@@ -1,11 +1,11 @@
 //! =[ tomet-ast ]
 //!
-//! Shared AST and `Value` data models for the Tomet toolchain ([`File`], [`Block`],
-//! [`Inline`], [`Element`], [`ElementView`], [`BodyView`], [`Declaration`], [`Interpolation`],
-//! [`Hole`], [`TypeSeat`], [`ListItem`], [`Value`], [`Tuple`], [`TupleEntry`], [`Span`](tomet_span::Span)).
+//! Shared AST and `Value` data models for the Tomet toolchain ([`Document`], [`Block`],
+//! [`Inline`], [`Element`], [`ElementView`], [`BodyView`], [`Attribute`], [`Expression`],
+//! [`Hole`], [`TypeSlot`], [`ListItem`], [`Value`], [`Tuple`], [`TupleEntry`], [`Span`](tomet_span::Span)).
 //! A [`Value`] holds a [`Scalar`](tomet_scalar::Scalar) for scalar data. [`PlainValue`] is a [`Value`] as data and nothing else.
-//! [`cotomet`] defines the pure 4-variant cotomet data model (`Scalar`, `Tuple`, `Call`, `Element`),
-//! excluding Tomet-only `Interp`, `Hole`, `TypeSeat`, `Blocks`, and type-seat keys at the type level.
+//! [`cotomet`] defines the pure 4-variant cotomet data model (`Scalar`, `Tuple`, `Constructor`, `Element`),
+//! excluding Tomet-only `Expr`, `Hole`, `TypeSlot`, `Blocks`, and type-slot keys at the type level.
 //!
 //! =[ Design Policy ]
 //!
@@ -32,31 +32,31 @@
 //!   | that type's description in the schema: write it for a reader of JSON, and put what only a Rust reader needs
 //!   | under a `=[ In Rust ]` heading, which the schema leaves out.
 //! - (A Node's Role Is Its Type)
-//!   | A `{$ ... }`, `$(...)` or `$name(...)` is an [`Interpolation`] (an expression and a span), not an [`Element`]:
+//!   | A `{$ ... }`, `$(...)` or `$name(...)` is an [`Expression`] (an expression tree and a span), not an [`Element`]:
 //!   | it has no name, no groups and no connects, so it is a variant of [`Block`],
 //!   | [`Inline`] and [`Value`] and no walker over elements ever meets one. Reach every
-//!   | interpolation of a file through `tomet_tree::for_each_interpolation`, and every type seat
-//!   | through `tomet_tree::for_each_type_seat`.
-//!   | A `::name(...)` is a [`Declaration`]: sits in the file preamble header ([`File::header`]),
-//!   | about the file and attached to nothing, so it has no placement and takes no connect.
-//!   | A `::name(...)` is a [`Connect`]: metadata about its owner, with no id, no connects of its own
+//!   | expression of a document through `tomet_tree::for_each_expr`, and every type slot
+//!   | through `tomet_tree::for_each_type_slot`.
+//!   | A `::name(...)` is an [`Attribute`]: sits in the document preamble header ([`Document::header`]),
+//!   | about the document and attached to nothing, so it has no placement and takes no connect.
+//!   | A `::name(...)` after an owner is a [`Connect`]: metadata about its owner, with no id, no connects of its own
 //!   | and no placement. A `<?matcher(...)>` is a [`Hole`] (a matcher, optional, in place of a name).
-//!   | A `<$type(...)>` is a [`TypeSeat`]: the type as the expression it is written (`uuid`,
+//!   | A `<$type(...)>` is a [`TypeSlot`]: the type as the expression it is written (`uuid`,
 //!   | `list(string, length: 6)`), and nothing else; it is not a [`Hole`], which has a matcher and
-//!   | groups, and not an [`Interpolation`], which is evaluated where it stands. `tomet-ast` never
+//!   | groups, and not an [`Expression`], which is evaluated where it stands. `tomet-ast` never
 //!   | says which type names are valid, nor what `auto` in `default: auto` is: those are
 //!   | `tomet-type`'s and the semantics'.
 //!   | `<...>` is one family in the *syntax* (the CST has one `SLOT` node, whatever the mark inside); the
 //!   | AST has no node for the family. It names nodes by role, never by spelling, and has a node only
-//!   | for what tomet interprets or what carries structure to walk: a hole is a [`Hole`], a type seat
-//!   | a [`TypeSeat`], a name tag (`<PATH>`) is text. Merging nodes of different structure into one
-//!   | type with a field to tell them apart is what split `Element` before; a new kind of seat is
+//!   | for what tomet interprets or what carries structure to walk: a hole is a [`Hole`], a type slot
+//!   | a [`TypeSlot`], a label (`<PATH>`) is text. Merging nodes of different structure into one
+//!   | type with a field to tell them apart is what split `Element` before; a new kind of slot is
 //!   | judged by that rule.
 //!   | A list item is a [`ListItem`]: it has no name, so it is not an [`Element`], whose name is
 //!   | mandatory.
 //!   | [`ListItem::as_element_view`] gives a zero-copy [`ElementView`] of the element a `-@name(...)`
 //!   | item is.
-//!   | What nodes share is [`Data`] (`(args)` and the `{...}` [`Group`]), and their body groups can
+//!   | What nodes share is [`Data`] (`(args)` and the `{...}` [`MetaGroup`]), and their body groups can
 //!   | be inspected uniformly via [`BodyView`]; `[content]` and `#(id)` stay on the roles that take them.
 //! - (Clear Crate Boundaries)
 //!   | Semantics: Classification of element meanings (links, `::meta`, `::config`) lives in `tomet-semantics`.
@@ -72,20 +72,18 @@
 
 pub mod cotomet;
 mod document;
-mod interpolation;
+pub mod expr;
 mod nexus;
 mod plain;
 mod value;
 
 pub use document::{
-    Block, File, Inline, LineBreak, List, ListItem, Paragraph, RawText, Section, SoftBreak, Text,
-    softbreak_join,
+    Block, Document, Inline, LineBreak, List, ListItem, Paragraph, RawText, Section, SoftBreak,
+    Text, softbreak_join,
 };
-pub use interpolation::{
-    BinaryOp, InterpExpr, InterpExprKind, InterpSpelling, Interpolation, TypeSeat,
-};
+pub use expr::{BinaryOp, Expr, ExprKind, ExprSpelling, Expression, TypeSlot};
 pub use nexus::{
-    BodyView, Connect, Data, Declaration, Element, ElementView, Entry, Group, Hole, Id, Name,
+    Attribute, BodyView, Connect, Data, Element, ElementView, Entry, Hole, Id, MetaGroup, Name,
     Placement,
 };
 pub use plain::{NotPlain, NotPlainReason, PlainValue};

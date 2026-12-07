@@ -100,7 +100,7 @@ pub(crate) fn check(path: &Path, data: bool, quiet: bool, json: bool) -> anyhow:
                 return check_ctmt(file, &src, &vault, json);
             }
 
-            let doc = match tomet_ast_parser::parse_file(&src) {
+            let doc = match tomet_ast_parser::parse_document(&src) {
                 Ok(doc) => doc,
                 Err(err) => return parse_failure(file, &src, &err, json),
             };
@@ -290,7 +290,7 @@ fn format_diagnostics(
 /// `::var` or `::macro` entry), those duplicates are dropped in favor of the
 /// declaration check's diagnostic so each problem is reported once.
 fn check_ctmt(file: &Path, src: &str, vault: &tomet_load::Vault, json: bool) -> CheckFileResult {
-    let parsed = match cotomet::parse_file_with_expressions(src) {
+    let parsed = match cotomet::parse_document_with_expressions(src) {
         Ok(parsed) => parsed,
         Err(err) => return parse_failure(file, src, &err.into(), json),
     };
@@ -328,14 +328,14 @@ fn check_ctmt(file: &Path, src: &str, vault: &tomet_load::Vault, json: bool) -> 
                 tomet_workspace::blueprint::find_blueprint(&vault.root, &kind, &vault.config)
             && tomet_indexer::is_ctmt_file(&bp_path)
             && let Ok(bp_src) = std::fs::read_to_string(&bp_path)
-            && let Ok(bp_doc) = tomet_ast_parser::parse_data_file(&bp_src)
+            && let Ok(bp_doc) = tomet_ast_parser::parse_data_document(&bp_src)
         {
             diagnostics.extend(tomet_validator::validate_ctmt_against_blueprint(
                 &parsed, &bp_doc, &bindings,
             ));
         }
 
-        match cotomet_eval::eval_file(parsed, src, &[]) {
+        match cotomet_eval::eval_document(parsed, src, &[]) {
             Ok(_) => Vec::new(),
             Err(errors) => errors
                 .into_iter()
@@ -565,7 +565,7 @@ mod tests {
         let vault = tomet_load::Vault::discover(&root);
         let unresolved = |name: &str| {
             let path = root.join(name);
-            let doc = tomet_ast_parser::parse_file(&fs::read_to_string(&path).unwrap()).unwrap();
+            let doc = tomet_ast_parser::parse_document(&fs::read_to_string(&path).unwrap()).unwrap();
             vault.findings(&path, &doc).unresolved
         };
 

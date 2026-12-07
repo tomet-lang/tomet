@@ -1,4 +1,4 @@
-//! The groups of a form: `(args)`, `{value}`, `[content]`, `#(id)` and the `::connect`s.
+//! The groups of a nexus: `(args)`, `{meta}`, `[content]`, `#(id)` and the `::connect`s.
 //!
 //! Whatever order they were written in. What a group holds is [`crate::element`]'s.
 
@@ -13,13 +13,13 @@ use crate::error::Result;
 use tomet_ast::{Block, Value};
 use tomet_cst::{SyntaxKind as K, SyntaxNode};
 
-/// The groups of `node`: `(args)`, `{value}`, `[content]`, `#(id)` and the
+/// The groups of `node`: `(args)`, `{meta}`, `[content]`, `#(id)` and the
 /// `::connect`s, whatever order they were written in.
 pub(super) fn lower_groups(node: &SyntaxNode) -> Result<Groups> {
     lower_group_list_with(node.children(), DataPolicy::AllowAll)
 }
 
-/// Like [`lower_groups`], enforcing `policy` on `(args)` and `{value}`.
+/// Like [`lower_groups`], enforcing `policy` on `(args)` and `{meta}`.
 pub(super) fn lower_groups_with(node: &SyntaxNode, policy: DataPolicy) -> Result<Groups> {
     lower_group_list_with(node.children(), policy)
 }
@@ -49,8 +49,8 @@ fn lower_group_list_with(
                 read.args_writers.push(child);
             }
             K::META => {
-                read.data.value = Some(crate::element::lower_meta_group(&child, policy)?);
-                read.value_writers.push(child);
+                read.data.meta = Some(crate::element::lower_meta_group(&child, policy)?);
+                read.meta_writers.push(child);
             }
             K::CONTENT => read.content = Some(lower_content(&child)?),
             K::ID_GROUP => {

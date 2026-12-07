@@ -16,14 +16,14 @@
 
 use std::collections::HashMap;
 
-use tomet_ast::{Element, File, Value};
+use tomet_ast::{Element, Document, Value};
 use tomet_declaration::{
     DeclKind, VarDecl, declarations, document_entries, document_vocabulary_entries,
 };
 use tomet_scalar::Scalar;
 use tomet_tree::ValueExt;
 
-fn all_entries<B>(doc: &File<B>, kind: DeclKind) -> Vec<(String, Value)> {
+fn all_entries<B>(doc: &Document<B>, kind: DeclKind) -> Vec<(String, Value)> {
     declarations(doc)
         .into_iter()
         .filter(|found| found.kind == kind)
@@ -48,7 +48,7 @@ pub struct ConfigLayer {
 
 impl ConfigLayer {
     /// What `doc` declares.
-    pub fn from_doc<B>(doc: &File<B>) -> Self {
+    pub fn from_doc<B>(doc: &Document<B>) -> Self {
         Self {
             format: all_entries(doc, DeclKind::Format),
             fields: all_entries(doc, DeclKind::Field),
@@ -167,7 +167,7 @@ impl ConfigLayer {
 
 /// The `(name, path)` pairs a document registers in its `::blueprint` or
 /// `::dictionary` (`kind`), in the order written: `::blueprint(writ: @file(path))`. An entry that is not a reference to a file is left out.
-pub fn registry_entries<B>(doc: &File<B>, kind: DeclKind) -> Vec<(String, String)> {
+pub fn registry_entries<B>(doc: &Document<B>, kind: DeclKind) -> Vec<(String, String)> {
     document_entries(doc, kind)
         .into_iter()
         .filter_map(|(name, value)| registered_path(&value).map(|path| (name, path)))
@@ -223,7 +223,7 @@ mod tests {
     use crate::Config;
 
     fn layer(src: &str) -> ConfigLayer {
-        ConfigLayer::from_doc(&tomet_ast_parser::parse_file(src).expect("parse"))
+        ConfigLayer::from_doc(&tomet_ast_parser::parse_document(src).expect("parse"))
     }
 
     #[test]

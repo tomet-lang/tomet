@@ -1,7 +1,7 @@
 use super::*;
 use crate::value::render_value_inner_with_config;
 use tomet_ast::{
-    Block, Data, Entry, File, Group, Inline, Name, Paragraph, Section, Text, Tuple, Value,
+    Block, Data, Entry, Document, MetaGroup, Inline, Name, Paragraph, Section, Text, Tuple, Value,
 };
 use tomet_config::FormatConfig;
 use tomet_scalar::Scalar;
@@ -11,7 +11,7 @@ use tomet_tree::element_new;
 
 #[test]
 fn test_printer_config_space_inside_brackets() {
-    let doc = tomet_ast_parser::parse_file("=[Title]\n").unwrap();
+    let doc = tomet_ast_parser::parse_document("=[Title]\n").unwrap();
     let cfg = PrinterConfig {
         format: FormatConfig {
             section_brackets: Some(tomet_style::BracketSpacing::Padded),
@@ -25,7 +25,7 @@ fn test_printer_config_space_inside_brackets() {
 
 #[test]
 fn test_printer_config_section_title_bare() {
-    let doc = tomet_ast_parser::parse_file("=[Title]\n").unwrap();
+    let doc = tomet_ast_parser::parse_document("=[Title]\n").unwrap();
     let cfg = PrinterConfig {
         format: FormatConfig {
             section_title: Some(tomet_style::SectionTitleStyle::Bare),
@@ -45,7 +45,7 @@ fn nested_inline_heading_does_not_reserialize_as_hash_sugar() {
     // headings; the shared, recursively-called `render_element` has no
     // heading arm at all (mirrors `tomet-html`/
     // `tomet-markdown`'s equivalent nested-heading tests).
-    let doc = tomet_ast_parser::parse_file("@memo[@heading(2)[Nested]]\n").unwrap();
+    let doc = tomet_ast_parser::parse_document("@memo[@heading(2)[Nested]]\n").unwrap();
     let printed = document_to_tm(&doc);
     assert!(!printed.contains("##["), "got: {printed:?}");
     assert!(printed.contains("@heading(2)[Nested]"), "got: {printed:?}");
@@ -59,21 +59,21 @@ fn a_namespaced_declaration_round_trips_as_written() {
         "::std.kind(note)\n",
         "::std.meta(title: T)\n",
     ] {
-        let doc = tomet_ast_parser::parse_file(src).unwrap();
+        let doc = tomet_ast_parser::parse_document(src).unwrap();
         assert_eq!(document_to_tm(&doc), src);
     }
 }
 
 #[test]
 fn a_named_connect_round_trips_on_a_plain_element() {
-    let doc = tomet_ast_parser::parse_file("@section[ x ]::rule(allow: (card))\n").unwrap();
+    let doc = tomet_ast_parser::parse_document("@section[ x ]::rule(allow: (card))\n").unwrap();
     let printed = document_to_tm(&doc);
     assert!(printed.contains(":rule(allow: (card))"), "got: {printed:?}");
 }
 
 #[test]
 fn stacked_connects_round_trip_in_order() {
-    let doc = tomet_ast_parser::parse_file("@x(a: 1)::as(y)::rule(allow: (card))\n").unwrap();
+    let doc = tomet_ast_parser::parse_document("@x(a: 1)::as(y)::rule(allow: (card))\n").unwrap();
     let printed = document_to_tm(&doc);
     assert!(
         printed.contains(":as(y)::rule(allow: (card))"),
@@ -83,7 +83,7 @@ fn stacked_connects_round_trip_in_order() {
 
 #[test]
 fn a_named_connect_round_trips_on_a_heading() {
-    let doc = tomet_ast_parser::parse_file("=[ h ]::rule(allow: (card))\n").unwrap();
+    let doc = tomet_ast_parser::parse_document("=[ h ]::rule(allow: (card))\n").unwrap();
     let printed = document_to_tm(&doc);
     assert!(printed.contains(":rule(allow: (card))"), "got: {printed:?}");
 }
@@ -100,7 +100,7 @@ fn connects_survive_the_specially_printed_kinds() {
         "@hr()::rule(allow: (card))\n",
         "@raw[x]::rule(allow: (card))\n",
     ] {
-        let doc = tomet_ast_parser::parse_file(src).unwrap();
+        let doc = tomet_ast_parser::parse_document(src).unwrap();
         let el = match &doc.body[0] {
             Block::Element(el) => el,
             other => panic!("expected element, got {other:?}"),
@@ -116,7 +116,7 @@ fn connects_survive_the_specially_printed_kinds() {
 
 #[test]
 fn connects_survive_a_specially_styled_callout() {
-    let doc = tomet_ast_parser::parse_file("@callout(info)[x]::rule(allow: (card))\n").unwrap();
+    let doc = tomet_ast_parser::parse_document("@callout(info)[x]::rule(allow: (card))\n").unwrap();
     let cfg = PrinterConfig {
         format: FormatConfig {
             callout_content_style: Some(ContentLayout::Block),
@@ -137,7 +137,7 @@ fn test_none_value_rendering() {
 
 #[test]
 fn inline_raw_prints_as_backticks() {
-    let doc = tomet_ast_parser::parse_file("call `foo()` now\n").unwrap();
+    let doc = tomet_ast_parser::parse_document("call `foo()` now\n").unwrap();
     let printed = document_to_tm(&doc);
     assert_eq!(printed.trim(), "call `foo()` now");
 }
@@ -155,14 +155,14 @@ fn test_container_children_indentation() {
     };
 
     let mut links = element_new(Name::bare("links"));
-    links.data.value = Some(Group(vec![note(1, "note 1"), note(2, "note 2")]));
+    links.data.meta = Some(MetaGroup(vec![note(1, "note 1"), note(2, "note 2")]));
 
-    let doc = File::new(Vec::new(), vec![Block::Element(links)], Span::dummy());
+    let doc = Document::new(Vec::new(), vec![Block::Element(links)], Span::dummy());
     let printed = document_to_tm(&doc);
     assert!(printed.contains("@links(){\n  @item(1)[note 1]\n  @item(2)[note 2]\n}"));
 
     // Verify re-parsing
-    let re_parsed = tomet_ast_parser::parse_file(&printed).expect("valid doc");
+    let re_parsed = tomet_ast_parser::parse_document(&printed).expect("valid doc");
     assert_eq!(re_parsed.body.len(), 1);
 }
 
@@ -177,7 +177,7 @@ fn test_group_order_content_first() {
         Span::dummy(),
     ))]);
 
-    let doc = File::new(Vec::new(), vec![Block::Element(el)], Span::dummy());
+    let doc = Document::new(Vec::new(), vec![Block::Element(el)], Span::dummy());
 
     let mut config = PrinterConfig {
         format: tomet_config::FormatConfig {
@@ -212,7 +212,7 @@ fn test_group_order_content_first() {
 
 #[test]
 fn test_tag_printing() {
-    let doc = tomet_ast_parser::parse_file("@tag(rust, tomet)\n").expect("valid doc");
+    let doc = tomet_ast_parser::parse_document("@tag(rust, tomet)\n").expect("valid doc");
     let printed = document_to_tm(&doc);
     assert_eq!(printed.trim(), "@tag(rust, tomet)");
 }
@@ -224,16 +224,16 @@ fn test_id_printing_is_tight_on_a_plain_element_but_spaced_on_a_section() {
     // matches that -- but a section already puts a space before its
     // own trailing `{value}` for readability, and `#(id)` matches
     // *that* convention there instead, for the same reason.
-    let doc = tomet_ast_parser::parse_file("@memo(a: 1)#(myid)\n").expect("valid doc");
+    let doc = tomet_ast_parser::parse_document("@memo(a: 1)#(myid)\n").expect("valid doc");
     assert_eq!(document_to_tm(&doc).trim(), "@memo(a: 1)#(myid)");
 
-    let doc = tomet_ast_parser::parse_file("=[ Title ]#(intro)\n").expect("valid doc");
+    let doc = tomet_ast_parser::parse_document("=[ Title ]#(intro)\n").expect("valid doc");
     assert_eq!(document_to_tm(&doc).trim(), "=[Title] #(intro)");
 }
 
 #[test]
 fn test_old_hash_tag_sugar_prints_as_plain_text() {
-    let doc = tomet_ast_parser::parse_file("#(rust, tomet)\n").expect("valid doc");
+    let doc = tomet_ast_parser::parse_document("#(rust, tomet)\n").expect("valid doc");
     let printed = document_to_tm(&doc);
     assert_eq!(printed.trim(), "#(rust, tomet)");
 }
@@ -247,7 +247,7 @@ fn test_section_blocks_blank_lines() {
 
         data: Data {
             args: None,
-            value: None,
+            meta: None,
         },
 
         id: None,
@@ -267,7 +267,7 @@ fn test_section_blocks_blank_lines() {
 
         span: Span::dummy(),
     };
-    let doc = File::new(Vec::new(), vec![Block::Section(sec)], Span::dummy());
+    let doc = Document::new(Vec::new(), vec![Block::Section(sec)], Span::dummy());
     let printed = document_to_tm(&doc);
     assert_eq!(printed, "=[Title]\nParagraph 1\n\nParagraph 2\n");
 }
@@ -281,7 +281,7 @@ fn test_headingless_section_printing() {
 
         data: Data {
             args: None,
-            value: None,
+            meta: None,
         },
 
         id: None,
@@ -295,7 +295,7 @@ fn test_headingless_section_printing() {
 
         span: Span::dummy(),
     };
-    let doc = File::new(Vec::new(), vec![Block::Section(sec)], Span::dummy());
+    let doc = Document::new(Vec::new(), vec![Block::Section(sec)], Span::dummy());
     let printed = document_to_tm(&doc);
     assert_eq!(printed, "=\nContent\n");
 }
@@ -305,7 +305,7 @@ fn test_headingless_section_printing() {
 #[test]
 fn a_number_reading_would_change_is_printed_as_written() {
     let src = "::meta(rev: 1.10, ratio: 2.5, big: 12345678901234567890, zero: -0)\n\n@x(1.10)\n";
-    let doc = tomet_ast_parser::parse_file(src).unwrap();
+    let doc = tomet_ast_parser::parse_document(src).unwrap();
     let printed = document_to_tm_with_config(&doc, &PrinterConfig::default());
     for kept in [
         "rev: 1.10",
@@ -316,7 +316,7 @@ fn a_number_reading_would_change_is_printed_as_written() {
     ] {
         assert!(printed.contains(kept), "{kept} in {printed}");
     }
-    let again = tomet_ast_parser::parse_file(&printed).unwrap();
+    let again = tomet_ast_parser::parse_document(&printed).unwrap();
     assert_eq!(
         document_to_tm_with_config(&again, &PrinterConfig::default()),
         printed
@@ -329,10 +329,10 @@ fn a_semicolon_that_is_text_at_the_start_of_a_line_is_printed_with_a_backslash()
     // so a text `;` there is written `\;` -- after a soft break and at the
     // start of a paragraph alike. In the middle of a line it needs nothing.
     for src in ["a\n\\;b\n", "\\;a\n", "a;b\n"] {
-        let doc = tomet_ast_parser::parse_file(src).unwrap();
+        let doc = tomet_ast_parser::parse_document(src).unwrap();
         let printed = document_to_tm(&doc);
         assert_eq!(printed, src, "{src:?}");
-        let again = tomet_ast_parser::parse_file(&printed).unwrap();
+        let again = tomet_ast_parser::parse_document(&printed).unwrap();
         assert_eq!(again.body.len(), doc.body.len(), "{src:?}");
     }
 }
@@ -353,10 +353,10 @@ fn escaped_line_start_constructs_round_trip() {
         "\\@standalone\n",
         "first line\n\\= second line\n\\- third line\n\\---\n",
     ] {
-        let before = tomet_ast_parser::parse_file(src)
+        let before = tomet_ast_parser::parse_document(src)
             .unwrap_or_else(|e| panic!("{src:?} failed to parse: {e}"));
         let printed = document_to_tm(&before);
-        let after = tomet_ast_parser::parse_file(&printed).unwrap_or_else(|e| {
+        let after = tomet_ast_parser::parse_document(&printed).unwrap_or_else(|e| {
             panic!("{src:?} printed as {printed:?}, which failed to parse: {e}")
         });
         assert_eq!(
@@ -387,10 +387,10 @@ fn escaped_inline_constructs_round_trip() {
         "literal \\\\* and \\\\\n",
         "unmarked <PATH> and snake_case_ident and me@example.com stay plain\n",
     ] {
-        let before = tomet_ast_parser::parse_file(src)
+        let before = tomet_ast_parser::parse_document(src)
             .unwrap_or_else(|e| panic!("{src:?} failed to parse: {e}"));
         let printed = document_to_tm(&before);
-        let after = tomet_ast_parser::parse_file(&printed).unwrap_or_else(|e| {
+        let after = tomet_ast_parser::parse_document(&printed).unwrap_or_else(|e| {
             panic!("{src:?} printed as {printed:?}, which failed to parse: {e}")
         });
         assert_eq!(
@@ -412,7 +412,7 @@ fn text_shaped_like_a_type_seat_is_printed_escaped() {
         "a <$uuid> b",
         "<$5>",
     ] {
-        let doc = File::new(
+        let doc = Document::new(
             Vec::new(),
             vec![Block::Paragraph(Paragraph::new(
                 vec![Inline::Text(Text::new(text, Span::dummy()))],
@@ -425,7 +425,7 @@ fn text_shaped_like_a_type_seat_is_printed_escaped() {
             printed.contains("\\<"),
             "{text:?} is printed as {printed:?}"
         );
-        let after = tomet_ast_parser::parse_file(&printed).unwrap_or_else(|e| {
+        let after = tomet_ast_parser::parse_document(&printed).unwrap_or_else(|e| {
             panic!("{text:?} printed as {printed:?}, which failed to parse: {e}")
         });
         let [Block::Paragraph(p)] = after.body.as_slice() else {
@@ -469,10 +469,10 @@ fn type_seats_round_trip() {
         // A `>` inside the arguments.
         "<$nanoid(prefix: \">\")>\n",
     ] {
-        let before = tomet_ast_parser::parse_file(src)
+        let before = tomet_ast_parser::parse_document(src)
             .unwrap_or_else(|e| panic!("{src:?} failed to parse: {e}"));
         let printed = document_to_tm(&before);
-        let after = tomet_ast_parser::parse_file(&printed).unwrap_or_else(|e| {
+        let after = tomet_ast_parser::parse_document(&printed).unwrap_or_else(|e| {
             panic!("{src:?} printed as {printed:?}, which failed to parse: {e}")
         });
         assert_eq!(
@@ -491,21 +491,21 @@ fn a_string_shaped_like_a_type_seat_is_printed_quoted() {
         "@a(k: \"x <$list(int)> y\")\n",
         "::meta(t: \"<$uuid()>\")\n",
     ] {
-        let before = tomet_ast_parser::parse_file(src).unwrap();
+        let before = tomet_ast_parser::parse_document(src).unwrap();
         let printed = document_to_tm(&before);
         assert_eq!(printed, src, "{src:?}");
-        assert_eq!(tomet_ast_parser::parse_file(&printed).unwrap(), before);
+        assert_eq!(tomet_ast_parser::parse_document(&printed).unwrap(), before);
     }
 }
 
 #[test]
 fn a_name_and_a_call_with_no_arguments_stay_two_forms_when_printed() {
     assert_eq!(
-        document_to_tm(&tomet_ast_parser::parse_file("<$uuid>").unwrap()),
+        document_to_tm(&tomet_ast_parser::parse_document("<$uuid>").unwrap()),
         "<$uuid>\n"
     );
     assert_eq!(
-        document_to_tm(&tomet_ast_parser::parse_file("<$uuid()>").unwrap()),
+        document_to_tm(&tomet_ast_parser::parse_document("<$uuid()>").unwrap()),
         "<$uuid()>\n"
     );
 }
@@ -519,10 +519,10 @@ fn a_block_value_in_a_group_keeps_every_block_it_holds() {
         "::macro(two: [\none $(1)\n\n@card[ x ]\n])\n",
         "::macro(note: [ Note: $(msg) ])\n",
     ] {
-        let before = tomet_ast_parser::parse_file(src).unwrap();
+        let before = tomet_ast_parser::parse_document(src).unwrap();
         let printed = document_to_tm(&before);
         assert!(!printed.contains("[]"), "{src:?} printed as {printed:?}");
-        let after = tomet_ast_parser::parse_file(&printed).expect("the print reparses");
+        let after = tomet_ast_parser::parse_document(&printed).expect("the print reparses");
         assert_eq!(before, after, "{src:?} printed as {printed:?}");
         assert_eq!(
             document_to_tm(&after),
@@ -538,14 +538,14 @@ fn a_block_value_in_a_group_keeps_every_block_it_holds() {
 /// `{value}`, `#(id)` or a `::connect`, it would not read back.
 #[test]
 fn an_element_without_a_primary_group_is_printed_with_an_empty_one() {
-    let value = Group::from_map(Tuple::from_named([(
+    let value = MetaGroup::from_map(Tuple::from_named([(
         "a".to_string(),
         Value::Scalar(Scalar::Int(1)),
     )]));
 
     let bare = element_new(Name::bare("memo"));
     let mut with_value = element_new(Name::bare("memo"));
-    with_value.data.value = Some(value.clone());
+    with_value.data.meta = Some(value.clone());
     let mut with_id = element_new(Name::bare("memo"));
     with_id.id = Some(tomet_ast::Id("x".into()));
     let mut with_connect = element_new(Name::bare("memo"));
@@ -556,7 +556,7 @@ fn an_element_without_a_primary_group_is_printed_with_an_empty_one() {
                 "k".to_string(),
                 Value::Scalar(Scalar::Int(1)),
             )])),
-            value: None,
+            meta: None,
         },
         content: None,
         span: Span::dummy(),
@@ -568,10 +568,10 @@ fn an_element_without_a_primary_group_is_printed_with_an_empty_one() {
         (with_id, "@memo()#(x)"),
         (with_connect, "@memo()::rule(k: 1)"),
     ] {
-        let doc = File::new(Vec::new(), vec![Block::Element(el)], Span::dummy());
+        let doc = Document::new(Vec::new(), vec![Block::Element(el)], Span::dummy());
         let printed = document_to_tm(&doc);
         assert_eq!(printed.trim(), expected);
-        let again = tomet_ast_parser::parse_file(&printed).expect(expected);
+        let again = tomet_ast_parser::parse_document(&printed).expect(expected);
         assert!(matches!(&again.body[0], Block::Element(_)), "{expected}");
     }
 }
@@ -579,7 +579,7 @@ fn an_element_without_a_primary_group_is_printed_with_an_empty_one() {
 #[test]
 fn an_element_that_has_a_primary_group_gets_no_extra_one() {
     for src in ["@memo(a: 1)\n", "@memo[x]\n", "@memo(a: 1){ b: 2 }#(i)\n"] {
-        let doc = tomet_ast_parser::parse_file(src).unwrap();
+        let doc = tomet_ast_parser::parse_document(src).unwrap();
         assert_eq!(document_to_tm(&doc), src);
     }
 }
@@ -595,7 +595,7 @@ fn a_named_connect_is_printed_on_a_primary_group() {
         name: Name::bare("rule"),
         data: Data {
             args: None,
-            value: Some(Group::from_map(Tuple::from_named([(
+            meta: Some(MetaGroup::from_map(Tuple::from_named([(
                 "k".to_string(),
                 Value::Scalar(Scalar::Int(1)),
             )]))),
@@ -603,10 +603,10 @@ fn a_named_connect_is_printed_on_a_primary_group() {
         content: None,
         span: Span::dummy(),
     });
-    let doc = File::new(Vec::new(), vec![Block::Element(el)], Span::dummy());
+    let doc = Document::new(Vec::new(), vec![Block::Element(el)], Span::dummy());
     let printed = document_to_tm(&doc);
     assert_eq!(printed.trim(), "@memo(a: 1)::rule(){ k: 1 }");
-    let again = tomet_ast_parser::parse_file(&printed).unwrap();
+    let again = tomet_ast_parser::parse_document(&printed).unwrap();
     let Block::Element(back) = &again.body[0] else {
         panic!("expected an element")
     };
@@ -623,31 +623,31 @@ fn a_callout_without_a_primary_group_is_printed_with_an_empty_one() {
             },
             ..Default::default()
         };
-        let doc = File::new(
+        let doc = Document::new(
             Vec::new(),
             vec![Block::Element(element_new(Name::bare("callout")))],
             Span::dummy(),
         );
         let printed = document_to_tm_with_config(&doc, &cfg);
         assert_eq!(printed.trim(), "@callout()", "{style}");
-        assert!(tomet_ast_parser::parse_file(&printed).is_ok(), "{style}");
+        assert!(tomet_ast_parser::parse_document(&printed).is_ok(), "{style}");
     }
 }
 
 #[test]
 fn a_declaration_without_a_primary_group_is_printed_with_an_empty_one() {
-    let decl = tomet_ast::Declaration {
+    let decl = tomet_ast::Attribute {
         name: Name::bare("thing"),
         data: Data::default(),
         content: None,
         id: None,
         span: Span::dummy(),
     };
-    let doc = File::new(vec![decl], Vec::new(), Span::dummy());
+    let doc = Document::new(vec![decl], Vec::new(), Span::dummy());
     let printed = document_to_tm(&doc);
     assert_eq!(printed.trim(), "::thing()");
     assert_eq!(
-        tomet_ast_parser::parse_file(&printed).unwrap().header.len(),
+        tomet_ast_parser::parse_document(&printed).unwrap().header.len(),
         1
     );
 }
@@ -656,21 +656,21 @@ fn a_declaration_without_a_primary_group_is_printed_with_an_empty_one() {
 #[test]
 fn a_thematic_break_is_printed_as_dashes_and_never_as_a_bare_hr() {
     for src in ["---\n", "---[ title ]---\n", "@hr()\n"] {
-        let doc = tomet_ast_parser::parse_file(src).unwrap();
+        let doc = tomet_ast_parser::parse_document(src).unwrap();
         let printed = document_to_tm(&doc);
         assert!(
             !printed.contains("@hr\n") && !printed.trim_end().ends_with("@hr"),
             "{printed:?}"
         );
-        let again = tomet_ast_parser::parse_file(&printed).unwrap();
+        let again = tomet_ast_parser::parse_document(&printed).unwrap();
         assert!(matches!(&again.body[0], Block::Element(el) if el.name == Name::bare("hr")));
     }
     let mut hr = element_new(Name::bare("hr"));
-    hr.data.value = Some(Group::from_map(Tuple::from_named([(
+    hr.data.meta = Some(MetaGroup::from_map(Tuple::from_named([(
         "a".to_string(),
         Value::Scalar(Scalar::Int(1)),
     )])));
-    let doc = File::new(Vec::new(), vec![Block::Element(hr)], Span::dummy());
+    let doc = Document::new(Vec::new(), vec![Block::Element(hr)], Span::dummy());
     assert_eq!(document_to_tm(&doc).trim(), "@hr(){ a: 1 }");
 }
 
@@ -686,9 +686,9 @@ fn the_forms_that_stay_valid_round_trip() {
         "- #(id)\n",
         "==#(id)\n",
     ] {
-        let doc = tomet_ast_parser::parse_file(src).unwrap_or_else(|e| panic!("{src:?}: {e}"));
+        let doc = tomet_ast_parser::parse_document(src).unwrap_or_else(|e| panic!("{src:?}: {e}"));
         let printed = document_to_tm(&doc);
-        let again = tomet_ast_parser::parse_file(&printed)
+        let again = tomet_ast_parser::parse_document(&printed)
             .unwrap_or_else(|e| panic!("{src:?} printed as {printed:?}: {e}"));
         assert_eq!(document_to_tm(&again), printed, "{src:?}");
     }
@@ -716,10 +716,10 @@ fn a_declaration_of_entries_is_printed_in_parentheses_and_reads_back() {
         "::migration(source: obsidian)\n",
         "::element(card: (), ref: ())\n",
     ] {
-        let before = tomet_ast_parser::parse_file(src).unwrap();
+        let before = tomet_ast_parser::parse_document(src).unwrap();
         let printed = document_to_tm(&before);
         assert_eq!(printed, src, "{src:?} is printed as written");
-        let after = tomet_ast_parser::parse_file(&printed).expect("the print reparses");
+        let after = tomet_ast_parser::parse_document(&printed).expect("the print reparses");
         assert_eq!(before.header[0].data, after.header[0].data, "{src:?}");
     }
 }
@@ -731,19 +731,19 @@ fn a_declaration_with_a_body_keeps_its_braces() {
         "::vocabulary(deck){ version: 1.0.0, open: true }\n",
         "::blueprint(note){ description: \"A note\" }\n",
     ] {
-        let before = tomet_ast_parser::parse_file(src).unwrap();
-        assert!(before.header[0].data.value.is_some(), "{src:?}");
+        let before = tomet_ast_parser::parse_document(src).unwrap();
+        assert!(before.header[0].data.meta.is_some(), "{src:?}");
         let printed = document_to_tm(&before);
         assert_eq!(printed, src, "{src:?} is printed as written");
-        assert_eq!(tomet_ast_parser::parse_file(&printed).unwrap(), before);
+        assert_eq!(tomet_ast_parser::parse_document(&printed).unwrap(), before);
     }
 }
 
 /// A declaration built with no group at all is still printed so that it reads back: `::meta()`.
 #[test]
 fn a_declaration_without_a_group_is_printed_with_an_empty_one() {
-    let doc = File::new(
-        vec![tomet_tree::declaration_new("macro")],
+    let doc = Document::new(
+        vec![tomet_tree::attribute_new("macro")],
         Vec::new(),
         Span::dummy(),
     );
@@ -751,7 +751,7 @@ fn a_declaration_without_a_group_is_printed_with_an_empty_one() {
 }
 
 fn printed_with_separator(src: &str, separator: Option<ParagraphSeparator>) -> String {
-    let doc = tomet_ast_parser::parse_file(src).unwrap();
+    let doc = tomet_ast_parser::parse_document(src).unwrap();
     let cfg = PrinterConfig {
         format: FormatConfig {
             paragraph_separator: separator,
@@ -762,7 +762,7 @@ fn printed_with_separator(src: &str, separator: Option<ParagraphSeparator>) -> S
     let printed = document_to_tm_with_config(&doc, &cfg);
     // Whichever way the paragraphs are set off, they read back as the same document.
     assert_eq!(
-        tomet_ast_parser::parse_file(&printed).unwrap(),
+        tomet_ast_parser::parse_document(&printed).unwrap(),
         doc,
         "printed: {printed:?}"
     );
@@ -821,13 +821,13 @@ fn a_paragraph_that_starts_with_a_semicolon_is_still_escaped_after_one() {
 #[test]
 fn type_seat_entry_key_roundtrips_through_printer() {
     let src = "::macro(m: (<$string>: <$int>))\n";
-    let doc = tomet_ast_parser::parse_file(src).unwrap();
+    let doc = tomet_ast_parser::parse_document(src).unwrap();
     let printed = crate::document_to_tm(&doc);
     assert_eq!(printed, src);
 }
 
 fn printed_with_format(src: &str, format: FormatConfig) -> String {
-    let doc = tomet_ast_parser::parse_file(src).unwrap();
+    let doc = tomet_ast_parser::parse_document(src).unwrap();
     let cfg = PrinterConfig {
         format,
         ..Default::default()
@@ -1048,17 +1048,17 @@ fn declaration_blank_after_true_and_false_and_section_precedence() {
 
 #[test]
 fn trailing_newline_normalization_for_empty_and_non_empty_documents() {
-    let empty_doc = File::new(Vec::new(), Vec::new(), Span::dummy());
+    let empty_doc = Document::new(Vec::new(), Vec::new(), Span::dummy());
     assert_eq!(document_to_tm(&empty_doc), "");
 
-    let only_empty_para = File::new(
+    let only_empty_para = Document::new(
         Vec::new(),
         vec![Block::Paragraph(Paragraph::new(Vec::new(), Span::dummy()))],
         Span::dummy(),
     );
     assert_eq!(document_to_tm(&only_empty_para), "");
 
-    let decl_only = tomet_ast_parser::parse_file("::meta(title: T)\n\n\n").unwrap();
+    let decl_only = tomet_ast_parser::parse_document("::meta(title: T)\n\n\n").unwrap();
     assert_eq!(document_to_tm(&decl_only), "::meta(title: T)\n");
 }
 

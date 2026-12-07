@@ -1,9 +1,9 @@
-//! Pure cotomet data model: [`Value`], [`Tuple`], and [`TupleEntry`].
+//! Pure cotomet data model: [`Document`], [`Value`], [`Tuple`], and [`TupleEntry`].
 //!
 //! Unlike [`crate::Value`], which also holds Tomet-only AST constructs
-//! (`Interp`, `Hole`, `TypeSeat`, `Blocks`) and [`EntryKey::TypeSeat`](crate::EntryKey::TypeSeat),
+//! (`Expr`, `Hole`, `TypeSlot`, `Blocks`) and [`EntryKey::TypeSlot`](crate::EntryKey::TypeSlot),
 //! a cotomet [`Value`] has only the four pure data forms: [`Value::Scalar`],
-//! [`Value::Tuple`], [`Value::Call`], and [`Value::Element`]. Keys in a
+//! [`Value::Tuple`], [`Value::Constructor`], and [`Value::Element`]. Keys in a
 //! [`Tuple`] are plain optional strings (`Option<String>`).
 //!
 //! =[ Wire ]
@@ -21,11 +21,14 @@ use std::fmt;
 use tomet_scalar::Scalar;
 use tomet_span::Span;
 
+/// A parsed standalone cotomet data document (`.ctmt`) whose body holds pure cotomet [`Value`]s.
+pub type Document = crate::Document<Value>;
+
 /// A pure cotomet data value.
 ///
-/// Only the four data forms can be constructed: scalars, tuples, uninterpreted
-/// calls, and embedded `@name(...)` elements. Tomet-only constructs
-/// (`Interp`, `Hole`, `TypeSeat`, `Blocks`) are excluded at the type level.
+/// Only the four data forms can be constructed: scalars, tuples, inert
+/// constructors, and embedded `@name(...)` elements. Tomet-only constructs
+/// (`Expr`, `Hole`, `TypeSlot`, `Blocks`) are excluded at the type level.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[cfg_attr(feature = "schema", schemars(rename = "CotometValue"))]
@@ -36,8 +39,8 @@ pub enum Value {
     /// `(a, b, k: v)` -- an ordered run of entries, each with a name or without one.
     /// `()` is the empty tuple and `(x)` is a tuple with one unnamed entry. See [`Tuple`].
     Tuple(Tuple),
-    /// `name(a, b, ...)` -- an uninterpreted call constructor (`enum(...)`, `rgb(...)`, etc.).
-    Call(String, Tuple),
+    /// `name(a, b, ...)` -- an uninterpreted constructor (`enum(...)`, `rgb(...)`, etc.).
+    Constructor(String, Tuple),
     /// An `@`-sigiled element embedded as data (`@icon(flame)`). See [`Element`].
     Element(Box<Element>),
 }
@@ -489,10 +492,10 @@ impl Value {
         }
     }
 
-    /// Returns `(name, args)` if this value is [`Value::Call`].
-    pub fn as_call(&self) -> Option<(&str, &Tuple)> {
+    /// Returns `(name, args)` if this value is [`Value::Constructor`].
+    pub fn as_constructor(&self) -> Option<(&str, &Tuple)> {
         match self {
-            Value::Call(name, args) => Some((name.as_str(), args)),
+            Value::Constructor(name, args) => Some((name.as_str(), args)),
             _ => None,
         }
     }
@@ -558,7 +561,7 @@ fn value_to_plain(v: &Value, path: &mut Vec<String>) -> Result<PlainValue, NotPl
     match v {
         Value::Scalar(scalar) => scalar_to_plain(scalar, path),
         Value::Tuple(t) => tuple_to_plain(t, path),
-        Value::Call(..) => Err(not_plain(NotPlainReason::Call, path)),
+        Value::Constructor(..) => Err(not_plain(NotPlainReason::Constructor, path)),
         Value::Element(_) => Err(not_plain(NotPlainReason::Element, path)),
     }
 }
@@ -676,7 +679,9 @@ impl From<Value> for crate::Value {
         match value {
             Value::Scalar(s) => crate::Value::Scalar(s),
             Value::Tuple(t) => crate::Value::Tuple(crate::Tuple::from(t)),
-            Value::Call(name, args) => crate::Value::Call(name, crate::Tuple::from(args)),
+            Value::Constructor(name, args) => {
+                crate::Value::Constructor(name, crate::Tuple::from(args))
+            }
             Value::Element(el) => crate::Value::Element(el),
         }
     }
@@ -698,13 +703,13 @@ pub struct NotData {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NotDataReason {
     /// An unquoted `{$ ... }`, `$(...)`, or `$name(...)` expression.
-    Interp,
+    Expr,
     /// A `<?matcher(...)>` hole.
     Hole,
-    /// A `<$type(...)>` type seat in value position.
-    TypeSeat,
-    /// A `<$type(...)>` type seat in tuple key position.
-    TypeSeatKey,
+    /// A `<$type(...)>` type slot in value position.
+    TypeSlot,
+    /// A `<$type(...)>` type slot in tuple key position.
+    TypeSlotKey,
     /// `[...]` block content in value position.
     Blocks,
 }
@@ -713,12 +718,12 @@ impl NotDataReason {
     /// Human-readable description matching cotomet parser diagnostics.
     pub fn describe(self) -> &'static str {
         match self {
-            NotDataReason::Interp => {
+            NotDataReason::Expr => {
                 "an expression (`{$ ... }`, `$(...)`, `$name(...)`) is not read: this reader reads data only"
             }
             NotDataReason::Hole => "a hole (`<?...>`) is not read: this reader reads data only",
-            NotDataReason::TypeSeat | NotDataReason::TypeSeatKey => {
-                "a type seat (`<$type>`) is not read: this reader reads data only"
+            NotDataReason::TypeSlot | NotDataReason::TypeSlotKey => {
+                "a type slot (`<$type>`) is not read: this reader reads data only"
             }
             NotDataReason::Blocks => {
                 "block content (`[...]`) is not read: this reader reads data only"
@@ -743,22 +748,24 @@ fn convert_value(v: crate::Value, path: &mut Vec<String>) -> Result<Value, NotDa
     match v {
         crate::Value::Scalar(s) => Ok(Value::Scalar(s)),
         crate::Value::Tuple(t) => convert_tuple(t, path).map(Value::Tuple),
-        crate::Value::Call(name, args) => convert_tuple(args, path).map(|t| Value::Call(name, t)),
+        crate::Value::Constructor(name, args) => {
+            convert_tuple(args, path).map(|t| Value::Constructor(name, t))
+        }
         crate::Value::Element(el) => Ok(Value::Element(el)),
-        crate::Value::Interp(interp) => Err(NotData {
-            reason: NotDataReason::Interp,
+        crate::Value::Expr(expr) => Err(NotData {
+            reason: NotDataReason::Expr,
             path: path.clone(),
-            span: Some(interp.span),
+            span: Some(expr.span),
         }),
         crate::Value::Hole(hole) => Err(NotData {
             reason: NotDataReason::Hole,
             path: path.clone(),
             span: Some(hole.span),
         }),
-        crate::Value::TypeSeat(seat) => Err(NotData {
-            reason: NotDataReason::TypeSeat,
+        crate::Value::TypeSlot(slot) => Err(NotData {
+            reason: NotDataReason::TypeSlot,
             path: path.clone(),
-            span: Some(seat.span),
+            span: Some(slot.span),
         }),
         crate::Value::Blocks(blocks) => Err(NotData {
             reason: NotDataReason::Blocks,
@@ -779,11 +786,11 @@ fn convert_tuple(t: crate::Tuple, path: &mut Vec<String>) -> Result<Tuple, NotDa
                 let seg = name.clone();
                 (Some(name), seg)
             }
-            Some(EntryKey::TypeSeat(seat)) => {
+            Some(EntryKey::TypeSlot(slot)) => {
                 return Err(NotData {
-                    reason: NotDataReason::TypeSeatKey,
+                    reason: NotDataReason::TypeSlotKey,
                     path: path.clone(),
-                    span: Some(seat.span),
+                    span: Some(slot.span),
                 });
             }
             None => {
@@ -801,7 +808,7 @@ fn convert_tuple(t: crate::Tuple, path: &mut Vec<String>) -> Result<Tuple, NotDa
         });
     }
     let out = Tuple::try_from_entries(entries)
-        .expect("crate::Tuple already enforces distinct non-type-seat keys");
+        .expect("crate::Tuple already enforces distinct non-type-slot keys");
     Ok(match span {
         Some(s) => out.with_span(s),
         None => out,
@@ -832,10 +839,10 @@ impl TryFrom<crate::TupleEntry> for TupleEntry {
         let value = Value::try_from(value)?;
         match key {
             Some(EntryKey::Name(name)) => Ok(TupleEntry::named(name, value)),
-            Some(EntryKey::TypeSeat(seat)) => Err(NotData {
-                reason: NotDataReason::TypeSeatKey,
+            Some(EntryKey::TypeSlot(slot)) => Err(NotData {
+                reason: NotDataReason::TypeSlotKey,
                 path: Vec::new(),
-                span: Some(seat.span),
+                span: Some(slot.span),
             }),
             None => Ok(TupleEntry::unnamed(value)),
         }
@@ -845,9 +852,7 @@ impl TryFrom<crate::TupleEntry> for TupleEntry {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{
-        Block, Data, Hole, InterpExpr, InterpExprKind, Interpolation, Name, Placement, TypeSeat,
-    };
+    use crate::{Block, Data, Expr, ExprKind, Expression, Hole, Name, Placement, TypeSlot};
 
     fn int(n: i64) -> Value {
         Value::Scalar(Scalar::Int(n))
@@ -866,8 +871,8 @@ mod tests {
             TupleEntry::named("ratio", Value::from(2.5_f64)),
             TupleEntry::named("empty", Value::Scalar(Scalar::None)),
             TupleEntry::named(
-                "call",
-                Value::Call("rgb".into(), Tuple::from_unnamed([int(1), int(2), int(3)])),
+                "ctor",
+                Value::Constructor("rgb".into(), Tuple::from_unnamed([int(1), int(2), int(3)])),
             ),
         ]);
         assert_eq!(t.len(), 6);
@@ -879,8 +884,8 @@ mod tests {
         assert_eq!(t.get("count").and_then(Value::as_f64), Some(7.0));
         assert_eq!(t.get("ratio").and_then(Value::as_f64), Some(2.5));
         assert!(t.get("empty").is_some_and(Value::is_none));
-        let (callee, args) = t.get("call").and_then(Value::as_call).unwrap();
-        assert_eq!(callee, "rgb");
+        let (name, args) = t.get("ctor").and_then(Value::as_constructor).unwrap();
+        assert_eq!(name, "rgb");
         assert_eq!(args.len(), 3);
 
         let wrapped = Value::Tuple(t);
@@ -930,7 +935,7 @@ mod tests {
                 args: Some(crate::Tuple::from_unnamed([crate::Value::Scalar(
                     Scalar::Text("flame".into()),
                 )])),
-                value: None,
+                meta: None,
             },
             content: None,
             id: None,
@@ -941,7 +946,7 @@ mod tests {
             ("s".into(), int(42)),
             (
                 "c".into(),
-                Value::Call("enum".into(), Tuple::from_unnamed([text("a")])),
+                Value::Constructor("enum".into(), Tuple::from_unnamed([text("a")])),
             ),
             ("e".into(), Value::Element(Box::new(el))),
         ]));
@@ -953,11 +958,11 @@ mod tests {
 
     #[test]
     fn try_from_rejects_all_non_data_variants() {
-        let expr = InterpExpr {
-            kind: InterpExprKind::Identifier("x".into()),
+        let expr = Expr {
+            kind: ExprKind::Identifier("x".into()),
             span: Span::new(1, 2),
         };
-        let seat = TypeSeat {
+        let slot = TypeSlot {
             expr: expr.clone(),
             span: Span::new(3, 7),
         };
@@ -970,11 +975,11 @@ mod tests {
         };
         let cases = [
             (
-                crate::Value::Interp(Interpolation {
+                crate::Value::Expr(Expression {
                     expr,
                     span: Span::new(0, 4),
                 }),
-                NotDataReason::Interp,
+                NotDataReason::Expr,
                 Some(Span::new(0, 4)),
             ),
             (
@@ -983,8 +988,8 @@ mod tests {
                 Some(Span::new(8, 11)),
             ),
             (
-                crate::Value::TypeSeat(seat.clone()),
-                NotDataReason::TypeSeat,
+                crate::Value::TypeSlot(slot.clone()),
+                NotDataReason::TypeSlot,
                 Some(Span::new(3, 7)),
             ),
             (
@@ -993,11 +998,11 @@ mod tests {
                 None,
             ),
             (
-                crate::Value::Tuple(crate::Tuple::from_entries([crate::TupleEntry::type_seat(
-                    seat,
+                crate::Value::Tuple(crate::Tuple::from_entries([crate::TupleEntry::type_slot(
+                    slot,
                     crate::Value::Scalar(Scalar::Int(1)),
                 )])),
-                NotDataReason::TypeSeatKey,
+                NotDataReason::TypeSlotKey,
                 Some(Span::new(3, 7)),
             ),
         ];

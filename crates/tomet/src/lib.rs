@@ -18,7 +18,7 @@
 //! Go through [`Vault`]. It finds the config that governs the file, loads
 //! the vocabularies that config declares, parses, and binds names -- the
 //! four steps that have to happen together. The bare parser is deliberately
-//! not re-exported: a caller that parses on its own gets a [`File`]
+//! not re-exported: a caller that parses on its own gets a [`Document`]
 //! whose user-vocabulary elements silently do not resolve.
 //!
 //! ```no_run
@@ -67,9 +67,9 @@
 //! [`Vault::prepare`] first; see `tomet-load` for why that is a separate
 //! step from reading.
 
-/// The syntax tree: [`File`], [`ast::Element`], [`ast::Value`], ...
+/// The syntax tree: [`Document`], [`ast::Element`], [`ast::Value`], ...
 pub use tomet_ast as ast;
-pub use tomet_ast::File;
+pub use tomet_ast::Document;
 /// `PrinterConfig` and how a vault's config is found and read.
 pub use tomet_config as config;
 /// What an element means: vocabularies, bindings, built-in classification.
@@ -89,7 +89,7 @@ pub use tomet_load::{DiskResolver, LoadError, Prepared, Unresolved, Vault, load_
 #[cfg(feature = "parser")]
 pub use tomet_ast_parser as parser;
 #[cfg(feature = "parser")]
-pub use tomet_ast_parser::parse_file;
+pub use tomet_ast_parser::parse_document;
 
 /// Lossless editable document tree model (opt-in feature `edit`).
 #[cfg(feature = "edit")]
@@ -138,7 +138,7 @@ mod tests {
     fn parse_and_edit_features() {
         #[cfg(feature = "parser")]
         {
-            let doc = parse_file("Hello world.\n").unwrap();
+            let doc = parse_document("Hello world.\n").unwrap();
             assert_eq!(doc.body.len(), 1);
         }
 

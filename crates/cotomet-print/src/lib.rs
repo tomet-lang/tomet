@@ -158,7 +158,7 @@ fn write_inline_value(value: &Value, out: &mut String) {
             out.push(')');
         }
         Value::Scalar(s) => write_scalar(s, out),
-        Value::Call(name, args) => {
+        Value::Constructor(name, args) => {
             out.push_str(name);
             out.push('(');
             write_args(args, out);
@@ -198,7 +198,7 @@ fn write_args(tuple: &Tuple, out: &mut String) {
 mod tests {
     use super::*;
     use tomet_ast::{Data, Element, Name, Placement};
-    use tomet_ast_parser::{parse_cotomet_file, parse_cotomet_value};
+    use tomet_ast_parser::{parse_cotomet_document, parse_cotomet_value};
     use tomet_scalar::Scalar;
     use tomet_span::Span;
 
@@ -248,7 +248,7 @@ mod tests {
         );
 
         assert_eq!(
-            print_value(&Value::Call(
+            print_value(&Value::Constructor(
                 "Icon".into(),
                 Tuple::from_entries([
                     TupleEntry::unnamed(text("flame")),
@@ -282,7 +282,7 @@ mod tests {
                         tomet_ast::Value::Scalar(Scalar::Text("#f97316".into())),
                     ),
                 ])),
-                value: None,
+                meta: None,
             },
             content: None,
             id: None,
@@ -354,7 +354,7 @@ meta {
 true: scalar-kw-key"
         );
 
-        let parsed = parse_cotomet_file(&printed).expect("printed root scope parses back");
+        let parsed = parse_cotomet_document(&printed).expect("printed root scope parses back");
         assert_eq!(parsed.body, doc);
     }
 

@@ -543,10 +543,10 @@ fn check_field_entry(
 mod tests {
     use super::*;
     use crate::declaration::declarations;
-    use tomet_ast::{File, Tuple};
+    use tomet_ast::{Document, Tuple};
 
-    fn parse(src: &str) -> File {
-        tomet_ast_parser::parse_file(src).expect("parses")
+    fn parse(src: &str) -> Document {
+        tomet_ast_parser::parse_document(src).expect("parses")
     }
 
     fn problems_of(src: &str) -> Vec<Problem> {

@@ -2,14 +2,14 @@ use super::*;
 
 #[test]
 fn parses_section_with_attrs() {
-    let doc = parse_file("=[ Hello ]{ id:header1 }\n").unwrap();
+    let doc = parse_document("=[ Hello ]{ id:header1 }\n").unwrap();
     match &doc.body[0] {
         Block::Section(s) => {
             assert_eq!(s.level, 1);
             assert_eq!(s.title, vec![Inline::Text("Hello".into())]);
             assert_eq!(
-                s.data.value,
-                Some(Group::from_map(Tuple::from_named(vec![(
+                s.data.meta,
+                Some(MetaGroup::from_map(Tuple::from_named(vec![(
                     "id".into(),
                     Value::Scalar(Scalar::Text("header1".into()))
                 )])))
@@ -21,8 +21,8 @@ fn parses_section_with_attrs() {
 
 #[test]
 fn parses_link_with_order_free_groups() {
-    let a = parse_file("@link(target:https://example.com)[Wiki]").unwrap();
-    let b = parse_file("@link[Wiki](target:https://example.com)").unwrap();
+    let a = parse_document("@link(target:https://example.com)[Wiki]").unwrap();
+    let b = parse_document("@link[Wiki](target:https://example.com)").unwrap();
     assert_eq!(a, b);
     match &a.body[0] {
         Block::Element(el) => {
@@ -42,7 +42,7 @@ fn parses_link_with_order_free_groups() {
 
 #[test]
 fn a_nameless_entry_in_a_value_group_is_rejected_with_advice() {
-    let err = parse_file("@memo(){\n  (1)[ first ]\n  (2)[ second ]\n}\n").unwrap_err();
+    let err = parse_document("@memo(){\n  (1)[ first ]\n  (2)[ second ]\n}\n").unwrap_err();
     assert_eq!(
         err.message,
         "a '{...}' group takes no nameless entry: write a named element, '@name(...)[...]', as an entry"
@@ -51,7 +51,7 @@ fn a_nameless_entry_in_a_value_group_is_rejected_with_advice() {
 
 #[test]
 fn parses_caution_as_typed_element_not_bare_bracket() {
-    let doc = parse_file("@caution[ be careful ]\n").unwrap();
+    let doc = parse_document("@caution[ be careful ]\n").unwrap();
     match &doc.body[0] {
         Block::Element(el) => {
             assert_eq!(el.name, Name::bare("caution"));
@@ -65,7 +65,7 @@ fn parses_caution_as_typed_element_not_bare_bracket() {
 fn an_element_folded_into_a_paragraph_still_takes_its_group_from_the_next_line() {
     // The second `@file` is the second line of a paragraph, an inline element,
     // and its `[content]` stands on the line after it all the same.
-    let doc = parse_file("@dir(a)\n[ x ]\n@file(b)\n[ y ]\n").unwrap();
+    let doc = parse_document("@dir(a)\n[ x ]\n@file(b)\n[ y ]\n").unwrap();
     let [Block::Paragraph(p)] = doc.body.as_slice() else {
         panic!("expected one paragraph, got {:?}", doc.body);
     };
@@ -83,7 +83,7 @@ fn an_element_folded_into_a_paragraph_still_takes_its_group_from_the_next_line()
 
 #[test]
 fn an_angle_bracket_is_a_character_not_a_typed_element() {
-    let doc = parse_file("<embed>[alt](https://example.com/pic.png)\n").unwrap();
+    let doc = parse_document("<embed>[alt](https://example.com/pic.png)\n").unwrap();
     let [Block::Paragraph(p)] = doc.body.as_slice() else {
         panic!("expected a paragraph, got {:?}", doc.body);
     };
@@ -92,13 +92,13 @@ fn an_angle_bracket_is_a_character_not_a_typed_element() {
 
 #[test]
 fn a_name_must_be_ascii_to_start_an_element() {
-    let doc = parse_file("@タグ\n").unwrap();
+    let doc = parse_document("@タグ\n").unwrap();
     assert!(matches!(doc.body.as_slice(), [Block::Paragraph(_)]));
 }
 
 #[test]
 fn inline_nameless_entry_in_value_group_is_rejected() {
-    let err = parse_file("@memo(){ (1)[ ひとつ ]{ id: a } }\n").unwrap_err();
+    let err = parse_document("@memo(){ (1)[ ひとつ ]{ id: a } }\n").unwrap_err();
     assert_eq!(
         err.message,
         "a '{...}' group takes no nameless entry: write a named element, '@name(...)[...]', as an entry"

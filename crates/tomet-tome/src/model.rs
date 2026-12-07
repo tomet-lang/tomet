@@ -1,6 +1,6 @@
 //! What a [`Tome`] owns.
 
-use tomet_ast::File;
+use tomet_ast::Document;
 
 /// A vault's tree of parsed documents. Built by [`Tome::build`]; read through [`Tome::node`].
 #[derive(Debug, Clone, PartialEq)]
@@ -35,7 +35,7 @@ pub struct Folder {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Child {
     Folder(Folder),
-    File(NamedFile),
+    Document(NamedFile),
 }
 
 impl Child {
@@ -43,16 +43,16 @@ impl Child {
     pub fn name(&self) -> &str {
         match self {
             Child::Folder(folder) => &folder.name,
-            Child::File(document) => &document.name,
+            Child::Document(document) => &document.name,
         }
     }
 }
 
-/// A parsed [`File`] and the name of the file it was read from: what a [`crate::Node::File`] stands for,
+/// A parsed [`Document`] and the name of the file it was read from: what a [`crate::Node::Document`] stands for,
 /// and what a Vault's config and a Folder's entry are.
 #[derive(Debug, Clone, PartialEq)]
 pub struct NamedFile {
     /// The file name, without its directory.
     pub name: String,
-    pub file: File,
+    pub file: Document,
 }

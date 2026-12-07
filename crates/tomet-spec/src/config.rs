@@ -1,9 +1,9 @@
 //! Configuration reference generator from [`ConfigGroupSpec`] schemas.
 
-use tomet_ast::{Block, File, ListItem, Section, Tuple, Value};
+use tomet_ast::{Block, Document, ListItem, Section, Tuple, Value};
 use tomet_config::{ConfigEntrySpec, ConfigGroupSpec, PrinterConfig};
 use tomet_scalar::Scalar;
-use tomet_tree::declaration_new;
+use tomet_tree::attribute_new;
 
 use crate::util::{code, dummy, inlines, list, paragraph, paragraphs, plain_item, text};
 
@@ -20,14 +20,14 @@ pub fn render(
     tomet_formatter::format_source_with_config(&printed, config)
 }
 
-/// Builds a Tomet [`File`] AST representing the configuration groups and entries.
+/// Builds a Tomet [`Document`] AST representing the configuration groups and entries.
 pub fn document(
     groups: &[ConfigGroupSpec],
     doc_id: &str,
     title: &str,
     intro_paragraphs: &[&str],
-) -> File {
-    let mut id = declaration_new("id");
+) -> Document {
+    let mut id = attribute_new("id");
     id.data.args = Some(Tuple::from_unnamed([Value::Scalar(Scalar::Text(
         doc_id.to_string(),
     ))]));
@@ -44,7 +44,7 @@ pub fn document(
         push_group(group, &mut blocks);
     }
 
-    File::new(vec![id], blocks, dummy())
+    Document::new(vec![id], blocks, dummy())
 }
 
 /// Appends a level-2 section and entry list for `group` into `out`.

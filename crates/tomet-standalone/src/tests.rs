@@ -16,7 +16,7 @@ fn vault() -> Vault {
         "gh".to_string(),
         Value::Scalar(Scalar::Text("https://github.com/x/issues/$(1)".to_string())),
     );
-    let note = tomet_ast_parser::parse_file("::macro(note: [ Note: $(1) ])\n").expect("parses");
+    let note = tomet_ast_parser::parse_document("::macro(note: [ Note: $(1) ])\n").expect("parses");
     config
         .macros
         .extend(tomet_declaration::document_macros(&note));
@@ -32,7 +32,7 @@ fn vault() -> Vault {
 }
 
 fn convert(source: &str, options: Options) -> Converted {
-    let doc = tomet_ast_parser::parse_file(source).expect("parses");
+    let doc = tomet_ast_parser::parse_document(source).expect("parses");
     let resolver = MemoryResolver::new()
         .with_source(PATH, source)
         .unwrap()
@@ -213,7 +213,7 @@ fn a_file_that_is_already_standalone_is_not_changed() {
     assert_eq!(
         printed(&converted),
         printed(&Converted {
-            document: tomet_ast_parser::parse_file(source).unwrap(),
+            document: tomet_ast_parser::parse_document(source).unwrap(),
             changes: vec![],
             remaining: vec![],
         })
@@ -250,7 +250,7 @@ See $macro.gh(7) about $(var.topic) in $(self::path).
 ";
     let inside = {
         let vault = vault();
-        let mut doc = tomet_ast_parser::parse_file(source).unwrap();
+        let mut doc = tomet_ast_parser::parse_document(source).unwrap();
         let resolver = MemoryResolver::new()
             .with_source(PATH, source)
             .unwrap()
@@ -270,7 +270,7 @@ See $macro.gh(7) about $(var.topic) in $(self::path).
     // An empty vault, no other file, and the file at a different place.
     let outside = {
         let vault = Vault::from_sources(PrinterConfig::default(), ".", &[]);
-        let mut doc = tomet_ast_parser::parse_file(&taken_out).expect("the printed file parses");
+        let mut doc = tomet_ast_parser::parse_document(&taken_out).expect("the printed file parses");
         let resolver = MemoryResolver::new();
         let scope = vault.scope_for(&doc, Path::new("elsewhere/renamed.tmt"), &resolver);
         let unresolved = tomet_eval::resolve_expressions(&mut doc, &scope.context());
@@ -284,7 +284,7 @@ See $macro.gh(7) about $(var.topic) in $(self::path).
 #[test]
 fn a_cache_expression_freezes_when_present_and_is_left_when_unresolved() {
     let source = "Rev: $cache.command(\"git rev-parse --short HEAD\")\n";
-    let doc = tomet_ast_parser::parse_file(source).expect("parses");
+    let doc = tomet_ast_parser::parse_document(source).expect("parses");
 
     let hit_resolver = MemoryResolver::new().with_cache(
         "command",
@@ -328,7 +328,7 @@ fn a_cache_expression_freezes_when_present_and_is_left_when_unresolved() {
 /// `outside_its_vault_the_converted_file_renders_as_the_original_did_inside`
 /// compares, since the file taken out declares more (`::profile(standalone)`, the
 /// definitions it carries) and says the same.
-fn body_of(doc: &tomet_ast::File) -> String {
-    let body = tomet_ast::File::new(Vec::new(), doc.body.clone(), tomet_span::Span::default());
+fn body_of(doc: &tomet_ast::Document) -> String {
+    let body = tomet_ast::Document::new(Vec::new(), doc.body.clone(), tomet_span::Span::default());
     tomet_printer::document_to_tm(&body)
 }

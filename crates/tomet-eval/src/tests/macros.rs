@@ -75,7 +75,7 @@ fn named_arguments_outside_a_call_are_rejected() {
 
 /// The `[ ... ]` value of the first entry of the `::macro` declaration in `src`.
 fn block_macro(src: &str) -> Value {
-    let file = tomet_ast_parser::parse_file(src).expect("parses");
+    let file = tomet_ast_parser::parse_document(src).expect("parses");
     let Some(args) = &file.header[0].data.args else {
         panic!("expected `(name: template)` entries");
     };

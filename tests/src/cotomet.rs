@@ -73,7 +73,7 @@ fn every_fixture_is_named_for_what_the_parser_says_of_it() {
     let mut wrong = Vec::new();
     for path in fixtures() {
         let src = std::fs::read_to_string(&path).unwrap();
-        let parsed = cotomet::parse_file(&src);
+        let parsed = cotomet::parse_document(&src);
         match (name(&path).starts_with("ok-"), parsed) {
             (true, Err(e)) => wrong.push(format!("{}: should parse: {e}", name(&path))),
             (false, Ok(_)) => wrong.push(format!("{}: should be rejected", name(&path))),

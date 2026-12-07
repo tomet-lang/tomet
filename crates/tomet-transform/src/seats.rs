@@ -22,13 +22,13 @@ use std::cell::OnceCell;
 use std::fmt;
 
 use time::OffsetDateTime;
-use tomet_ast::{File, TypeSeat, Value};
+use tomet_ast::{Document, TypeSlot, Value};
 use tomet_expr::{EvalContext, EvalError, evaluate_type};
 use tomet_id::IdSpec;
 use tomet_scalar::Scalar;
 use tomet_semantics_core::{Mismatch, admits_default, datum_value};
 use tomet_span::Span;
-use tomet_tree::{Node, fill_type_seats_in_file, for_each_node, for_each_type_seat};
+use tomet_tree::{Node, fill_type_slots_in_document, for_each_node, for_each_type_slot};
 use tomet_type::{AutoFill, Datum, Kind, Type};
 
 use crate::source::Source;
@@ -102,7 +102,7 @@ impl std::error::Error for SeatProblem {}
 /// `cx` is what the written types are evaluated in, and `source` is the one place the clock and the
 /// random source are read: the moment is read once, so every seat of a document agrees on it.
 pub(crate) fn fill_seats(
-    doc: &mut File,
+    doc: &mut Document,
     cx: &EvalContext,
     source: &dyn Source,
 ) -> Result<usize, Vec<SeatProblem>> {
@@ -114,7 +114,7 @@ pub(crate) fn fill_seats(
     let mut values: Vec<(Span, Value)> = Vec::new();
     let mut problems: Vec<SeatProblem> = Vec::new();
     for_each_node(doc, |node| {
-        let Some(seat) = node.type_seat() else { return };
+        let Some(seat) = node.type_slot() else { return };
         let in_text = matches!(node, Node::Block(_) | Node::Inline(_));
         match filler.value_of(seat, in_text) {
             Ok(value) => values.push((seat.span, value)),
@@ -127,7 +127,7 @@ pub(crate) fn fill_seats(
 
     let filled = values.len();
     let mut values = values.into_iter();
-    fill_type_seats_in_file(doc, |seat| match values.next() {
+    fill_type_slots_in_document(doc, |seat| match values.next() {
         Some((span, value)) if span.exact_eq(&seat.span) => Some(value),
         _ => None,
     });
@@ -136,13 +136,13 @@ pub(crate) fn fill_seats(
 
 /// Every type seat still in `doc`, as a problem each. A document made from a blueprint has none,
 /// so any that is left means the filling missed it.
-pub(crate) fn seats_left(doc: &File) -> Vec<SeatProblem> {
+pub(crate) fn seats_left(doc: &Document) -> Vec<SeatProblem> {
     let mut left = Vec::new();
-    for_each_type_seat(doc, |seat| left.push(problem(seat, SeatReason::Left)));
+    for_each_type_slot(doc, |seat| left.push(problem(seat, SeatReason::Left)));
     left
 }
 
-fn problem(seat: &TypeSeat, reason: SeatReason) -> SeatProblem {
+fn problem(seat: &TypeSlot, reason: SeatReason) -> SeatProblem {
     SeatProblem {
         seat: seat.to_string(),
         span: seat.span,
@@ -160,7 +160,7 @@ struct Filler<'a> {
 impl Filler<'_> {
     /// The value `seat` is filled with. `in_text` is whether it stands in running text or as a
     /// block of its own, where only a value with a text can go.
-    fn value_of(&self, seat: &TypeSeat, in_text: bool) -> Result<Value, SeatReason> {
+    fn value_of(&self, seat: &TypeSlot, in_text: bool) -> Result<Value, SeatReason> {
         let ty = evaluate_type(&seat.expr, self.cx).map_err(SeatReason::NotAType)?;
         let value = self.source_of(&ty)?;
         if in_text && value.as_scalar().and_then(|s| s.text()).is_none() {
@@ -249,14 +249,14 @@ mod tests {
     impl Evaluator for StubEvaluator {
         fn evaluate(
             &self,
-            _expr: &tomet_ast::InterpExpr,
+            _expr: &tomet_ast::Expr,
             _cx: &EvalContext,
         ) -> Result<EvalValue, EvalError> {
             Err(EvalError::message("stub evaluator"))
         }
         fn evaluate_data(
             &self,
-            _expr: &tomet_ast::InterpExpr,
+            _expr: &tomet_ast::Expr,
             _cx: &EvalContext,
         ) -> Result<tomet_ast::Value, EvalError> {
             Err(EvalError::message("stub evaluator"))
@@ -266,8 +266,8 @@ mod tests {
     const NOW: &str = "2026-11-11T09:30:00+09:00";
     const UUID: &str = "00000000-0000-0000-0000-000000000000";
 
-    fn parse(src: &str) -> File {
-        tomet_ast_parser::parse_file(src).expect("valid source")
+    fn parse(src: &str) -> Document {
+        tomet_ast_parser::parse_document(src).expect("valid source")
     }
 
     /// The blueprint `src` made into a document, with `vars` for `var`.
@@ -275,7 +275,7 @@ mod tests {
         src: &str,
         vars: EvalValue,
         source: &dyn Source,
-    ) -> Result<(File, Instantiated), Vec<SeatProblem>> {
+    ) -> Result<(Document, Instantiated), Vec<SeatProblem>> {
         let mut doc = parse(src);
         let macros = HashMap::new();
         let cx = EvalContext {
@@ -299,7 +299,7 @@ mod tests {
     }
 
     /// The `::meta` of the document, as the entries it holds.
-    fn meta(doc: &File) -> Vec<(String, Value)> {
+    fn meta(doc: &Document) -> Vec<(String, Value)> {
         let Some(tuple) = doc
             .header
             .iter()
@@ -311,7 +311,7 @@ mod tests {
         tuple.into_named().collect()
     }
 
-    fn field(doc: &File, key: &str) -> Value {
+    fn field(doc: &Document, key: &str) -> Value {
         meta(doc)
             .into_iter()
             .find(|(k, _)| k == key)
@@ -519,7 +519,7 @@ mod tests {
         )
         .unwrap();
         let mut left = Vec::new();
-        tomet_tree::for_each_type_seat(&doc, |seat| left.push(seat.to_string()));
+        tomet_tree::for_each_type_slot(&doc, |seat| left.push(seat.to_string()));
         assert!(left.is_empty(), "{left:?}");
         assert!(seats_left(&doc).is_empty());
     }
@@ -651,7 +651,7 @@ mod tests {
         .unwrap();
         // The expression with no value is left and reported, as it always was; the seat is filled.
         assert_eq!(report.unresolved.len(), 1, "{:?}", report.unresolved);
-        assert!(matches!(field(&doc, "by"), Value::Interp(_)));
+        assert!(matches!(field(&doc, "by"), Value::Expr(_)));
         assert_eq!(field(&doc, "day"), text("2026-11-11"));
     }
 

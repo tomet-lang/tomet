@@ -29,7 +29,7 @@
 
 use std::collections::BTreeMap;
 
-use tomet_ast::{Block, Element, File, Placement};
+use tomet_ast::{Block, Element, Document, Placement};
 use tomet_declaration::{DeclKind, dictionary_name};
 use tomet_span::Span;
 use tomet_tree::ValueExt;
@@ -82,7 +82,7 @@ pub struct Definitions {
 
 impl Definitions {
     /// The definitions of `doc`: none when it declares no `::dictionary(name)`.
-    pub fn of(doc: &File) -> Self {
+    pub fn of(doc: &Document) -> Self {
         let mut found = Vec::new();
         if tomet_declaration::document_dictionary(doc).is_some() {
             definitions_in(&doc.body, &mut found);
@@ -270,7 +270,7 @@ impl LoadedDictionaries {
     /// in the retired `{...}` of that declaration, and a name another dictionary already has. Only
     /// the term is left out for a `@term` block with no name, a name defined twice and an
     /// identifier used twice.
-    pub fn add(&mut self, label: &str, doc: &File) {
+    pub fn add(&mut self, label: &str, doc: &Document) {
         let Some(found) = tomet_declaration::declarations(doc)
             .into_iter()
             .find(|found| found.kind == DeclKind::Dictionary && found.declaration.is_own_header())
@@ -420,7 +420,7 @@ mod tests {
     fn loaded(sources: &[(&str, &str)]) -> LoadedDictionaries {
         let mut loaded = LoadedDictionaries::default();
         for (label, src) in sources {
-            loaded.add(label, &tomet_ast_parser::parse_file(src).expect("parses"));
+            loaded.add(label, &tomet_ast_parser::parse_document(src).expect("parses"));
         }
         loaded
     }
@@ -545,7 +545,7 @@ mod tests {
 
     #[test]
     fn definitions_are_the_term_blocks_of_a_dictionary_and_not_the_mentions_in_them() {
-        let doc = tomet_ast_parser::parse_file(
+        let doc = tomet_ast_parser::parse_document(
             "::dictionary(d)\n\n;@term(\"a\")#(a)\n| see @term(#b)\n\n;@term(\"b\")#(b)\n",
         )
         .expect("parses");
@@ -565,7 +565,7 @@ mod tests {
         assert_eq!((defined, mentioned), (2, 1));
 
         // A document that is no dictionary defines nothing: its block `@term` is a mention.
-        let note = tomet_ast_parser::parse_file("::kind(note)\n\n;@term(\"a\")\n").expect("parses");
+        let note = tomet_ast_parser::parse_document("::kind(note)\n\n;@term(\"a\")\n").expect("parses");
         let definitions = Definitions::of(&note);
         tomet_tree::for_each_element(&note, |el| assert!(!definitions.contains(el)));
     }

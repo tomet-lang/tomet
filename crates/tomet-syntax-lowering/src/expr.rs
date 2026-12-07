@@ -1,5 +1,5 @@
 use crate::error::Result;
-use tomet_ast::{BinaryOp, InterpExpr, InterpExprKind, InterpSpelling, Interpolation, TypeSeat};
+use tomet_ast::{BinaryOp, Expr, ExprKind, ExprSpelling, Expression, TypeSlot};
 use tomet_cst::SyntaxNode;
 use tomet_lexer::Cursor;
 use tomet_span::Span;
@@ -55,33 +55,33 @@ fn err(pos: usize, message: impl Into<String>) -> crate::error::Error {
     }
 }
 
-/// Lowers an `EXPR` CST node into an AST [`Interpolation`].
-pub(crate) fn lower_interpolation(node: &SyntaxNode) -> Result<Interpolation> {
+/// Lowers an `EXPR` CST node into an AST [`Expression`].
+pub(crate) fn lower_expr(node: &SyntaxNode) -> Result<Expression> {
     let text = node.text().to_string();
     let base = usize::from(node.text_range().start());
     let mut cur = Cursor::new(&text);
-    let mut interp = parse_interpolation(&mut cur).map_err(|e| err(base + e.offset, e.message))?;
+    let mut expr = parse_expr(&mut cur).map_err(|e| err(base + e.offset, e.message))?;
     skip_expr_ws(&mut cur);
     if !cur.is_eof() {
-        return Err(err(base + cur.pos(), "unexpected content in interpolation"));
+        return Err(err(base + cur.pos(), "unexpected content in expression"));
     }
-    offset_interpolation(&mut interp, base);
-    Ok(interp)
+    offset_expression(&mut expr, base);
+    Ok(expr)
 }
 
-/// Lowers the `SLOT` node of a type seat, `<$type>` or `<$type(args)>`, into a [`TypeSeat`].
+/// Lowers the `SLOT` node of a type slot, `<$type>` or `<$type(args)>`, into a [`TypeSlot`].
 ///
 /// The text between the `<$` and the `>` is read as the expression it is, by the expression
-/// parser the interpolations use: types and expressions are one language. The seat holds that
+/// parser: types and expressions are one language. The slot holds that
 /// expression as written and no more. Which names are types and what their arguments mean is not
 /// asked here.
-pub(crate) fn lower_type_seat(slot: &SyntaxNode) -> Result<TypeSeat> {
-    const WHAT: &str = "a type seat holds a type: a name or a call of one, \
+pub(crate) fn lower_type_slot(slot: &SyntaxNode) -> Result<TypeSlot> {
+    const WHAT: &str = "a type slot holds a type: a name or a call of one, \
                         as in `<$uuid>` and `<$list(string, length: 6)>`";
     let text = slot.text().to_string();
     let base = usize::from(slot.text_range().start());
     let Some(written) = text.strip_prefix("<$").and_then(|t| t.strip_suffix('>')) else {
-        return Err(err(base, format!("this type seat does not close: {WHAT}")));
+        return Err(err(base, format!("this type slot does not close: {WHAT}")));
     };
     let inner = base + "<$".len();
     let mut cur = Cursor::new(written);
@@ -94,63 +94,63 @@ pub(crate) fn lower_type_seat(slot: &SyntaxNode) -> Result<TypeSeat> {
         ));
     }
     let is_type = match &expr.kind {
-        InterpExprKind::Identifier(_) | InterpExprKind::Member { .. } => expr.is_name_chain(),
-        InterpExprKind::Call { callee, .. } => callee.is_name_chain(),
+        ExprKind::Identifier(_) | ExprKind::Member { .. } => expr.is_name_chain(),
+        ExprKind::Call { callee, .. } => callee.is_name_chain(),
         _ => false,
     };
     if !is_type {
         return Err(err(base, WHAT));
     }
     offset_expr(&mut expr, inner);
-    Ok(TypeSeat {
+    Ok(TypeSlot {
         expr,
         span: Span::new(base, base + text.len()),
     })
 }
 
-fn offset_interpolation(interp: &mut Interpolation, base: usize) {
-    interp.span = Span::new(base + interp.span.start, base + interp.span.end);
-    offset_expr(&mut interp.expr, base);
+fn offset_expression(expression: &mut Expression, base: usize) {
+    expression.span = Span::new(base + expression.span.start, base + expression.span.end);
+    offset_expr(&mut expression.expr, base);
 }
 
-pub(crate) fn offset_expr(expr: &mut InterpExpr, base: usize) {
+pub(crate) fn offset_expr(expr: &mut Expr, base: usize) {
     expr.span = Span::new(base + expr.span.start, base + expr.span.end);
     match &mut expr.kind {
-        InterpExprKind::Identifier(_)
-        | InterpExprKind::Id(_)
-        | InterpExprKind::Literal(_)
-        | InterpExprKind::Addr { .. } => {}
-        InterpExprKind::Member { object, .. } | InterpExprKind::Connect { object, .. } => {
+        ExprKind::Identifier(_)
+        | ExprKind::Id(_)
+        | ExprKind::Literal(_)
+        | ExprKind::Addr { .. } => {}
+        ExprKind::Member { object, .. } | ExprKind::Connect { object, .. } => {
             offset_expr(object, base)
         }
-        InterpExprKind::DocId { doc, .. } => offset_expr(doc, base),
-        InterpExprKind::Group(inner) => offset_expr(inner, base),
-        InterpExprKind::Seq(items) => {
+        ExprKind::DocId { doc, .. } => offset_expr(doc, base),
+        ExprKind::Group(inner) => offset_expr(inner, base),
+        ExprKind::Seq(items) => {
             for item in items {
                 offset_expr(item, base);
             }
         }
-        InterpExprKind::Call { callee, args } => {
+        ExprKind::Call { callee, args } => {
             offset_expr(callee, base);
             for arg in args {
                 offset_expr(arg, base);
             }
         }
-        InterpExprKind::Binary { lhs, rhs, .. } => {
+        ExprKind::Binary { lhs, rhs, .. } => {
             offset_expr(lhs, base);
             offset_expr(rhs, base);
         }
-        InterpExprKind::Lambda { body, .. } => offset_expr(body, base),
-        InterpExprKind::NamedArg { value, .. } => offset_expr(value, base),
+        ExprKind::Lambda { body, .. } => offset_expr(body, base),
+        ExprKind::NamedArg { value, .. } => offset_expr(value, base),
     }
 }
 
-/// One of the three spellings of an interpolation: `{$ expr }`, `$(ref)` or `$name(args)`.
+/// One of the three spellings of an expression: `{$ expr }`, `$(ref)` or `$name(args)`.
 ///
 /// The first takes the whole expression grammar. `$(...)` takes one reference
-/// ([`InterpSpelling::Reference`]) and `$name(...)` one call, so that an operator in either is
+/// ([`ExprSpelling::Reference`]) and `$name(...)` one call, so that an operator in either is
 /// refused with the gate that would take it, and not read as something else.
-pub fn parse_interpolation(cur: &mut Cursor) -> Result<Interpolation> {
+pub fn parse_expr(cur: &mut Cursor) -> Result<Expression> {
     let start_pos = cur.pos();
     let expr = if cur.eat_str("{$") {
         let expr = parse_gate(cur)?;
@@ -171,14 +171,14 @@ pub fn parse_interpolation(cur: &mut Cursor) -> Result<Interpolation> {
     } else {
         return Err(err(start_pos, "expected '{$', '$(' or '$name('"));
     };
-    Ok(Interpolation {
+    Ok(Expression {
         expr,
         span: cur.span_from(start_pos),
     })
 }
 
 /// The expression inside `{$ ... }`, with the cursor after the `{$`.
-fn parse_gate(cur: &mut Cursor) -> Result<InterpExpr> {
+fn parse_gate(cur: &mut Cursor) -> Result<Expr> {
     skip_expr_ws(cur);
     if cur.peek() == Some('}') {
         return Err(err(
@@ -190,13 +190,13 @@ fn parse_gate(cur: &mut Cursor) -> Result<InterpExpr> {
 }
 
 /// The reference inside `$( ... )`, with the cursor after the `$(`.
-fn parse_reference(cur: &mut Cursor, start_pos: usize) -> Result<InterpExpr> {
+fn parse_reference(cur: &mut Cursor, start_pos: usize) -> Result<Expr> {
     skip_expr_ws(cur);
     if cur.peek() == Some(')') {
         return Err(err(cur.pos(), "empty '$()', expected a reference"));
     }
     let expr = parse_interp_expr(cur)?;
-    if expr.spelling() != InterpSpelling::Reference {
+    if expr.spelling() != ExprSpelling::Reference {
         return Err(err(
             start_pos,
             "'$(...)' holds one reference: a name, '#id', a '.member' or '::connect' chain, or a \
@@ -207,14 +207,14 @@ fn parse_reference(cur: &mut Cursor, start_pos: usize) -> Result<InterpExpr> {
 }
 
 /// `name(args)` or `macro.name(args)`, with the cursor after the `$`.
-fn parse_call_form(cur: &mut Cursor, start_pos: usize) -> Result<InterpExpr> {
+fn parse_call_form(cur: &mut Cursor, start_pos: usize) -> Result<Expr> {
     let ident_start = cur.pos();
     let name = eat_interp_ident(cur)?.to_string();
     let mut expr = if name == "addr" && cur.peek() == Some('(') {
         parse_addr_literal(cur, ident_start)?
     } else {
-        InterpExpr {
-            kind: InterpExprKind::Identifier(name),
+        Expr {
+            kind: ExprKind::Identifier(name),
             span: cur.span_from(ident_start),
         }
     };
@@ -227,8 +227,8 @@ fn parse_call_form(cur: &mut Cursor, start_pos: usize) -> Result<InterpExpr> {
                 skip_expr_ws(&mut look);
                 *cur = look;
                 let member = eat_interp_member(cur)?.to_string();
-                expr = InterpExpr {
-                    kind: InterpExprKind::Member {
+                expr = Expr {
+                    kind: ExprKind::Member {
                         object: Box::new(expr),
                         member,
                     },
@@ -238,8 +238,8 @@ fn parse_call_form(cur: &mut Cursor, start_pos: usize) -> Result<InterpExpr> {
             Some('(') => {
                 *cur = look;
                 let args = parse_interp_call_args(cur)?;
-                expr = InterpExpr {
-                    kind: InterpExprKind::Call {
+                expr = Expr {
+                    kind: ExprKind::Call {
                         callee: Box::new(expr),
                         args,
                     },
@@ -258,7 +258,7 @@ fn parse_call_form(cur: &mut Cursor, start_pos: usize) -> Result<InterpExpr> {
 /// postfix forms (`.name`, `::name`, `(args)`). The grammar has no keywords, so
 /// `true`, `false` and `null` are the only words that mean anything on
 /// their own, and they are values.
-pub(crate) fn parse_interp_expr(cur: &mut Cursor) -> Result<InterpExpr> {
+pub(crate) fn parse_interp_expr(cur: &mut Cursor) -> Result<Expr> {
     skip_expr_ws(cur);
     let start_pos = cur.pos();
 
@@ -266,8 +266,8 @@ pub(crate) fn parse_interp_expr(cur: &mut Cursor) -> Result<InterpExpr> {
     if let Some((params, after_arrow)) = lambda_head(cur) {
         *cur = after_arrow;
         let body = parse_interp_expr(cur)?;
-        return Ok(InterpExpr {
-            kind: InterpExprKind::Lambda {
+        return Ok(Expr {
+            kind: ExprKind::Lambda {
                 params,
                 body: Box::new(body),
             },
@@ -286,8 +286,8 @@ pub(crate) fn parse_interp_expr(cur: &mut Cursor) -> Result<InterpExpr> {
             skip_expr_ws(&mut look);
             *cur = look;
             let val_expr = parse_interp_expr(cur)?;
-            return Ok(InterpExpr {
-                kind: InterpExprKind::NamedArg {
+            return Ok(Expr {
+                kind: ExprKind::NamedArg {
                     name: name.to_string(),
                     value: Box::new(val_expr),
                 },
@@ -346,13 +346,13 @@ fn lambda_head<'a>(cur: &Cursor<'a>) -> Option<(Vec<String>, Cursor<'a>)> {
 
 fn binary(
     op: BinaryOp,
-    lhs: InterpExpr,
-    rhs: InterpExpr,
+    lhs: Expr,
+    rhs: Expr,
     cur: &Cursor,
     start_pos: usize,
-) -> InterpExpr {
-    InterpExpr {
-        kind: InterpExprKind::Binary {
+) -> Expr {
+    Expr {
+        kind: ExprKind::Binary {
             op,
             lhs: Box::new(lhs),
             rhs: Box::new(rhs),
@@ -362,12 +362,12 @@ fn binary(
 }
 
 /// `And ('||' And)*`
-fn parse_interp_or(cur: &mut Cursor) -> Result<InterpExpr> {
+fn parse_interp_or(cur: &mut Cursor) -> Result<Expr> {
     parse_interp_chain(cur, BinaryOp::Or, parse_interp_and)
 }
 
 /// `Comparison ('&&' Comparison)*`
-fn parse_interp_and(cur: &mut Cursor) -> Result<InterpExpr> {
+fn parse_interp_and(cur: &mut Cursor) -> Result<Expr> {
     parse_interp_chain(cur, BinaryOp::And, parse_interp_comparison)
 }
 
@@ -376,8 +376,8 @@ fn parse_interp_and(cur: &mut Cursor) -> Result<InterpExpr> {
 fn parse_interp_chain(
     cur: &mut Cursor,
     op: BinaryOp,
-    operand: fn(&mut Cursor) -> Result<InterpExpr>,
-) -> Result<InterpExpr> {
+    operand: fn(&mut Cursor) -> Result<Expr>,
+) -> Result<Expr> {
     skip_expr_ws(cur);
     let start_pos = cur.pos();
     let mut lhs = operand(cur)?;
@@ -441,7 +441,7 @@ fn take_comparison(cur: &mut Cursor) -> Result<Option<BinaryOp>> {
 }
 
 /// `Additive (CompareOp Additive)?` -- comparisons do not chain.
-fn parse_interp_comparison(cur: &mut Cursor) -> Result<InterpExpr> {
+fn parse_interp_comparison(cur: &mut Cursor) -> Result<Expr> {
     skip_expr_ws(cur);
     let start_pos = cur.pos();
     let lhs = parse_interp_additive(cur)?;
@@ -465,7 +465,7 @@ fn parse_interp_comparison(cur: &mut Cursor) -> Result<InterpExpr> {
 /// `a - b` subtracts and `a-b` is one name. The same white space is asked of `+`, so that the two
 /// are written alike. A `+` or `-` that stands after an operand without it is an error that says so;
 /// reading `a -b` as `a` followed by `-b` would only fail later with a worse message.
-fn parse_interp_additive(cur: &mut Cursor) -> Result<InterpExpr> {
+fn parse_interp_additive(cur: &mut Cursor) -> Result<Expr> {
     skip_expr_ws(cur);
     let start_pos = cur.pos();
     let mut lhs = parse_interp_postfix(cur)?;
@@ -498,7 +498,7 @@ fn parse_interp_additive(cur: &mut Cursor) -> Result<InterpExpr> {
 }
 
 /// `primary (. Ident | :: Ident | ( Args ))*`
-fn parse_interp_postfix(cur: &mut Cursor) -> Result<InterpExpr> {
+fn parse_interp_postfix(cur: &mut Cursor) -> Result<Expr> {
     skip_expr_ws(cur);
     let start_pos = cur.pos();
     let mut expr = parse_interp_primary(cur, start_pos)?;
@@ -507,8 +507,8 @@ fn parse_interp_postfix(cur: &mut Cursor) -> Result<InterpExpr> {
         // space can never be read as a document boundary by accident.
         if cur.peek() == Some('#') {
             let id = parse_hash_id(cur)?;
-            expr = InterpExpr {
-                kind: InterpExprKind::DocId {
+            expr = Expr {
+                kind: ExprKind::DocId {
                     doc: Box::new(expr),
                     id,
                 },
@@ -524,8 +524,8 @@ fn parse_interp_postfix(cur: &mut Cursor) -> Result<InterpExpr> {
                 skip_expr_ws(&mut look);
                 *cur = look;
                 let member = eat_interp_member(cur)?.to_string();
-                expr = InterpExpr {
-                    kind: InterpExprKind::Member {
+                expr = Expr {
+                    kind: ExprKind::Member {
                         object: Box::new(expr),
                         member,
                     },
@@ -538,8 +538,8 @@ fn parse_interp_postfix(cur: &mut Cursor) -> Result<InterpExpr> {
                 skip_expr_ws(&mut look);
                 *cur = look;
                 let member = eat_interp_ident(cur)?.to_string();
-                expr = InterpExpr {
-                    kind: InterpExprKind::Connect {
+                expr = Expr {
+                    kind: ExprKind::Connect {
                         object: Box::new(expr),
                         member,
                     },
@@ -549,8 +549,8 @@ fn parse_interp_postfix(cur: &mut Cursor) -> Result<InterpExpr> {
             Some('(') => {
                 *cur = look;
                 let args = parse_interp_call_args(cur)?;
-                expr = InterpExpr {
-                    kind: InterpExprKind::Call {
+                expr = Expr {
+                    kind: ExprKind::Call {
                         callee: Box::new(expr),
                         args,
                     },
@@ -570,7 +570,7 @@ fn parse_interp_postfix(cur: &mut Cursor) -> Result<InterpExpr> {
 /// `:`, `.`, `-` and `/` of `tmt:docs/a.tmt#intro` are not expression
 /// symbols; the quoted form is for text the raw form cannot carry. Either
 /// way the argument is a literal and is never evaluated.
-fn parse_addr_literal(cur: &mut Cursor, start_pos: usize) -> Result<InterpExpr> {
+fn parse_addr_literal(cur: &mut Cursor, start_pos: usize) -> Result<Expr> {
     cur.bump(); // '('
     skip_expr_ws(cur);
     let (text, raw) = if cur.peek() == Some('"') {
@@ -607,8 +607,8 @@ fn parse_addr_literal(cur: &mut Cursor, start_pos: usize) -> Result<InterpExpr> 
     if text.is_empty() {
         return Err(err(start_pos, "empty address in 'addr()'"));
     }
-    Ok(InterpExpr {
-        kind: InterpExprKind::Addr { text, raw },
+    Ok(Expr {
+        kind: ExprKind::Addr { text, raw },
         span: cur.span_from(start_pos),
     })
 }
@@ -633,19 +633,19 @@ fn parse_hash_id(cur: &mut Cursor) -> Result<String> {
     Ok(name)
 }
 
-fn parse_interp_primary(cur: &mut Cursor, start_pos: usize) -> Result<InterpExpr> {
+fn parse_interp_primary(cur: &mut Cursor, start_pos: usize) -> Result<Expr> {
     match cur.peek() {
         Some('#') => {
             let name = parse_hash_id(cur)?;
-            Ok(InterpExpr {
-                kind: InterpExprKind::Id(name),
+            Ok(Expr {
+                kind: ExprKind::Id(name),
                 span: cur.span_from(start_pos),
             })
         }
         Some('"') => {
             let s = parse_quoted(cur)?;
-            Ok(InterpExpr {
-                kind: InterpExprKind::Literal(tomet_scalar::Scalar::Text(s)),
+            Ok(Expr {
+                kind: ExprKind::Literal(tomet_scalar::Scalar::Text(s)),
                 span: cur.span_from(start_pos),
             })
         }
@@ -657,8 +657,8 @@ fn parse_interp_primary(cur: &mut Cursor, start_pos: usize) -> Result<InterpExpr
             cur.bump();
             skip_expr_ws(cur);
             if cur.eat_str(")") {
-                return Ok(InterpExpr {
-                    kind: InterpExprKind::Seq(Vec::new()),
+                return Ok(Expr {
+                    kind: ExprKind::Seq(Vec::new()),
                     span: cur.span_from(start_pos),
                 });
             }
@@ -669,8 +669,8 @@ fn parse_interp_primary(cur: &mut Cursor, start_pos: usize) -> Result<InterpExpr
                 skip_expr_ws(cur);
                 let mut items = vec![first];
                 if cur.eat_str(")") {
-                    return Ok(InterpExpr {
-                        kind: InterpExprKind::Seq(items),
+                    return Ok(Expr {
+                        kind: ExprKind::Seq(items),
                         span: cur.span_from(start_pos),
                     });
                 }
@@ -692,13 +692,13 @@ fn parse_interp_primary(cur: &mut Cursor, start_pos: usize) -> Result<InterpExpr
                         _ => return Err(err(cur.pos(), "expected ',' or ')'")),
                     }
                 }
-                Ok(InterpExpr {
-                    kind: InterpExprKind::Seq(items),
+                Ok(Expr {
+                    kind: ExprKind::Seq(items),
                     span: cur.span_from(start_pos),
                 })
             } else if cur.eat_str(")") {
-                Ok(InterpExpr {
-                    kind: InterpExprKind::Group(Box::new(first)),
+                Ok(Expr {
+                    kind: ExprKind::Group(Box::new(first)),
                     span: cur.span_from(start_pos),
                 })
             } else {
@@ -716,11 +716,11 @@ fn parse_interp_primary(cur: &mut Cursor, start_pos: usize) -> Result<InterpExpr
             let kind = match tomet_scalar::Scalar::from_bare(&name) {
                 Err(msg) => return Err(err(start_pos, msg.to_string())),
                 Ok(scalar) if tomet_scalar::Scalar::is_value_keyword(&name) => {
-                    InterpExprKind::Literal(scalar)
+                    ExprKind::Literal(scalar)
                 }
-                _ => InterpExprKind::Identifier(name),
+                _ => ExprKind::Identifier(name),
             };
-            Ok(InterpExpr {
+            Ok(Expr {
                 kind,
                 span: cur.span_from(start_pos),
             })
@@ -732,7 +732,7 @@ fn parse_interp_primary(cur: &mut Cursor, start_pos: usize) -> Result<InterpExpr
     }
 }
 
-fn parse_interp_call_args(cur: &mut Cursor) -> Result<Vec<InterpExpr>> {
+fn parse_interp_call_args(cur: &mut Cursor) -> Result<Vec<Expr>> {
     cur.eat_str("(");
     skip_expr_ws(cur);
     let mut args = Vec::new();
@@ -756,7 +756,7 @@ fn parse_interp_call_args(cur: &mut Cursor) -> Result<Vec<InterpExpr>> {
     Ok(args)
 }
 
-fn parse_interp_number(cur: &mut Cursor, start: usize) -> Result<InterpExpr> {
+fn parse_interp_number(cur: &mut Cursor, start: usize) -> Result<Expr> {
     if cur.peek() == Some('-') {
         cur.bump();
     }
@@ -784,8 +784,8 @@ fn parse_interp_number(cur: &mut Cursor, start: usize) -> Result<InterpExpr> {
     if matches!(scalar, tomet_scalar::Scalar::Text(_)) {
         return Err(err(start, "invalid number literal"));
     }
-    Ok(InterpExpr {
-        kind: InterpExprKind::Literal(scalar),
+    Ok(Expr {
+        kind: ExprKind::Literal(scalar),
         span: cur.span_from(start),
     })
 }

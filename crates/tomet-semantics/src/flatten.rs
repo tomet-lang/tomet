@@ -72,13 +72,13 @@ pub fn is_attribute_key(key: &str) -> bool {
         .all(|c| c.is_alphanumeric() || c == '_' || c == '-' || c == '.')
 }
 
-/// Flattens `el`'s `(args)` and `{value}` for an attribute map.
+/// Flattens `el`'s `(args)` and `{meta}` for an attribute map.
 ///
 /// The element children a `{...}` group may hold are skipped: they belong
 /// in the output's body rather than its attributes.
 pub fn flatten_element_data(el: ElementView<'_>) -> FlatData {
-    let value = el.value().map(|v| v.as_data());
-    flatten_data(el.args(), value.as_ref())
+    let meta = el.meta().map(|v| v.as_data());
+    flatten_data(el.args(), meta.as_ref())
 }
 
 /// Flattens the two groups directly.
@@ -169,7 +169,7 @@ pub fn value_to_json(v: &Value) -> serde_json::Value {
             Scalar::Text(s) => serde_json::Value::String(s.clone()),
         },
         Value::Tuple(tuple) => tuple_to_json(tuple),
-        Value::Call(name, args) => {
+        Value::Constructor(name, args) => {
             let mut obj = serde_json::Map::new();
             obj.insert("call".to_string(), serde_json::Value::String(name.clone()));
             obj.insert("args".to_string(), tuple_to_json(args));
@@ -180,7 +180,7 @@ pub fn value_to_json(v: &Value) -> serde_json::Value {
         // value-embedded element's own `content`/`value`/`children` are
         // rare enough in practice (`@doc.icon("x")` uses none of them)
         // that this isn't worth widening `serde_json` conversions for
-        // `Inline`/`Group`, which don't have one anywhere else.
+        // `Inline`/`MetaGroup`, which don't have one anywhere else.
         // A hole exists only in a pattern, which is not data: only its matcher is kept.
         Value::Hole(hole) => {
             let mut obj = serde_json::Map::new();
@@ -195,7 +195,7 @@ pub fn value_to_json(v: &Value) -> serde_json::Value {
             );
             serde_json::Value::Object(obj)
         }
-        Value::Interp(interp) => {
+        Value::Expr(interp) => {
             let mut obj = serde_json::Map::new();
             obj.insert(
                 "interp".to_string(),
@@ -205,7 +205,7 @@ pub fn value_to_json(v: &Value) -> serde_json::Value {
         }
         // A type seat exists only in a blueprint, which is not data: only the type, as written,
         // is kept.
-        Value::TypeSeat(seat) => {
+        Value::TypeSlot(seat) => {
             let mut obj = serde_json::Map::new();
             obj.insert(
                 "type_seat".to_string(),
@@ -235,13 +235,13 @@ pub fn value_to_json(v: &Value) -> serde_json::Value {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use tomet_ast::{Element, Group, Name};
+    use tomet_ast::{Element, MetaGroup, Name};
     use tomet_tree::element_new;
 
     fn el_with(args: Option<Tuple>, value: Option<Tuple>) -> Element {
         let mut el = element_new(Name::bare("x"));
         el.data.args = args;
-        el.data.value = value.map(Group::from_map);
+        el.data.meta = value.map(MetaGroup::from_map);
         el
     }
 

@@ -1,9 +1,9 @@
-//! Extension trait and block manipulation helpers for [`tomet_ast::File`].
+//! Extension trait and block manipulation helpers for [`tomet_ast::Document`].
 
-use tomet_ast::{Block, Element, File};
+use tomet_ast::{Block, Document, Element};
 
-/// Extension trait providing block-level operations on [`File`].
-pub trait FileExt {
+/// Extension trait providing block-level operations on [`Document`].
+pub trait DocumentExt {
     /// Inserts `block` at `index` in `self.body`.
     fn insert_block(&mut self, index: usize, block: Block);
 
@@ -24,7 +24,7 @@ pub trait FileExt {
         F: FnMut(&Element) -> bool;
 }
 
-impl FileExt for File {
+impl DocumentExt for Document {
     fn insert_block(&mut self, index: usize, block: Block) {
         if index >= self.body.len() {
             self.body.push(block);

@@ -1,8 +1,8 @@
-//! Extension traits, property helpers, and constructors for [`tomet_ast::Element`], [`tomet_ast::Declaration`] and [`tomet_ast::Data`].
+//! Extension traits, property helpers, and constructors for [`tomet_ast::Element`], [`tomet_ast::Attribute`] and [`tomet_ast::Data`].
 
 use tomet_ast::{
-    Block, Connect, Data, Declaration, Element, Group, Id, List, ListItem, Name, Placement, Tuple,
-    Value,
+    Attribute, Block, Connect, Data, Element, Id, List, ListItem, MetaGroup, Name, Placement,
+    Tuple, Value,
 };
 use tomet_span::Span;
 
@@ -20,8 +20,8 @@ pub trait ElementExt {
     /// Consumes `self` and sets its `content`.
     fn with_content(self, content: Vec<Block>) -> Self;
 
-    /// Consumes `self` and sets its `value`.
-    fn with_value(self, value: Group) -> Self;
+    /// Consumes `self` and sets its `meta`.
+    fn with_meta(self, meta: MetaGroup) -> Self;
 
     /// Consumes `self` and sets its `id`.
     fn with_id(self, id: Id) -> Self;
@@ -53,8 +53,8 @@ impl ElementExt for Element {
         self
     }
 
-    fn with_value(mut self, value: Group) -> Self {
-        self.data.value = Some(value);
+    fn with_meta(mut self, meta: MetaGroup) -> Self {
+        self.data.meta = Some(meta);
         self
     }
 
@@ -69,40 +69,40 @@ impl ElementExt for Element {
 }
 
 /// Extension trait providing property access on [`Data`]: what every node that
-/// carries `(args)` and a `{value}` group shares, so an element, a declaration,
+/// carries `(args)` and a `{meta}` group shares, so an element, an attribute,
 /// a section and a connect read and write their properties the same way.
 pub trait DataExt {
     /// Merges the `args` and the `key: value` pairs of the
-    /// value group into one attrs view -- the value group's keys win on
+    /// meta group into one attrs view -- the meta group's keys win on
     /// conflict.
     fn attrs_view(&self) -> Option<Tuple>;
 
     /// Mutable writable attrs slot on `el.args`.
     ///
     /// Unlike [`DataExt::attrs_view`] this does not fall back to the
-    /// value group: a group is a list of [`tomet_ast::Entry`] items, not a
+    /// meta group: a meta group is a list of [`tomet_ast::Entry`] items, not a
     /// `Tuple`, so there is no single `&mut Tuple` to hand out for it. Use
-    /// [`DataExt::set_prop`] or `Group`'s own pair accessors to
-    /// write into a group.
+    /// [`DataExt::set_prop`] or `MetaGroup`'s own pair accessors to
+    /// write into a meta group.
     fn attrs_mut(&mut self) -> Option<&mut Tuple>;
 
-    /// Returns a reference to the property value for `key`, checking `{value}` first, then `(args)`.
+    /// Returns a reference to the property value for `key`, checking `{meta}` first, then `(args)`.
     fn get_attr<'a>(&'a self, key: &str) -> Option<&'a Value>;
 
-    /// Returns a mutable reference to the property value for `key`, checking `{value}` first, then `(args)`.
+    /// Returns a mutable reference to the property value for `key`, checking `{meta}` first, then `(args)`.
     fn get_attr_mut<'a>(&'a mut self, key: &str) -> Option<&'a mut Value>;
 
-    /// Returns whether the element contains `key` in either `{value}` or `(args)`.
+    /// Returns whether the element contains `key` in either `{meta}` or `(args)`.
     fn has_prop_key(&self, key: &str) -> bool;
 
-    /// Sets or updates a property on `el`. If the key exists in `{value}` or `(args)`,
-    /// updates it in place; otherwise appends to `{value}` or `(args)`.
+    /// Sets or updates a property on `el`. If the key exists in `{meta}` or `(args)`,
+    /// updates it in place; otherwise appends to `{meta}` or `(args)`.
     fn set_prop(&mut self, key: &str, new_val: Value);
 
-    /// Renames all occurrences of `old_key` to `new_key` in `(args)` and `{value}`.
+    /// Renames all occurrences of `old_key` to `new_key` in `(args)` and `{meta}`.
     fn rename_prop_key(&mut self, old_key: &str, new_key: &str) -> bool;
 
-    /// Replaces all values associated with `target_key` with `new_val` in `(args)` and `{value}`.
+    /// Replaces all values associated with `target_key` with `new_val` in `(args)` and `{meta}`.
     fn replace_prop_value(&mut self, target_key: &str, new_val: Value) -> bool;
 
     /// Removes a property from `el` and returns its previous [`Value`], if present.
@@ -116,17 +116,17 @@ pub trait DataExt {
 
 impl DataExt for Data {
     fn attrs_view(&self) -> Option<Tuple> {
-        let value_tuple = self.value.as_ref().map(Group::as_data);
-        match (&self.args, value_tuple) {
-            (Some(args), Some(value_entries)) => {
+        let meta_tuple = self.meta.as_ref().map(MetaGroup::as_data);
+        match (&self.args, meta_tuple) {
+            (Some(args), Some(meta_entries)) => {
                 let mut merged = args.clone();
-                for (key, value) in value_entries.keyed() {
+                for (key, value) in meta_entries.keyed() {
                     merged.set(&key, value.clone());
                 }
                 Some(merged)
             }
             (Some(args), None) => Some(args.clone()),
-            (None, Some(value)) => Some(value),
+            (None, Some(meta)) => Some(meta),
             (None, None) => None,
         }
     }
@@ -136,8 +136,8 @@ impl DataExt for Data {
     }
 
     fn get_attr<'a>(&'a self, key: &str) -> Option<&'a Value> {
-        if let Some(value) = &self.value
-            && let Some(found) = value.get(key)
+        if let Some(meta) = &self.meta
+            && let Some(found) = meta.get(key)
         {
             return Some(found);
         }
@@ -150,10 +150,10 @@ impl DataExt for Data {
     }
 
     fn get_attr_mut<'a>(&'a mut self, key: &str) -> Option<&'a mut Value> {
-        // Checked separately from the mutable borrow below so `value` and
+        // Checked separately from the mutable borrow below so `meta` and
         // `args` are never borrowed mutably at the same time.
-        if self.value.as_ref().is_some_and(|v| v.get(key).is_some()) {
-            return self.value.as_mut().and_then(|v| v.get_mut(key));
+        if self.meta.as_ref().is_some_and(|v| v.get(key).is_some()) {
+            return self.meta.as_mut().and_then(|v| v.get_mut(key));
         }
         if let Some(args) = &mut self.args
             && let Some(val) = args.get_mut(key)
@@ -168,8 +168,8 @@ impl DataExt for Data {
     }
 
     fn set_prop(&mut self, key: &str, new_val: Value) {
-        if let Some(value) = &mut self.value
-            && let Some(slot) = value.get_mut(key)
+        if let Some(meta) = &mut self.meta
+            && let Some(slot) = meta.get_mut(key)
         {
             *slot = new_val;
             return;
@@ -180,8 +180,8 @@ impl DataExt for Data {
             *val = new_val;
             return;
         }
-        if let Some(value @ Group(_)) = &mut self.value {
-            value.push_pair(key, new_val);
+        if let Some(meta @ MetaGroup(_)) = &mut self.meta {
+            meta.push_pair(key, new_val);
         } else if let Some(args) = &mut self.args {
             args.set(key, new_val);
         } else {
@@ -195,8 +195,8 @@ impl DataExt for Data {
         if let Some(args) = &mut self.args {
             changed |= args.rename(old_key, new_key).unwrap_or(false);
         }
-        if let Some(value) = &mut self.value {
-            for (k, _) in value.pairs_mut() {
+        if let Some(meta) = &mut self.meta {
+            for (k, _) in meta.pairs_mut() {
                 if k == old_key {
                     *k = new_key.to_string();
                     changed = true;
@@ -216,8 +216,8 @@ impl DataExt for Data {
                 }
             }
         }
-        if let Some(value) = &mut self.value {
-            for (k, val) in value.pairs_mut() {
+        if let Some(meta) = &mut self.meta {
+            for (k, val) in meta.pairs_mut() {
                 if k == target_key {
                     *val = new_val.clone();
                     changed = true;
@@ -228,8 +228,8 @@ impl DataExt for Data {
     }
 
     fn remove_prop(&mut self, key: &str) -> Option<Value> {
-        if let Some(value) = &mut self.value
-            && let Some(removed) = value.remove(key)
+        if let Some(meta) = &mut self.meta
+            && let Some(removed) = meta.remove(key)
         {
             return Some(removed);
         }
@@ -271,10 +271,10 @@ pub fn element_new(name: Name) -> Element {
     }
 }
 
-/// Creates a new [`Declaration`] named with the bare name `name` and every
+/// Creates a new [`Attribute`] named with the bare name `name` and every
 /// group empty.
-pub fn declaration_new(name: impl Into<String>) -> Declaration {
-    Declaration {
+pub fn attribute_new(name: impl Into<String>) -> Attribute {
+    Attribute {
         name: Name::bare(name),
         data: Data::default(),
         content: None,
@@ -318,7 +318,7 @@ pub fn list_item(
         name,
         data: Data {
             args,
-            value: attrs.map(Group::from_map),
+            meta: attrs.map(MetaGroup::from_map),
         },
         content,
         id,

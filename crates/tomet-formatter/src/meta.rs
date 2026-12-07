@@ -1,6 +1,6 @@
 //! The layout of the fields of `::meta`, according to `meta.always_newline`.
 
-use tomet_ast_parser::{parse_data_file, parse_file};
+use tomet_ast_parser::{parse_data_document, parse_document};
 use tomet_config::PrinterConfig;
 use tomet_cst::{SyntaxElement, SyntaxKind as K, SyntaxNode};
 use tomet_cst_parser::{parse_cst, parse_cst_data_file};
@@ -16,12 +16,12 @@ use crate::edit::{Edit, apply_keeping, is_declaration_named, leading_indent};
 /// never what they say, so the per-field rules for a type, a format or a prefix are not its
 /// business. Only white space changes, and that is checked, not assumed.
 pub fn format_meta_layout(src: &str, config: &PrinterConfig) -> String {
-    format_meta_layout_with(src, config, parse_cst, parse_file)
+    format_meta_layout_with(src, config, parse_cst, parse_document)
 }
 
 /// [`format_meta_layout`] for a standalone cotomet data file (`.ctmt`).
 pub fn format_data_meta_layout(src: &str, config: &PrinterConfig) -> String {
-    format_meta_layout_with(src, config, parse_cst_data_file, parse_data_file)
+    format_meta_layout_with(src, config, parse_cst_data_file, parse_data_document)
 }
 
 fn format_meta_layout_with<T, E>(

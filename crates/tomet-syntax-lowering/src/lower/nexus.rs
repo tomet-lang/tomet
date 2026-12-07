@@ -4,11 +4,11 @@
 //! group a nexus stands on is checked here, before any group is read.
 
 use super::groups::{lower_groups, lower_groups_with};
-use super::{is_declaration, name_of, range_of, unsupported};
+use super::{is_attribute, name_of, range_of, unsupported};
 use crate::element::DataPolicy;
 use crate::error::Result;
 use crate::value::err;
-use tomet_ast::{Block, Element, Hole, Inline, Name, Placement, TypeSeat, Value};
+use tomet_ast::{Block, Element, Hole, Inline, Name, Placement, TypeSlot, Value};
 use tomet_cst::{AstNode, CstName, CstSlot, CstSlotMark, SyntaxKind as K, SyntaxNode};
 use tomet_span::Span;
 use tomet_tree::ElementExt;
@@ -18,10 +18,10 @@ pub(super) fn lower_block_nexus(node: &SyntaxNode) -> Result<Block> {
     if let Some(slot) = slot_of(node) {
         return lower_slot(&slot).map(LoweredSlot::into_block);
     }
-    if is_declaration(node) {
+    if is_attribute(node) {
         return Err(err(
             range_of(node).0,
-            "a declaration belongs at the top of the file",
+            "an attribute belongs at the top of the document",
         ));
     }
     let element = lower_element(node)?.with_placement(Placement::Block);
@@ -111,7 +111,7 @@ pub(crate) fn slot_of(node: &SyntaxNode) -> Option<SyntaxNode> {
 /// how the places that take either (a block, running text, a value) read one slot and place it.
 pub(crate) enum LoweredSlot {
     Hole(Hole),
-    TypeSeat(TypeSeat),
+    TypeSlot(TypeSlot),
 }
 
 impl LoweredSlot {
@@ -122,7 +122,7 @@ impl LoweredSlot {
                 hole.placement = Placement::Block;
                 Block::Hole(hole)
             }
-            LoweredSlot::TypeSeat(seat) => Block::TypeSeat(seat),
+            LoweredSlot::TypeSlot(slot) => Block::TypeSlot(slot),
         }
     }
 
@@ -130,7 +130,7 @@ impl LoweredSlot {
     pub(crate) fn into_inline(self) -> Inline {
         match self {
             LoweredSlot::Hole(hole) => Inline::Hole(hole),
-            LoweredSlot::TypeSeat(seat) => Inline::TypeSeat(seat),
+            LoweredSlot::TypeSlot(slot) => Inline::TypeSlot(slot),
         }
     }
 
@@ -138,7 +138,7 @@ impl LoweredSlot {
     pub(crate) fn into_value(self) -> Value {
         match self {
             LoweredSlot::Hole(hole) => Value::Hole(Box::new(hole)),
-            LoweredSlot::TypeSeat(seat) => Value::TypeSeat(seat),
+            LoweredSlot::TypeSlot(slot) => Value::TypeSlot(slot),
         }
     }
 }
@@ -149,7 +149,7 @@ pub(crate) fn lower_slot(slot: &SyntaxNode) -> Result<LoweredSlot> {
     let cst = CstSlot::cast(slot.clone()).expect("a SLOT node");
     match cst.mark() {
         CstSlotMark::Hole => lower_hole(slot).map(LoweredSlot::Hole),
-        CstSlotMark::TypeSlot => crate::interp::lower_type_seat(slot).map(LoweredSlot::TypeSeat),
+        CstSlotMark::TypeSlot => crate::expr::lower_type_slot(slot).map(LoweredSlot::TypeSlot),
         CstSlotMark::Label => Err(unsupported("a label as a nexus")),
     }
 }

@@ -105,7 +105,7 @@ impl<'de> de::Deserializer<'de> for ValueDeserializer {
                     })
                 }
             }
-            Value::Call(name, args) => Err(Error::msg(format!(
+            Value::Constructor(name, args) => Err(Error::msg(format!(
                 "call syntax `{name}(...)` has no serde equivalent (got {} arg(s))",
                 args.len()
             ))),
@@ -182,7 +182,7 @@ impl<'de> de::Deserializer<'de> for ValueDeserializer {
     ) -> Result<V::Value> {
         match self.0 {
             Value::Scalar(Scalar::Text(s)) => visitor.visit_enum(s.into_deserializer()),
-            Value::Call(variant, args) => visitor.visit_enum(EnumAccess { variant, args }),
+            Value::Constructor(variant, args) => visitor.visit_enum(EnumAccess { variant, args }),
             other => Err(Error::msg(format!(
                 "expected a variant name or call `Variant(...)` for an enum, got {}",
                 describe_value(&other)
@@ -340,7 +340,7 @@ fn describe_value(v: &Value) -> String {
     match v {
         Value::Scalar(s) => s.describe(),
         Value::Tuple(_) => "a tuple `(...)`".to_string(),
-        Value::Call(name, _) => format!("call syntax `{name}(...)`"),
+        Value::Constructor(name, _) => format!("call syntax `{name}(...)`"),
         Value::Element(el) => format!("an element `@{}(...)`", el.name),
     }
 }

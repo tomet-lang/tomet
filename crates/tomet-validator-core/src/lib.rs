@@ -15,7 +15,7 @@ pub use diagnostic::{CstValidationError, Diagnostic, Severity};
 pub use id::{collect_ids, collect_ids_cst};
 pub use seats::{check_ctmt_type_seats, check_type_seats};
 
-use tomet_ast::{Block, ElementView, File, Inline};
+use tomet_ast::{Block, ElementView, Document, Inline};
 use tomet_cst::{SyntaxNode, TextRange};
 use tomet_declaration::Host;
 use tomet_semantics::DeclKind;
@@ -28,7 +28,7 @@ use tomet_tree::{Node, Place, Visit};
 /// notation (`-@name(...)`) too: an item with a name is an element in a list,
 /// and is held to everything an element is. A plain `- content` has no name
 /// and is not passed.
-fn for_each_element_and_item(doc: &File, mut f: impl FnMut(ElementView<'_>)) {
+fn for_each_element_and_item(doc: &Document, mut f: impl FnMut(ElementView<'_>)) {
     tomet_tree::for_each_element(doc, |el| f(el.as_view()));
     tomet_tree::for_each_list_item(doc, |item| {
         if let Some(view) = item.as_element_view() {
@@ -70,7 +70,7 @@ pub fn shape_str(shape: Shape) -> &'static str {
 }
 
 /// Runs core element, attribute, ID, argument, and type seat validations on `doc`.
-pub fn validate_core(doc: &File, bindings: &Bindings, errors: &mut Vec<Diagnostic>) {
+pub fn validate_core(doc: &Document, bindings: &Bindings, errors: &mut Vec<Diagnostic>) {
     let mut seen: Vec<(String, Span)> = Vec::new();
 
     for_each_element_and_item(doc, |el| {
@@ -144,7 +144,7 @@ pub fn validate_core(doc: &File, bindings: &Bindings, errors: &mut Vec<Diagnosti
 /// A singleton is counted by what it resolves to, not by how it is written. The `::use`
 /// declarations are held to [`tomet_semantics::use_problems`].
 pub fn check_header(
-    header: &[tomet_ast::Declaration],
+    header: &[tomet_ast::Attribute],
     bindings: &Bindings,
     host: Host,
     errors: &mut Vec<Diagnostic>,
@@ -236,7 +236,7 @@ pub fn check_header(
 /// Enforces `singleton` on the elements of the body: a vocabulary's element declared
 /// `singleton: true` may be written once. The attributes of the header are counted by
 /// [`check_header`].
-pub fn check_singletons(doc: &File, bindings: &Bindings, errors: &mut Vec<Diagnostic>) {
+pub fn check_singletons(doc: &Document, bindings: &Bindings, errors: &mut Vec<Diagnostic>) {
     use tomet_ast::{Block, Inline};
 
     let mut seen: Vec<(String, Span)> = Vec::new();
@@ -281,7 +281,7 @@ pub fn check_singletons(doc: &File, bindings: &Bindings, errors: &mut Vec<Diagno
             Block::Section(_) | Block::List(_) => {
                 visit_all(Node::Block(block), Place::Top, &mut visit);
             }
-            Block::Interp(_) | Block::TypeSeat(_) => {}
+            Block::Expr(_) | Block::TypeSlot(_) => {}
             Block::Hole(_) => visit_all(Node::Block(block), Place::Top, &mut visit),
         }
     }
@@ -303,7 +303,7 @@ fn visit_all(node: Node<'_>, place: Place, visit: &mut impl FnMut(Node<'_>)) {
     });
 }
 
-pub fn check_unfinished(doc: &File, errors: &mut Vec<Diagnostic>) {
+pub fn check_unfinished(doc: &Document, errors: &mut Vec<Diagnostic>) {
     for_each_element_and_item(doc, |el| {
         let kind = match tomet_semantics::classify_std(el) {
             Ok(kind) => kind,
@@ -345,7 +345,7 @@ fn note_text(el: ElementView<'_>) -> String {
     out.trim().to_string()
 }
 
-pub fn check_arguments(doc: &File, bindings: &Bindings, errors: &mut Vec<Diagnostic>) {
+pub fn check_arguments(doc: &Document, bindings: &Bindings, errors: &mut Vec<Diagnostic>) {
     for_each_element_and_item(doc, |el| {
         check_arguments_of(
             el.name,
@@ -355,7 +355,7 @@ pub fn check_arguments(doc: &File, bindings: &Bindings, errors: &mut Vec<Diagnos
             errors,
         );
     });
-    tomet_tree::for_each_call(doc, |head, args, span| {
+    tomet_tree::for_each_constructor(doc, |head, args, span| {
         check_call(head, args, span, bindings, errors);
     });
 }
@@ -378,7 +378,7 @@ fn check_arguments_of(
     check_params_of(&name.to_string(), &decl.params, args.as_ref(), span, errors);
 }
 
-/// Checks a written call (`Value::Call`) against its vocabulary constructor definition when its
+/// Checks a written call (`Value::Constructor`) against its vocabulary constructor definition when its
 /// head is namespaced (`namespace.name`). Bare heads (`list`, `string`, `int`, `enum`, ...) are
 /// not constructor calls and are left untouched.
 pub fn check_call(
@@ -417,16 +417,16 @@ pub fn check_call(
 /// Checks every namespaced constructor call in a `.ctmt` file (`header` declarations and `body`
 /// value) against the vocabularies in `bindings`.
 pub fn check_ctmt_calls(
-    file: &File<tomet_ast::Value>,
+    file: &Document<tomet_ast::Value>,
     bindings: &Bindings,
     errors: &mut Vec<Diagnostic>,
 ) {
     for decl in &file.header {
-        tomet_tree::for_each_call_in_declaration(decl, |head, args, span| {
+        tomet_tree::for_each_constructor_in_attribute(decl, |head, args, span| {
             check_call(head, args, span, bindings, errors);
         });
     }
-    tomet_tree::for_each_call_in_value(&file.body, |head, args, span| {
+    tomet_tree::for_each_constructor_in_value(&file.body, |head, args, span| {
         check_call(head, args, span, bindings, errors);
     });
 }
@@ -495,7 +495,7 @@ fn check_params_of(
 
 /// Runs checks on the standard declarations in `doc`, mapping each [`tomet_declaration::Problem`]
 /// back to a [`Diagnostic`] with the declaration element's span.
-pub fn check_document_declarations(doc: &File, errors: &mut Vec<Diagnostic>) {
+pub fn check_document_declarations(doc: &Document, errors: &mut Vec<Diagnostic>) {
     use tomet_declaration::{Declaration, Problem, check_declarations};
 
     // Every declaration written, not only the standard ones: a retired spelling is reported by
@@ -660,7 +660,7 @@ pub fn check_ctmt_declarations(declarations: &[Declared], errors: &mut Vec<Diagn
     }
 }
 
-pub fn check_content_shape(doc: &File, bindings: &Bindings, errors: &mut Vec<Diagnostic>) {
+pub fn check_content_shape(doc: &Document, bindings: &Bindings, errors: &mut Vec<Diagnostic>) {
     for_each_element_and_item(doc, |el| {
         let Some(content) = el.content else { return };
         let Ok(kind) = classify_in(el, bindings) else {
@@ -726,9 +726,9 @@ fn for_each_direct_content_item<'a>(content: &'a [Block], mut f: impl FnMut(Elem
             }
             Block::Section(_)
             | Block::List(_)
-            | Block::Interp(_)
+            | Block::Expr(_)
             | Block::Hole(_)
-            | Block::TypeSeat(_) => {}
+            | Block::TypeSlot(_) => {}
         }
     }
 }
@@ -739,7 +739,7 @@ fn for_each_direct_content_item<'a>(content: &'a [Block], mut f: impl FnMut(Elem
 /// ([`tomet_semantics::entry_problems_in`]). The same findings are reported where a vault reads
 /// the vocabulary ([`tomet_semantics::LoadedVocabularies`]); this is for checking the vocabulary
 /// file itself.
-pub fn check_vocabulary_params(doc: &File, errors: &mut Vec<Diagnostic>) {
+pub fn check_vocabulary_params(doc: &Document, errors: &mut Vec<Diagnostic>) {
     for (span, problem) in tomet_semantics::entry_problems_in(doc) {
         errors.push(Diagnostic::InvalidDefinition {
             declaration: problem.table.name(),
@@ -754,7 +754,7 @@ pub fn check_vocabulary_params(doc: &File, errors: &mut Vec<Diagnostic>) {
 ///
 /// The caller decides whether the document is allowed to write them (the vault config is; a folder
 /// config and an ordinary document are not), because that takes the path, which this crate never has.
-pub fn check_vault_only_declarations(doc: &File, errors: &mut Vec<Diagnostic>) {
+pub fn check_vault_only_declarations(doc: &Document, errors: &mut Vec<Diagnostic>) {
     for declaration in &doc.header {
         if let tomet_semantics::ElementKind::Declaration(kind) =
             tomet_semantics::classify_declaration_lenient(declaration)
@@ -778,7 +778,7 @@ pub fn check_vault_only_declarations(doc: &File, errors: &mut Vec<Diagnostic>) {
 /// document does not write, an empty one (the state in which `tomet format`
 /// generates one), and a `{$ ... }` not yet evaluated or a `<$...>` not yet filled are not reported.
 pub fn check_field_types(
-    doc: &File,
+    doc: &Document,
     field_types: &std::collections::BTreeMap<String, String>,
     errors: &mut Vec<Diagnostic>,
 ) {
@@ -881,7 +881,7 @@ fn field_value_error(
     })
 }
 
-pub fn check_dangling_anchors(doc: &File, errors: &mut Vec<Diagnostic>) {
+pub fn check_dangling_anchors(doc: &Document, errors: &mut Vec<Diagnostic>) {
     for_each_element_and_item(doc, |el| {
         let Some((_, raw_target)) = tomet_semantics::link_target_of(el) else {
             return;
@@ -945,7 +945,7 @@ mod tests {
             "::meta(url { wiki: \"550e8400-e29b-41d4-a716-446655440000\", meta { created: \"2026-01-01T00:00:00Z\" } })\n",
             "::meta(url.wiki: \"550e8400-e29b-41d4-a716-446655440000\", url.meta { created: \"2026-01-01T00:00:00Z\" })\n",
         ] {
-            let doc = tomet_ast_parser::parse_file(valid_src).expect("parses");
+            let doc = tomet_ast_parser::parse_document(valid_src).expect("parses");
             let mut errors = Vec::new();
             check_field_types(&doc, &field_types, &mut errors);
             assert!(errors.is_empty(), "{valid_src}: {errors:?}");
@@ -956,7 +956,7 @@ mod tests {
             "::meta(url { wiki: \"not-a-uuid\", meta { created: \"not-a-date\" } })\n",
             "::meta(url.meta { created: \"not-a-date\" }, url { wiki: \"not-a-uuid\" })\n",
         ] {
-            let doc = tomet_ast_parser::parse_file(invalid_src).expect("parses");
+            let doc = tomet_ast_parser::parse_document(invalid_src).expect("parses");
             let mut errors = Vec::new();
             check_field_types(&doc, &field_types, &mut errors);
             assert_eq!(errors.len(), 2, "{invalid_src}: {errors:?}");

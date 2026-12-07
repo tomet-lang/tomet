@@ -3,7 +3,7 @@
 
 use std::collections::HashSet;
 
-use tomet_ast_parser::parse_file;
+use tomet_ast_parser::parse_document;
 use tomet_config::PrinterConfig;
 use tomet_cst::SyntaxKind as K;
 use tomet_cst_parser::parse_cst;
@@ -32,7 +32,7 @@ pub fn format_closing_parens(src: &str, config: &PrinterConfig) -> String {
     let Some(style) = config.format.map_collapse_closing_parens else {
         return src.to_string();
     };
-    let Ok(doc) = parse_file(src) else {
+    let Ok(doc) = parse_document(src) else {
         return src.to_string();
     };
 
@@ -155,8 +155,8 @@ mod tests {
         };
         let out = format_closing_parens(src, &config);
         assert_eq!(
-            parse_file(&out).unwrap(),
-            parse_file(src).unwrap(),
+            parse_document(&out).unwrap(),
+            parse_document(src).unwrap(),
             "changed the document: {out:?}"
         );
         assert_eq!(

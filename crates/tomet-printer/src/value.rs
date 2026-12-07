@@ -7,7 +7,7 @@
 
 use crate::element::{render_element_value, render_interp, render_type_seat};
 use crate::inline::render_content_blocks;
-use tomet_ast::{Block, Declaration, Entry, EntryKey, Group, Tuple, TupleEntry, Value};
+use tomet_ast::{Block, Attribute, Entry, EntryKey, MetaGroup, Tuple, TupleEntry, Value};
 use tomet_config::{FieldConfig, PrinterConfig};
 use tomet_spelling::{key_text, scalar_spelling, scope_head_text};
 use tomet_style::{ColonSpacing, GroupLayout, MultilineComma, ValueAlignment};
@@ -40,10 +40,10 @@ pub(crate) fn render_value_inner_with_config(v: &Value, config: &PrinterConfig) 
         // as written (formatting must not turn `1.10` into `1.1`).
         Value::Scalar(s) => scalar_spelling(s),
         Value::Tuple(tuple) => render_tuple(tuple, config),
-        Value::Call(name, args) => {
+        Value::Constructor(name, args) => {
             format!("{name}({})", render_args(args, None, config))
         }
-        Value::Interp(interp) => render_interp(interp),
+        Value::Expr(interp) => render_interp(interp),
         Value::Element(el) => render_embedded(
             &el.name.name,
             format!("@{}", el.name),
@@ -52,7 +52,7 @@ pub(crate) fn render_value_inner_with_config(v: &Value, config: &PrinterConfig) 
             config,
         ),
         Value::Hole(hole) => render_embedded_hole(hole, config),
-        Value::TypeSeat(seat) => render_type_seat(seat),
+        Value::TypeSlot(seat) => render_type_seat(seat),
         Value::Blocks(blocks) => format!("[{}]", render_content_blocks(blocks, config)),
     }
 }
@@ -153,7 +153,7 @@ fn render_embedded_hole(hole: &tomet_ast::Hole, config: &PrinterConfig) -> Strin
     if let Some(args) = &hole.data.args {
         s.push_str(&format!("({})", render_args(args, None, config)));
     }
-    if let Some(group) = &hole.data.value {
+    if let Some(group) = &hole.data.meta {
         s.push_str(&render_embedded_value(group, config));
     }
     s.push('>');
@@ -184,7 +184,7 @@ fn render_embedded(
         s.push_str(&render_content_blocks(content, config));
         s.push(']');
     }
-    if let Some(group) = &data.value {
+    if let Some(group) = &data.meta {
         s.push_str(&render_embedded_value(group, config));
     }
     s
@@ -192,8 +192,8 @@ fn render_embedded(
 
 /// A `{...}` group of an embedded node, its entries in source order.
 #[deny(clippy::wildcard_enum_match_arm)]
-fn render_embedded_value(group: &Group, config: &PrinterConfig) -> String {
-    let Group(entries) = group;
+fn render_embedded_value(group: &MetaGroup, config: &PrinterConfig) -> String {
+    let MetaGroup(entries) = group;
     let mut s = String::from('{');
     for (i, entry) in entries.iter().enumerate() {
         if i > 0 {
@@ -262,7 +262,7 @@ fn render_entry(entry: &TupleEntry, config: &PrinterConfig) -> String {
     match entry.key() {
         None => value,
         Some(EntryKey::Name(name)) => format!("{}: {value}", key_text(name)),
-        Some(EntryKey::TypeSeat(seat)) => format!("{seat}: {value}"),
+        Some(EntryKey::TypeSlot(seat)) => format!("{seat}: {value}"),
     }
 }
 
@@ -388,7 +388,7 @@ fn render_meta_tuple_lines(
                     }
                 }
             }
-            Some(EntryKey::TypeSeat(seat)) => MetaRow::Entry {
+            Some(EntryKey::TypeSlot(seat)) => MetaRow::Entry {
                 key: seat.to_string(),
                 value: render_value_inner_with_config(entry.value(), config),
             },
@@ -447,11 +447,11 @@ fn render_meta_tuple_lines(
 /// else a single `::meta(k: v, ...)` line, and `::meta()` for a document with no field. The fields
 /// are the declaration's `(args)`; `{...}` is no part of `::meta`, but a declaration that has one
 /// (`tomet check` reports it) is printed with it rather than losing it.
-pub(crate) fn render_meta_declaration(declaration: &Declaration, config: &PrinterConfig) -> String {
+pub(crate) fn render_meta_declaration(declaration: &Attribute, config: &PrinterConfig) -> String {
     // As written: `::meta`, or `::std.meta`.
     let head = &format!("::{}", declaration.name);
     if config.meta.field_layout == Some(GroupLayout::OnePerLine)
-        && declaration.data.value.is_none()
+        && declaration.data.meta.is_none()
         && let Some(Value::Tuple(tuple)) = tomet_semantics::data::declaration_entries(declaration)
         && !tuple.is_empty()
     {
@@ -472,7 +472,7 @@ pub(crate) fn render_meta_declaration(declaration: &Declaration, config: &Printe
         out.push_str(&render_args(args, Some(&declaration.name.name), config));
     }
     out.push(')');
-    if let Some(group) = &declaration.data.value {
+    if let Some(group) = &declaration.data.meta {
         out.push_str(&render_element_value(group, config));
     }
     out
@@ -481,7 +481,7 @@ pub(crate) fn render_meta_declaration(declaration: &Declaration, config: &Printe
 #[cfg(test)]
 mod tests {
     use super::*;
-    use tomet_ast::Group;
+    use tomet_ast::MetaGroup;
     use tomet_scalar::Scalar;
 
     fn render_value_inner(v: &Value) -> String {
@@ -527,7 +527,7 @@ mod tests {
     #[test]
     fn a_call_renders_as_name_and_parenthesized_args() {
         assert_eq!(
-            render_value_inner(&Value::Call(
+            render_value_inner(&Value::Constructor(
                 "enum".into(),
                 Tuple::from_unnamed(vec![Value::Scalar(Scalar::Text("card".into()))])
             )),
@@ -580,7 +580,7 @@ mod tests {
 
     #[test]
     fn render_meta_declaration_single_line_by_default() {
-        let mut el = tomet_tree::declaration_new("meta");
+        let mut el = tomet_tree::attribute_new("meta");
         el.data.args = Some(Tuple::from_named([(
             "id".to_string(),
             Value::Scalar(Scalar::Text("doc-12345678".to_string())),
@@ -594,7 +594,7 @@ mod tests {
 
     #[test]
     fn render_meta_declaration_multiline_with_a_config_that_asks_for_it() {
-        let mut el = tomet_tree::declaration_new("meta");
+        let mut el = tomet_tree::attribute_new("meta");
         el.data.args = Some(Tuple::from_named([(
             "id".to_string(),
             Value::Scalar(Scalar::Text("doc-12345678".to_string())),
@@ -613,7 +613,7 @@ mod tests {
 
     #[test]
     fn render_meta_declaration_multiline_when_always_newline_configured() {
-        let mut el = tomet_tree::declaration_new("meta");
+        let mut el = tomet_tree::attribute_new("meta");
         el.data.args = Some(Tuple::from_named([(
             "id".to_string(),
             Value::Scalar(Scalar::Text("doc-12345678".to_string())),
@@ -634,7 +634,7 @@ mod tests {
     #[test]
     fn the_fields_of_a_meta_are_aligned_when_values_are_to_be() {
         let text = |s: &str| Value::Scalar(Scalar::Text(s.to_string()));
-        let mut el = tomet_tree::declaration_new("meta");
+        let mut el = tomet_tree::attribute_new("meta");
         el.data.args = Some(Tuple::from_named([
             ("id".to_string(), text("x")),
             ("title".to_string(), text("T")),
@@ -670,7 +670,7 @@ mod tests {
     #[test]
     fn a_meta_field_wider_than_the_limit_is_left_out_of_the_alignment() {
         let text = |s: &str| Value::Scalar(Scalar::Text(s.to_string()));
-        let mut el = tomet_tree::declaration_new("meta");
+        let mut el = tomet_tree::attribute_new("meta");
         el.data.args = Some(Tuple::from_named([
             ("id".to_string(), text("x")),
             ("a_field_that_is_far_too_long".to_string(), text("y")),
@@ -687,20 +687,20 @@ mod tests {
 
     #[test]
     fn a_meta_with_no_field_is_printed_empty_whatever_the_config_asks() {
-        let el = tomet_tree::declaration_new("meta");
+        let el = tomet_tree::attribute_new("meta");
         let mut cfg = PrinterConfig::default();
         assert_eq!(render_meta_declaration(&el, &cfg), "::meta()");
         cfg.meta.field_layout = Some(tomet_style::GroupLayout::OnePerLine);
         assert_eq!(render_meta_declaration(&el, &cfg), "::meta()");
 
-        let mut empty = tomet_tree::declaration_new("meta");
+        let mut empty = tomet_tree::attribute_new("meta");
         empty.data.args = Some(Tuple::new());
         assert_eq!(render_meta_declaration(&empty, &cfg), "::meta()");
     }
 
     #[test]
     fn the_fields_of_a_meta_keep_their_per_field_rules_on_separate_lines() {
-        let mut el = tomet_tree::declaration_new("meta");
+        let mut el = tomet_tree::attribute_new("meta");
         el.data.args = Some(Tuple::from_named([
             (
                 "title".to_string(),
@@ -736,12 +736,12 @@ mod tests {
 
     #[test]
     fn a_brace_body_on_a_meta_is_printed_not_dropped() {
-        let mut el = tomet_tree::declaration_new("meta");
+        let mut el = tomet_tree::attribute_new("meta");
         el.data.args = Some(Tuple::from_named([(
             "a".to_string(),
             Value::Scalar(Scalar::Int(1)),
         )]));
-        el.data.value = Some(Group::from_map(Tuple::from_named([(
+        el.data.meta = Some(MetaGroup::from_map(Tuple::from_named([(
             "b".to_string(),
             Value::Scalar(Scalar::Int(2)),
         )])));
@@ -752,7 +752,7 @@ mod tests {
 
     #[test]
     fn render_meta_declaration_quotes_keys_that_are_not_identifiers() {
-        let mut el = tomet_tree::declaration_new("meta");
+        let mut el = tomet_tree::attribute_new("meta");
         el.data.args = Some(Tuple::from_named([
             ("plain.key".to_string(), Value::Scalar(Scalar::Int(1))),
             ("tmtroot/a b.tmt".to_string(), Value::Scalar(Scalar::Int(2))),
@@ -773,7 +773,7 @@ mod tests {
     #[test]
     fn render_meta_declaration_honors_multiline_comma_and_guards_block_lists() {
         let text = |s: &str| Value::Scalar(Scalar::Text(s.to_string()));
-        let mut el = tomet_tree::declaration_new("meta");
+        let mut el = tomet_tree::attribute_new("meta");
         el.data.args = Some(Tuple::from_named([
             ("id".to_string(), text("x")),
             ("title".to_string(), text("T")),
@@ -827,7 +827,7 @@ mod tests {
     #[test]
     fn render_meta_declaration_emits_scopes_for_nested_maps_when_multiline() {
         let text = |s: &str| Value::Scalar(Scalar::Text(s.to_string()));
-        let mut el = tomet_tree::declaration_new("meta");
+        let mut el = tomet_tree::attribute_new("meta");
         el.data.args = Some(Tuple::from_named([
             ("id".to_string(), text("doc-1")),
             ("title".to_string(), text("Guide")),
@@ -859,7 +859,7 @@ mod tests {
             single,
             "::meta(id: doc-1, title: Guide, ui: (theme: dark, compact: true, colors: (bg: black, fg: white)), empty: (), \"a.tmt\": (ok: true), 1.0: (v: 1))"
         );
-        let reparsed_single = tomet_ast_parser::parse_file(&format!("{single}\n")).unwrap();
+        let reparsed_single = tomet_ast_parser::parse_document(&format!("{single}\n")).unwrap();
         assert_eq!(reparsed_single.header[0].data, el.data);
 
         // Multiline `OnePerLine` emits 2-space indented `name { ... }` scopes and aligns/commas runs.
@@ -893,7 +893,7 @@ mod tests {
 )"
         );
 
-        let reparsed = tomet_ast_parser::parse_file(&format!("{multi}\n")).unwrap();
+        let reparsed = tomet_ast_parser::parse_document(&format!("{multi}\n")).unwrap();
         assert_eq!(reparsed.header[0].data, el.data);
     }
 
@@ -933,7 +933,7 @@ mod tests {
             unreachable!()
         };
         el.data.args = Some(args_tuple);
-        let doc = tomet_ast::File::new(
+        let doc = tomet_ast::Document::new(
             Vec::new(),
             vec![tomet_ast::Block::Element(el)],
             tomet_span::Span::dummy(),
@@ -943,7 +943,7 @@ mod tests {
             printed,
             "@card(\n  id: c1\n  opts {\n    title: Hi\n    body: [line one\n\nline two\n]\n  }\n)\n"
         );
-        let reparsed = tomet_ast_parser::parse_file(&printed).unwrap();
+        let reparsed = tomet_ast_parser::parse_document(&printed).unwrap();
         assert_eq!(reparsed.body, doc.body);
     }
 }

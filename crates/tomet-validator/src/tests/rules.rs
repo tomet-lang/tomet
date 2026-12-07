@@ -59,7 +59,7 @@ fn a_typoed_connect_name_is_reported() {
 /// requires this check to live in the validator rather than earlier.
 #[test]
 fn allow_list_resolves_a_namespaced_custom_element_via_bindings() {
-    let vocab = tomet_ast_parser::parse_file(
+    let vocab = tomet_ast_parser::parse_document(
         "::kind(vocabulary)\n::vocabulary(ns)\n\n::element(mycard: ())\n",
     )
     .expect("vocabulary parses");
@@ -168,7 +168,7 @@ fn an_element_named_item_is_rejected_as_unknown() {
 #[test]
 fn an_element_named_item_is_rejected_even_in_open_vocabulary() {
     let vocab =
-        tomet_ast_parser::parse_file("::kind(vocabulary)\n::vocabulary(sketch, open: true)\n")
+        tomet_ast_parser::parse_document("::kind(vocabulary)\n::vocabulary(sketch, open: true)\n")
             .expect("vocabulary parses");
     let bindings = Bindings {
         kind: Some(tomet_semantics::Vocabulary::from_file(&vocab).expect("valid vocabulary")),
@@ -194,5 +194,5 @@ fn an_element_named_item_is_rejected_even_in_open_vocabulary() {
 /// A misplaced declaration after body has started is rejected at parse/lowering time.
 #[test]
 fn a_preamble_element_after_the_body_is_reported() {
-    assert!(tomet_ast_parser::parse_file("::kind(note)\n\n#[ T ]\n\n::use(deck)\n").is_err());
+    assert!(tomet_ast_parser::parse_document("::kind(note)\n\n#[ T ]\n\n::use(deck)\n").is_err());
 }

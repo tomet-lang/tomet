@@ -26,7 +26,7 @@ use std::rc::Rc;
 
 use time::OffsetDateTime;
 use tomet_ast::{
-    Block, Connect, Declaration, Element, InterpExpr, List, ListItem, Section, Tuple, Value,
+    Block, Connect, Attribute, Element, Expr, List, ListItem, Section, Tuple, Value,
 };
 use tomet_scalar::Scalar;
 use tomet_type::{Type, Version};
@@ -66,7 +66,7 @@ pub enum Part {
     /// `#id` finds it; it is reached through its owner's `.connects`.
     Connect(Box<Connect>),
     /// A `::name(...)` declaration, when it was given an id.
-    Declaration(Box<Declaration>),
+    Attribute(Box<Attribute>),
     /// An item of a list: a part of its own, since it can carry an id.
     Item(Box<ListItem>),
 }
@@ -79,7 +79,7 @@ impl Part {
             Part::Section(sec) => sec.id.as_ref().map(|id| id.0.as_str()),
             Part::List(list) => list.id.as_ref().map(|id| id.0.as_str()),
             Part::Connect(_) => None,
-            Part::Declaration(d) => d.id.as_ref().map(|id| id.0.as_str()),
+            Part::Attribute(d) => d.id.as_ref().map(|id| id.0.as_str()),
             Part::Item(item) => item.id.as_ref().map(|id| id.0.as_str()),
         }
     }
@@ -94,7 +94,7 @@ impl Part {
         }
         match node {
             tomet_tree::Node::Block(Block::Section(s)) => Some(Part::Section(Box::new(s.clone()))),
-            tomet_tree::Node::Declaration(d) => Some(Part::Declaration(Box::new(d.clone()))),
+            tomet_tree::Node::Attribute(d) => Some(Part::Attribute(Box::new(d.clone()))),
             tomet_tree::Node::Item(item) => Some(Part::Item(Box::new(item.clone()))),
             _ => None,
         }
@@ -114,7 +114,7 @@ pub enum Namespace {
 #[derive(Clone)]
 pub struct Closure {
     pub params: Vec<String>,
-    pub body: Rc<InterpExpr>,
+    pub body: Rc<Expr>,
     pub env: Env,
 }
 
@@ -243,7 +243,7 @@ impl EvalValue {
             Value::Tuple(tuple) => {
                 EvalValue::Tuple(tuple.clone().map_values(|v| Self::from_ast(&v, doc)))
             }
-            Value::Call(name, args) => EvalValue::Call(
+            Value::Constructor(name, args) => EvalValue::Call(
                 name.clone(),
                 args.clone().map_values(|v| Self::from_ast(&v, doc)),
             ),
@@ -253,12 +253,12 @@ impl EvalValue {
             },
             Value::Blocks(blocks) => EvalValue::Fragment(blocks.clone()),
             // Not evaluated yet, so it stays what it is: a block that holds it.
-            Value::Interp(interp) => EvalValue::Fragment(vec![Block::Interp(interp.clone())]),
+            Value::Expr(interp) => EvalValue::Fragment(vec![Block::Expr(interp.clone())]),
             // A hole exists only in a pattern; kept as the block that holds it.
             Value::Hole(hole) => EvalValue::Fragment(vec![Block::Hole((**hole).clone())]),
             // A type seat exists only in a blueprint, and is inert like a hole until a later
             // step fills it; kept as the block that holds it.
-            Value::TypeSeat(seat) => EvalValue::Fragment(vec![Block::TypeSeat(seat.clone())]),
+            Value::TypeSlot(seat) => EvalValue::Fragment(vec![Block::TypeSlot(seat.clone())]),
         }
     }
 
@@ -274,7 +274,7 @@ impl EvalValue {
                     .try_map_values(|v| Self::to_ast(&v).ok_or(()))
                     .ok()?,
             ),
-            EvalValue::Call(name, args) => Value::Call(
+            EvalValue::Call(name, args) => Value::Constructor(
                 name.clone(),
                 args.clone()
                     .try_map_values(|v| Self::to_ast(&v).ok_or(()))
@@ -285,7 +285,7 @@ impl EvalValue {
                 Part::Section(_)
                 | Part::List(_)
                 | Part::Connect(_)
-                | Part::Declaration(_)
+                | Part::Attribute(_)
                 | Part::Item(_) => {
                     return None;
                 }
@@ -381,7 +381,7 @@ mod tests {
                 EvalValue::Scalar(Scalar::Int(2))
             ]))
         );
-        let other = Value::Call(
+        let other = Value::Constructor(
             "enum".into(),
             Tuple::from_unnamed([Value::Scalar(Scalar::Text("a".into()))]),
         );

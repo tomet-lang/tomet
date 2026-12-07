@@ -18,7 +18,7 @@ pub use seat::{EnumVariant, SeatSpec, SeatType};
 
 use std::collections::HashMap;
 
-use tomet_ast::{Block, Connect, ElementView, File, Inline, Section, Value};
+use tomet_ast::{Block, Connect, ElementView, Document, Inline, Section, Value};
 use tomet_scalar::Scalar;
 use tomet_semantics::DeclKind;
 use tomet_semantics::{Bindings, ElementKind, classify_declaration_lenient, classify_std_lenient};
@@ -55,14 +55,14 @@ pub struct RequiredSection {
     pub rules: Vec<RuleArgs>,
 }
 
-fn find_type_seat(val: &Value) -> Option<&tomet_ast::TypeSeat> {
+fn find_type_seat(val: &Value) -> Option<&tomet_ast::TypeSlot> {
     match val {
-        Value::TypeSeat(seat) => Some(seat),
+        Value::TypeSlot(seat) => Some(seat),
         _ => None,
     }
 }
 
-fn evaluate_type_seat(seat: &tomet_ast::TypeSeat) -> Option<Type> {
+fn evaluate_type_seat(seat: &tomet_ast::TypeSlot) -> Option<Type> {
     let cx = tomet_expr::EvalContext {
         resolver: &tomet_expr::NoResolver,
         self_doc: tomet_expr::DocRef(String::new()),
@@ -77,7 +77,7 @@ fn evaluate_type_seat(seat: &tomet_ast::TypeSeat) -> Option<Type> {
 }
 
 /// Extracts the [`BlueprintSchema`] requirements from a blueprint document.
-pub fn extract_blueprint_schema(blueprint: &File) -> Option<BlueprintSchema> {
+pub fn extract_blueprint_schema(blueprint: &Document) -> Option<BlueprintSchema> {
     let mut target_kind = "unknown".to_string();
     let mut required_meta_keys = Vec::new();
     let mut required_sections = Vec::new();
@@ -161,14 +161,14 @@ pub fn extract_blueprint_schema(blueprint: &File) -> Option<BlueprintSchema> {
 }
 
 /// Validates `doc` against `blueprint` using standard bindings.
-pub fn validate_against_blueprint(doc: &File, blueprint: &File) -> Vec<Diagnostic> {
+pub fn validate_against_blueprint(doc: &Document, blueprint: &Document) -> Vec<Diagnostic> {
     validate_against_blueprint_with(doc, blueprint, &Bindings::default())
 }
 
 /// Validates `doc` against `blueprint` with explicit vocabulary `bindings`.
 pub fn validate_against_blueprint_with(
-    doc: &File,
-    blueprint: &File,
+    doc: &Document,
+    blueprint: &Document,
     bindings: &Bindings,
 ) -> Vec<Diagnostic> {
     let Some(schema) = extract_blueprint_schema(blueprint) else {
@@ -179,7 +179,7 @@ pub fn validate_against_blueprint_with(
 
 /// Validates `doc` against an extracted [`BlueprintSchema`].
 pub fn validate_against_schema(
-    doc: &File,
+    doc: &Document,
     schema: &BlueprintSchema,
     bindings: &Bindings,
 ) -> Vec<Diagnostic> {
@@ -366,13 +366,13 @@ fn collect_doc_sections<'a>(blocks: &'a [Block], doc_sections: &mut Vec<&'a Sect
 mod tests {
     use super::*;
 
-    fn parse(src: &str) -> File {
-        tomet_ast_parser::parse_file(src).unwrap()
+    fn parse(src: &str) -> Document {
+        tomet_ast_parser::parse_document(src).unwrap()
     }
 
     #[test]
     fn a_plain_kind_document_is_not_a_blueprint() {
-        let doc = tomet_ast_parser::parse_file(
+        let doc = tomet_ast_parser::parse_document(
             "::kind(daily-note)\n::id(doc-1)\n\n=[ Plan ] {id: plan}\n",
         )
         .unwrap();
@@ -384,7 +384,7 @@ mod tests {
 
     #[test]
     fn a_blueprint_still_extracts_its_schema() {
-        let doc = tomet_ast_parser::parse_file(
+        let doc = tomet_ast_parser::parse_document(
             "::kind(blueprint)\n::blueprint(daily-note)\n\n=[ Plan ] {id: plan}\n",
         )
         .unwrap();

@@ -31,7 +31,7 @@
 //! in a resolver that returns the document from before this pass rewrote it.
 
 use tomet_ast::{
-    Block, Connect, Data, Declaration, Element, Entry, File, Group, Id, Inline, InterpExpr, List,
+    Block, Connect, Data, Attribute, Element, Entry, Document, MetaGroup, Id, Inline, Expr, List,
     ListItem, Paragraph, Text, Tuple, Value,
 };
 use tomet_expr::{EvalContext, EvalError, EvalValue, Note};
@@ -89,13 +89,13 @@ impl Unresolved {
 /// Evaluates expressions on behalf of [`resolve_expressions_with`] and
 /// [`resolve_expressions_where_with`].
 pub trait Evaluator {
-    fn evaluate(&self, expr: &InterpExpr, cx: &EvalContext) -> Result<EvalValue, EvalError>;
-    fn evaluate_data(&self, expr: &InterpExpr, cx: &EvalContext) -> Result<Value, EvalError>;
+    fn evaluate(&self, expr: &Expr, cx: &EvalContext) -> Result<EvalValue, EvalError>;
+    fn evaluate_data(&self, expr: &Expr, cx: &EvalContext) -> Result<Value, EvalError>;
 }
 
 /// Replaces every `{$ ... }` in `doc` with what it stands for, using `evaluator`.
 pub fn resolve_expressions_with(
-    doc: &mut File,
+    doc: &mut Document,
     cx: &EvalContext,
     evaluator: &dyn Evaluator,
 ) -> Vec<Unresolved> {
@@ -103,7 +103,7 @@ pub fn resolve_expressions_with(
 }
 
 /// [`resolve_expressions_with`] for the `{$ ... }` that `selected` picks, by the span of the
-/// [`Interpolation`](tomet_ast::Interpolation) in `doc` as it is passed in. The others are left
+/// [`Expression`](tomet_ast::Expression) in `doc` as it is passed in. The others are left
 /// as the interpolations they are, not as text, and are not reported.
 ///
 /// `selected` must compare spans with [`Span::exact_eq`]: `==` on a `Span` is always true.
@@ -111,7 +111,7 @@ pub fn resolve_expressions_with(
 /// This is what makes a file hold its own values for only some of its expressions: the ones
 /// that depend on where it sits, and none of the ones it can still evaluate for itself.
 pub fn resolve_expressions_where_with(
-    doc: &mut File,
+    doc: &mut Document,
     cx: &EvalContext,
     selected: &dyn Fn(Span) -> bool,
     evaluator: &dyn Evaluator,
@@ -120,7 +120,7 @@ pub fn resolve_expressions_where_with(
 }
 
 fn resolve(
-    doc: &mut File,
+    doc: &mut Document,
     cx: &EvalContext,
     selected: Option<&dyn Fn(Span) -> bool>,
     evaluator: &dyn Evaluator,
@@ -168,14 +168,14 @@ impl Pass<'_> {
     }
 
     /// Evaluates, or records why it could not and returns `None`.
-    fn evaluate(&mut self, expr: &InterpExpr, span: Span) -> Option<EvalValue> {
+    fn evaluate(&mut self, expr: &Expr, span: Span) -> Option<EvalValue> {
         let evaluator = self.evaluator;
         self.eval_with(expr, span, |cx| evaluator.evaluate(expr, cx))
     }
 
     fn eval_with<T>(
         &mut self,
-        expr: &InterpExpr,
+        expr: &Expr,
         span: Span,
         f: impl FnOnce(&EvalContext) -> Result<T, tomet_expr::EvalError>,
     ) -> Option<T> {
@@ -215,7 +215,7 @@ impl Pass<'_> {
         }
     }
 
-    fn fail(&mut self, expr: &InterpExpr, span: Span, reason: String) {
+    fn fail(&mut self, expr: &Expr, span: Span, reason: String) {
         self.unresolved.push(Unresolved {
             kind: UnresolvedKind::Expression,
             source: expr.to_string(),
@@ -227,14 +227,14 @@ impl Pass<'_> {
     }
 
     /// The expression as it was written, for when it has no value.
-    fn source_text(expr: &InterpExpr, span: Span) -> Text {
+    fn source_text(expr: &Expr, span: Span) -> Text {
         Text {
-            value: expr.interpolation_source(),
+            value: expr.expr_source(),
             span,
         }
     }
 
-    fn declaration(&mut self, mut declaration: Declaration) -> Declaration {
+    fn declaration(&mut self, mut declaration: Attribute) -> Attribute {
         declaration.data = self.data(declaration.data);
         declaration.content = self.content(declaration.content);
         declaration
@@ -254,9 +254,9 @@ impl Pass<'_> {
             Block::Hole(hole) => vec![Block::Hole(hole)],
             // A type seat exists only in a blueprint, and what is written in it is a type and no
             // expression to resolve.
-            Block::TypeSeat(seat) => vec![Block::TypeSeat(seat)],
-            Block::Interp(interp) if !self.is_selected(interp.span) => vec![Block::Interp(interp)],
-            Block::Interp(interp) => self.block_expression(&interp.expr, interp.span),
+            Block::TypeSlot(seat) => vec![Block::TypeSlot(seat)],
+            Block::Expr(interp) if !self.is_selected(interp.span) => vec![Block::Expr(interp)],
+            Block::Expr(interp) => self.block_expression(&interp.expr, interp.span),
             Block::Section(mut sec) => {
                 sec.title = self.inlines(sec.title);
                 sec.data = self.data(sec.data);
@@ -271,7 +271,7 @@ impl Pass<'_> {
     }
 
     /// A `{$ ... }` standing alone on its line.
-    fn block_expression(&mut self, expr: &InterpExpr, span: Span) -> Vec<Block> {
+    fn block_expression(&mut self, expr: &Expr, span: Span) -> Vec<Block> {
         let fallback = || {
             vec![Block::Paragraph(Paragraph::new(
                 vec![Inline::Text(Self::source_text(expr, span))],
@@ -297,22 +297,22 @@ impl Pass<'_> {
         inlines
             .into_iter()
             .flat_map(|inline| match inline {
-                Inline::Interp(interp) if !self.is_selected(interp.span) => {
-                    vec![Inline::Interp(interp)]
+                Inline::Expr(interp) if !self.is_selected(interp.span) => {
+                    vec![Inline::Expr(interp)]
                 }
-                Inline::Interp(interp) => self.inline_expression(&interp.expr, interp.span),
+                Inline::Expr(interp) => self.inline_expression(&interp.expr, interp.span),
                 Inline::Element(el) => vec![Inline::Element(self.element(el))],
                 other @ (Inline::Text(_)
                 | Inline::Raw(_)
                 | Inline::SoftBreak(_)
                 | Inline::LineBreak(_)
                 | Inline::Hole(_)
-                | Inline::TypeSeat(_)) => vec![other],
+                | Inline::TypeSlot(_)) => vec![other],
             })
             .collect()
     }
 
-    fn inline_expression(&mut self, expr: &InterpExpr, span: Span) -> Vec<Inline> {
+    fn inline_expression(&mut self, expr: &Expr, span: Span) -> Vec<Inline> {
         let fallback = || vec![Inline::Text(Self::source_text(expr, span))];
         let Some(value) = self.evaluate(expr, span) else {
             return fallback();
@@ -345,11 +345,11 @@ impl Pass<'_> {
         content.map(|blocks| blocks.into_iter().flat_map(|b| self.block(b)).collect())
     }
 
-    /// `(args)` and `{value}`: where an expression keeps its value as data.
+    /// `(args)` and `{meta}`: where an expression keeps its value as data.
     fn data(&mut self, data: Data) -> Data {
         Data {
             args: data.args.map(|t| self.tuple(t)),
-            value: data.value.map(|v| self.element_value(v)),
+            meta: data.meta.map(|v| self.element_value(v)),
         }
     }
 
@@ -358,9 +358,9 @@ impl Pass<'_> {
     }
 
     #[deny(clippy::wildcard_enum_match_arm)]
-    fn element_value(&mut self, value: Group) -> Group {
-        let Group(entries) = value;
-        Group(
+    fn element_value(&mut self, value: MetaGroup) -> MetaGroup {
+        let MetaGroup(entries) = value;
+        MetaGroup(
             entries
                 .into_iter()
                 .map(|entry| match entry {
@@ -377,21 +377,21 @@ impl Pass<'_> {
     #[deny(clippy::wildcard_enum_match_arm)]
     fn value(&mut self, value: Value) -> Value {
         match value {
-            Value::Interp(interp) if !self.is_selected(interp.span) => Value::Interp(interp),
-            Value::Interp(interp) => self
+            Value::Expr(interp) if !self.is_selected(interp.span) => Value::Expr(interp),
+            Value::Expr(interp) => self
                 .data_expression(&interp.expr, interp.span)
-                .unwrap_or(Value::Interp(interp)),
+                .unwrap_or(Value::Expr(interp)),
             Value::Element(el) => Value::Element(Box::new(self.element(*el))),
             Value::Tuple(tuple) => Value::Tuple(self.tuple(tuple)),
-            Value::Call(name, args) => Value::Call(name, self.tuple(args)),
+            Value::Constructor(name, args) => Value::Constructor(name, self.tuple(args)),
             Value::Blocks(blocks) => {
                 Value::Blocks(blocks.into_iter().flat_map(|b| self.block(b)).collect())
             }
-            other @ (Value::Scalar(_) | Value::Hole(_) | Value::TypeSeat(_)) => other,
+            other @ (Value::Scalar(_) | Value::Hole(_) | Value::TypeSlot(_)) => other,
         }
     }
 
-    fn data_expression(&mut self, expr: &InterpExpr, span: Span) -> Option<Value> {
+    fn data_expression(&mut self, expr: &Expr, span: Span) -> Option<Value> {
         let evaluator = self.evaluator;
         self.eval_with(expr, span, |cx| evaluator.evaluate_data(expr, cx))
     }
@@ -459,11 +459,11 @@ impl Pass<'_> {
 }
 
 /// The expression of an item whose whole content is exactly one `{$ ... }`.
-fn item_expression(item: &ListItem) -> Option<(&InterpExpr, Span)> {
+fn item_expression(item: &ListItem) -> Option<(&Expr, Span)> {
     let [Block::Paragraph(p)] = item.content.as_slice() else {
         return None;
     };
-    let [Inline::Interp(interp)] = p.content.as_slice() else {
+    let [Inline::Expr(interp)] = p.content.as_slice() else {
         return None;
     };
     Some((&interp.expr, interp.span))

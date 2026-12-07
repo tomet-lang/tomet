@@ -1,10 +1,10 @@
 //! CLI command reference generator from `clap::Command` definitions.
 
 use clap::{Arg, Command};
-use tomet_ast::{Block, File, ListItem, Section, Tuple, Value};
+use tomet_ast::{Block, Document, ListItem, Section, Tuple, Value};
 use tomet_config::PrinterConfig;
 use tomet_scalar::Scalar;
-use tomet_tree::declaration_new;
+use tomet_tree::attribute_new;
 
 use crate::util::{
     code, code_block, dummy, inlines, list, paragraph, paragraphs, plain_item, text,
@@ -18,9 +18,9 @@ pub fn render(root: &mut Command, doc_id: &str, notice: &str, config: &PrinterCo
     tomet_formatter::format_source_with_config(&printed, config)
 }
 
-/// Builds a Tomet [`File`] AST representing the CLI command hierarchy and options.
-pub fn document(root: &mut Command, doc_id: &str, notice: &str) -> File {
-    let mut id = declaration_new("id");
+/// Builds a Tomet [`Document`] AST representing the CLI command hierarchy and options.
+pub fn document(root: &mut Command, doc_id: &str, notice: &str) -> Document {
+    let mut id = attribute_new("id");
     id.data.args = Some(Tuple::from_unnamed([Value::Scalar(Scalar::Text(
         doc_id.to_string(),
     ))]));
@@ -32,7 +32,7 @@ pub fn document(root: &mut Command, doc_id: &str, notice: &str) -> File {
         blocks.insert(insert_idx, paragraph(inlines(notice)));
     }
 
-    File::new(vec![id], blocks, dummy())
+    Document::new(vec![id], blocks, dummy())
 }
 
 /// Appends sections, usage, arguments, options, and subcommands for `cmd` into `out`.

@@ -25,7 +25,7 @@
 //!   | settings -- stays with the host, which matches on [`DeclKind`]. This crate never calls the
 //!   | host back.
 //! - (A leaf)
-//!   | It depends on [`tomet_ast`] for [`Value`], [`Element`] and [`File`], on
+//!   | It depends on [`tomet_ast`] for [`Value`], [`Element`] and [`Document`], on
 //!   | [`tomet_tree`] to walk a file's top level, and on [`tomet_type`] for the types a
 //!   | `::var` entry names. It does not know a body element, a vocabulary or a vault.
 //! - (Two hosts, one input)
@@ -41,7 +41,7 @@
 //! - AST-anchored diagnostics with source spans: they live in `tomet-validator-core`, which
 //!   maps [`Problem`] back to an element's span.
 
-pub use tomet_ast::{Element, File, Value};
+pub use tomet_ast::{Element, Document, Value};
 
 mod check;
 mod declaration;

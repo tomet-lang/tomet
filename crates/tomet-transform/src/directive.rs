@@ -1,10 +1,10 @@
 //! Directive promotion and Value DSL normalization transformations.
 
-use tomet_ast::{Declaration, File, Tuple, Value};
+use tomet_ast::{Attribute, Document, Tuple, Value};
 use tomet_scalar::Scalar;
 use tomet_semantics::DeclKind;
 use tomet_semantics::{ElementKind, classify_declaration_lenient};
-use tomet_tree::{DataExt, declaration_new, for_each_declaration_mut};
+use tomet_tree::{DataExt, attribute_new, for_each_attribute_mut};
 
 /// Promotes a property `prop_key` from a declaration matching `source_filter` into a new top-level
 /// declaration `::target_directive_name(val)`, inserting it at `target_index`
@@ -13,17 +13,17 @@ use tomet_tree::{DataExt, declaration_new, for_each_declaration_mut};
 /// If the property is absent, empty, or null, it is simply removed without creating a directive.
 /// Returns `true` if a directive was created and inserted.
 pub fn promote_prop_to_directive<F>(
-    doc: &mut File,
+    doc: &mut Document,
     mut source_filter: F,
     prop_key: &str,
     target_directive_name: &str,
     target_index: Option<usize>,
 ) -> bool
 where
-    F: FnMut(&Declaration) -> bool,
+    F: FnMut(&Attribute) -> bool,
 {
     let mut extracted_val = None;
-    for_each_declaration_mut(doc, |declaration| {
+    for_each_attribute_mut(doc, |declaration| {
         if extracted_val.is_some() || !source_filter(declaration) {
             return;
         }
@@ -59,7 +59,7 @@ where
         }
     };
 
-    let mut new_directive = declaration_new(target_directive_name);
+    let mut new_directive = attribute_new(target_directive_name);
     let args = match prop_val {
         Value::Tuple(tuple) => tuple,
         other => Tuple::from_unnamed([other]),
@@ -72,7 +72,7 @@ where
 
 /// Promotes `::meta`'s `id:` field to a top-level `::id(...)` element, after the `::version` and
 /// `::kind` that lead the document.
-pub fn promote_meta_id_to_id(doc: &mut File) -> bool {
+pub fn promote_meta_id_to_id(doc: &mut Document) -> bool {
     let after_preamble = ["kind", "version"]
         .iter()
         .filter_map(|name| doc.header.iter().position(|d| d.name.is_bare_named(name)))
@@ -88,7 +88,7 @@ pub fn promote_meta_id_to_id(doc: &mut File) -> bool {
 }
 
 /// Promotes `::meta`'s `type:` field to a top-level `::kind(...)` element.
-pub fn promote_meta_type_to_kind(doc: &mut File) -> bool {
+pub fn promote_meta_type_to_kind(doc: &mut Document) -> bool {
     promote_prop_to_directive(
         doc,
         |d| classify_declaration_lenient(d) == ElementKind::Declaration(DeclKind::Meta),

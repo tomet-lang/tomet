@@ -182,7 +182,7 @@ fn select(
                 "a document or an element with an id",
                 "a connect",
             )),
-            Part::Declaration(_) => Err(EvalError::mismatch(
+            Part::Attribute(_) => Err(EvalError::mismatch(
                 "`include`",
                 "a document or an element with an id",
                 "a declaration",
@@ -248,7 +248,7 @@ fn shift_levels(blocks: &mut [Block], delta: isize) {
                     shift_levels(&mut item.content, delta);
                 }
             }
-            Block::Paragraph(_) | Block::Interp(_) | Block::Hole(_) | Block::TypeSeat(_) => {}
+            Block::Paragraph(_) | Block::Expr(_) | Block::Hole(_) | Block::TypeSlot(_) => {}
         }
     }
 }

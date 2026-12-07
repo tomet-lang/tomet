@@ -6,7 +6,7 @@
 //! `auto` for `default` -- into the arguments `build` takes, and `build`'s
 //! refusals come out as [`EvalError::BadType`] in its own words.
 
-use tomet_ast::{InterpExpr, InterpExprKind, Tuple, TupleEntry};
+use tomet_ast::{Expr, ExprKind, Tuple, TupleEntry};
 use tomet_semantics_core::value_to_datum;
 use tomet_type::{Arg, Datum, Kind, Type, TypeError};
 
@@ -46,20 +46,20 @@ pub fn is_constructor(name: &str) -> bool {
 /// is given the value `auto`.
 pub fn construct_with(
     name: &str,
-    args: &[InterpExpr],
+    args: &[Expr],
     cx: &EvalContext,
     env: &Env,
-    eval_arg: &mut dyn FnMut(&InterpExpr, &EvalContext, &Env) -> Result<EvalValue, EvalError>,
+    eval_arg: &mut dyn FnMut(&Expr, &EvalContext, &Env) -> Result<EvalValue, EvalError>,
 ) -> Result<Type, EvalError> {
     let mut positional: Vec<Arg> = Vec::new();
     let mut named: Vec<(&str, Arg)> = Vec::new();
     for arg in args {
         match &arg.kind {
-            InterpExprKind::NamedArg { name: key, value } => {
+            ExprKind::NamedArg { name: key, value } => {
                 let mut arg = argument(name, eval_arg(value, cx, env)?)?;
                 if name == "list"
                     && key == "default"
-                    && matches!(&value.kind, InterpExprKind::Group(_))
+                    && matches!(&value.kind, ExprKind::Group(_))
                 {
                     if let Arg::Datum(d) = arg {
                         arg = Arg::Datum(Datum::Seq(vec![d]));
@@ -73,15 +73,15 @@ pub fn construct_with(
     Type::build(name, &positional, &named).map_err(EvalError::BadType)
 }
 
-fn eval_type_arg(expr: &InterpExpr, cx: &EvalContext, env: &Env) -> Result<EvalValue, EvalError> {
+fn eval_type_arg(expr: &Expr, cx: &EvalContext, env: &Env) -> Result<EvalValue, EvalError> {
     match &expr.kind {
-        InterpExprKind::Literal(literal) => Ok(EvalValue::from(literal.clone())),
-        InterpExprKind::Group(inner) => eval_type_arg(inner, cx, env),
-        InterpExprKind::Seq(items) => {
+        ExprKind::Literal(literal) => Ok(EvalValue::from(literal.clone())),
+        ExprKind::Group(inner) => eval_type_arg(inner, cx, env),
+        ExprKind::Seq(items) => {
             let mut entries = Vec::with_capacity(items.len());
             for item in items {
                 match &item.kind {
-                    InterpExprKind::NamedArg { name, value } => {
+                    ExprKind::NamedArg { name, value } => {
                         entries.push(TupleEntry::named(
                             name.clone(),
                             eval_type_arg(value, cx, env)?,
@@ -96,7 +96,7 @@ fn eval_type_arg(expr: &InterpExpr, cx: &EvalContext, env: &Env) -> Result<EvalV
                 .map(EvalValue::Tuple)
                 .map_err(|e| EvalError::message(format!("duplicate key `{}` in tuple", e.key)))
         }
-        InterpExprKind::Identifier(name) => {
+        ExprKind::Identifier(name) => {
             if let Some(bound) = env.get(name) {
                 return Ok(bound.clone());
             }
@@ -111,22 +111,22 @@ fn eval_type_arg(expr: &InterpExpr, cx: &EvalContext, env: &Env) -> Result<EvalV
                     .ok_or_else(|| EvalError::UnknownName(name.to_string())),
             }
         }
-        InterpExprKind::Call { callee, args } => match &callee.kind {
-            InterpExprKind::Identifier(name) if is_constructor(name) => {
+        ExprKind::Call { callee, args } => match &callee.kind {
+            ExprKind::Identifier(name) if is_constructor(name) => {
                 construct_with(name, args, cx, env, &mut eval_type_arg).map(EvalValue::Type)
             }
-            InterpExprKind::Identifier(name) if super::is_function(name) => {
+            ExprKind::Identifier(name) if super::is_function(name) => {
                 Err(EvalError::message(format!(
                     "a type seat holds a type, and `{expr}` is a call to `{name}`"
                 )))
             }
-            InterpExprKind::Identifier(name) => Err(EvalError::UnknownFunction(name.clone())),
+            ExprKind::Identifier(name) => Err(EvalError::UnknownFunction(name.clone())),
             _ => Err(EvalError::message(
                 "only a type constructor can be called here",
             )),
         },
-        InterpExprKind::Member { object, member } => {
-            if matches!(&object.kind, InterpExprKind::Identifier(name) if name == "var")
+        ExprKind::Member { object, member } => {
+            if matches!(&object.kind, ExprKind::Identifier(name) if name == "var")
                 && env.get("var").is_none()
                 && cx.var_unset.iter().any(|unset| unset == member)
             {
@@ -175,14 +175,14 @@ fn argument(ty: &str, value: EvalValue) -> Result<Arg, EvalError> {
 
 /// What a seat holds is a type, so a head that is no name of one is an unknown type, in the type
 /// crate's words, and not an unknown name or function of the expression language.
-fn unknown_type(expr: &InterpExpr, error: EvalError) -> EvalError {
+fn unknown_type(expr: &Expr, error: EvalError) -> EvalError {
     let head = match (&expr.kind, &error) {
-        (InterpExprKind::Identifier(name), EvalError::UnknownName(unknown)) if name == unknown => {
+        (ExprKind::Identifier(name), EvalError::UnknownName(unknown)) if name == unknown => {
             name
         }
-        (InterpExprKind::Call { callee, .. }, EvalError::UnknownFunction(unknown)) => {
+        (ExprKind::Call { callee, .. }, EvalError::UnknownFunction(unknown)) => {
             match &callee.kind {
-                InterpExprKind::Identifier(name) if name == unknown => name,
+                ExprKind::Identifier(name) if name == unknown => name,
                 _ => return error,
             }
         }
@@ -200,21 +200,21 @@ fn unknown_type(expr: &InterpExpr, error: EvalError) -> EvalError {
 /// Anything the seat holds that is not a type is an error, and so is a type that
 /// is not well formed -- an argument it does not take, `default: auto` for a type
 /// that makes no value up.
-pub fn evaluate_type(expr: &InterpExpr, cx: &EvalContext) -> Result<Type, EvalError> {
+pub fn evaluate_type(expr: &Expr, cx: &EvalContext) -> Result<Type, EvalError> {
     evaluate_type_with(expr, cx, &mut eval_type_arg)
 }
 
 /// [`evaluate_type`] using a caller-supplied evaluator for non-type subexpressions.
 pub fn evaluate_type_with(
-    expr: &InterpExpr,
+    expr: &Expr,
     cx: &EvalContext,
-    eval_arg: &mut dyn FnMut(&InterpExpr, &EvalContext, &Env) -> Result<EvalValue, EvalError>,
+    eval_arg: &mut dyn FnMut(&Expr, &EvalContext, &Env) -> Result<EvalValue, EvalError>,
 ) -> Result<Type, EvalError> {
     let env = Env::new();
     let written = match &expr.kind {
-        InterpExprKind::Identifier(name) => named(name).map(Ok),
-        InterpExprKind::Call { callee, args } => match &callee.kind {
-            InterpExprKind::Identifier(name) if Kind::from_name(name).is_some() => {
+        ExprKind::Identifier(name) => named(name).map(Ok),
+        ExprKind::Call { callee, args } => match &callee.kind {
+            ExprKind::Identifier(name) if Kind::from_name(name).is_some() => {
                 Some(construct_with(name, args, cx, &env, eval_arg))
             }
             _ => None,

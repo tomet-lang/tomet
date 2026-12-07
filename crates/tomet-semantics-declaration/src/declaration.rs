@@ -1,4 +1,4 @@
-use tomet_ast::{File, Tuple, Value};
+use tomet_ast::{Document, Tuple, Value};
 use tomet_semantics_core::TupleView;
 use tomet_span::Span;
 
@@ -63,7 +63,7 @@ impl Declaration {
     /// whatever the name -- the validator says so, and nothing reads it as one.
     ///
     /// Whether the name is a standard declaration is [`kind`](Declaration::kind).
-    pub fn from_ast(declaration: &tomet_ast::Declaration) -> Option<Declaration> {
+    pub fn from_ast(declaration: &tomet_ast::Attribute) -> Option<Declaration> {
         Some(Declaration::with_prose(
             declaration.name.to_string(),
             declaration.data.args.clone(),
@@ -71,7 +71,7 @@ impl Declaration {
                 .content
                 .as_ref()
                 .map(|blocks| Value::Blocks(blocks.clone())),
-            declaration.data.value.as_ref().map(|value| value.as_data()),
+            declaration.data.meta.as_ref().map(|value| value.as_data()),
         ))
     }
 
@@ -154,12 +154,12 @@ pub struct Found {
 }
 
 /// The standard declarations at the top level of `file`, in the order written.
-pub fn declarations<B>(file: &File<B>) -> Vec<Found> {
+pub fn declarations<B>(file: &Document<B>) -> Vec<Found> {
     declarations_from_header(&file.header)
 }
 
 /// The standard declarations from a file header, in the order written.
-pub fn declarations_from_header(header: &[tomet_ast::Declaration]) -> Vec<Found> {
+pub fn declarations_from_header(header: &[tomet_ast::Attribute]) -> Vec<Found> {
     let mut found = Vec::new();
     for written in header {
         if let Some(declaration) = Declaration::from_ast(written)
@@ -180,8 +180,8 @@ mod tests {
     use super::*;
     use tomet_scalar::Scalar;
 
-    fn parse(src: &str) -> File {
-        tomet_ast_parser::parse_file(src).expect("parses")
+    fn parse(src: &str) -> Document {
+        tomet_ast_parser::parse_document(src).expect("parses")
     }
 
     #[test]

@@ -1,20 +1,20 @@
-//! In-memory anchor (`#(id)`) resolution and lookup across a [`File`].
+//! In-memory anchor (`#(id)`) resolution and lookup across a [`Document`].
 //!
 //! Searches for matching [`tomet_ast::Id`] definitions anywhere in a parsed AST using
 //! [`tomet_tree`]. Pure in-memory (no I/O).
 
 use std::ops::ControlFlow;
-use tomet_ast::File;
+use tomet_ast::Document;
 use tomet_span::Span;
 use tomet_tree::Visit;
 
 /// Returns whether an anchor with the given ID exists anywhere in `file`.
-pub fn has_anchor(file: &File, anchor: &str) -> bool {
+pub fn has_anchor(file: &Document, anchor: &str) -> bool {
     find_anchor(file, anchor).is_some()
 }
 
 /// Finds the [`Span`] of the node defining the given anchor ID in `file`, if any.
-pub fn find_anchor(file: &File, anchor: &str) -> Option<Span> {
+pub fn find_anchor(file: &Document, anchor: &str) -> Option<Span> {
     match tomet_tree::walk(file, &mut |node, _| {
         if let (Some(id), Some(span)) = (node.id(), node.span())
             && id.0 == anchor
@@ -29,7 +29,7 @@ pub fn find_anchor(file: &File, anchor: &str) -> Option<Span> {
 }
 
 /// Collects all anchor IDs defined in `file` along with their [`Span`]s, in document order.
-pub fn collect_anchors(file: &File) -> Vec<(String, Span)> {
+pub fn collect_anchors(file: &Document) -> Vec<(String, Span)> {
     let mut anchors = Vec::new();
     tomet_tree::for_each_node(file, |node| {
         if let (Some(id), Some(span)) = (node.id(), node.span()) {
@@ -43,8 +43,8 @@ pub fn collect_anchors(file: &File) -> Vec<(String, Span)> {
 mod tests {
     use super::*;
 
-    fn parse_doc(src: &str) -> File {
-        tomet_ast_parser::parse_file(src).unwrap()
+    fn parse_doc(src: &str) -> Document {
+        tomet_ast_parser::parse_document(src).unwrap()
     }
 
     #[test]

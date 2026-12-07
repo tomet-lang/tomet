@@ -4,7 +4,7 @@
 //! element, a group starts and ends); the AST is the owned, typed tree the rest
 //! of the system works on. Lowering is the fold from the first to the second, so
 //! that a construct is written once, in the CST parser: `parse_document` is
-//! `parse_cst` and then [`lower_file`].
+//! `parse_cst` and then [`lower_document`].
 //!
 //! Lowering is also where a document is refused. The CST never fails, so what
 //! the grammar does not allow -- a second `(args)` group, a `[` that never
@@ -29,7 +29,7 @@ use self::section::lower_section;
 use self::thematic_break::lower_thematic_break;
 use crate::error::{Error, Result};
 use crate::value::err;
-use tomet_ast::{Block, Declaration, File, Name};
+use tomet_ast::{Attribute, Block, Document, Name};
 use tomet_cst::{AstNode, CstName, SyntaxElement, SyntaxKind as K, SyntaxNode};
 use tomet_span::Span;
 
@@ -60,7 +60,7 @@ fn range_of(node: &SyntaxNode) -> (usize, usize) {
     (usize::from(range.start()), usize::from(range.end()))
 }
 
-/// The name of an element, declaration, or connect, from its `NAME` child.
+/// The name of an element, attribute, or connect, from its `NAME` child.
 fn name_of(node: &SyntaxNode) -> Result<Name> {
     let name_node = node
         .children()
@@ -75,8 +75,8 @@ fn is_bracket(kind: K) -> bool {
     matches!(kind, K::L_BRACKET | K::R_BRACKET)
 }
 
-/// Reads the CST root as an AST [`File`].
-pub fn lower_file(root: &SyntaxNode) -> Result<File> {
+/// Reads the CST root as an AST [`Document`].
+pub fn lower_document(root: &SyntaxNode) -> Result<Document> {
     reject_too_deep(root)?;
     let mut header = Vec::new();
     let mut blocks = Vec::new();
@@ -89,14 +89,14 @@ pub fn lower_file(root: &SyntaxNode) -> Result<File> {
             SyntaxElement::Token(t) => return Err(unsupported(format!("token {:?}", t.kind()))),
             SyntaxElement::Node(n) if n.kind() == K::ERROR => return Err(lower_error(&n)),
             SyntaxElement::Node(n) => {
-                if is_declaration(&n) {
+                if is_attribute(&n) {
                     if seen_content {
                         return Err(err(
                             range_of(&n).0,
-                            "a declaration belongs at the top of the file",
+                            "an attribute belongs at the top of the document",
                         ));
                     }
-                    header.push(lower_declaration(&n)?);
+                    header.push(lower_attribute(&n)?);
                 } else if let Some(block) = lower_block(&n)? {
                     seen_content = true;
                     blocks.push(block);
@@ -105,7 +105,7 @@ pub fn lower_file(root: &SyntaxNode) -> Result<File> {
         }
     }
 
-    Ok(File::new(
+    Ok(Document::new(
         header,
         blocks,
         Span::new(0, usize::from(root.text_range().len())),
@@ -154,19 +154,19 @@ fn lower_block(node: &SyntaxNode) -> Result<Option<Block>> {
     match node.kind() {
         K::PARAGRAPH => lower_paragraph(node),
         K::BLOCK_NEXUS => lower_block_nexus(node).map(Some),
-        K::EXPR => crate::interp::lower_interpolation(node).map(|i| Some(Block::Interp(i))),
+        K::EXPR => crate::expr::lower_expr(node).map(|e| Some(Block::Expr(e))),
         K::SECTION => lower_section(node).map(Some),
         K::LIST => lower_list(node).map(|l| Some(Block::List(l))),
         K::THEMATIC_BREAK => lower_thematic_break(node).map(Some),
         K::CODE_BLOCK => lower_code_block(node).map(Some),
-        // The text after a declaration on its line, or an error node.
+        // The text after an attribute on its line, or an error node.
         K::ERROR => Err(lower_error(node)),
         other => Err(unsupported(format!("node {other:?}"))),
     }
 }
 
-/// Whether `node` is a `::name(...)` block declaration.
-pub fn is_declaration(node: &SyntaxNode) -> bool {
+/// Whether `node` is a `::name(...)` block attribute.
+pub fn is_attribute(node: &SyntaxNode) -> bool {
     node.kind() == K::BLOCK_NEXUS
         && node
             .children()
@@ -175,28 +175,28 @@ pub fn is_declaration(node: &SyntaxNode) -> bool {
             .is_some_and(|t| t.kind() == K::COLON)
 }
 
-/// `::name(args){value}[content]#(id)`. A dotted name is namespaced, as an element's is:
+/// `::name(args){meta}[content]#(id)`. A dotted name is namespaced, as an element's is:
 /// `::catasto.upstream(...)` is the attribute `upstream` of the namespace `catasto`.
-pub fn lower_declaration(node: &SyntaxNode) -> Result<Declaration> {
-    lower_declaration_with(node, crate::element::DataPolicy::AllowAll)
+pub fn lower_attribute(node: &SyntaxNode) -> Result<Attribute> {
+    lower_attribute_with(node, crate::element::DataPolicy::AllowAll)
 }
 
-/// Lowers a `::name(...)` declaration enforcing `policy` on its `(args)` and `{value}`.
-pub(crate) fn lower_declaration_with(
+/// Lowers a `::name(...)` attribute enforcing `policy` on its `(args)` and `{meta}`.
+pub(crate) fn lower_attribute_with(
     node: &SyntaxNode,
     policy: crate::element::DataPolicy,
-) -> Result<Declaration> {
+) -> Result<Attribute> {
     let sigil = node
         .children()
         .find(|n| n.kind() == K::SIGIL)
-        .ok_or_else(|| unsupported("a declaration without a sigil"))?;
+        .ok_or_else(|| unsupported("an attribute without a sigil"))?;
     let (start, _) = range_of(&sigil);
     let name = name_of(&sigil)?;
     // Before any group is read: a nameless `::(...)` would otherwise merge into the args.
     if node.children().any(|n| n.kind() == K::CONNECT) {
         return Err(err(
             start,
-            "a `::` declaration takes no `::connect`: a connect belongs to an element",
+            "a `::` attribute takes no `::connect`: a connect belongs to an element",
         ));
     }
     require_primary_group(node, &sigil.text().to_string(), start)?;
@@ -206,7 +206,7 @@ pub(crate) fn lower_declaration_with(
         .map(|n| range_of(&n).1)
         .max()
         .unwrap_or(start);
-    Ok(Declaration {
+    Ok(Attribute {
         name,
         data: read.data,
         content: read.content,

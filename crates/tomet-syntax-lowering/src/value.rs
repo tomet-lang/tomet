@@ -1,9 +1,9 @@
-//! Lowering for `Value` and `File`: folds CST nodes into AST [`Value`],
-//! pure cotomet [`cotomet::Value`](tomet_ast::cotomet::Value), or [`File`].
+//! Lowering for `Value` and `Document`: folds CST nodes into AST [`Value`],
+//! pure cotomet [`cotomet::Value`](tomet_ast::cotomet::Value), or [`Document`].
 
 use crate::element::DataPolicy;
 use crate::error::{Error, Result};
-use tomet_ast::{File, Value, cotomet};
+use tomet_ast::{Document, Value, cotomet};
 use tomet_cst::SyntaxNode;
 
 /// Lowers a CST root from `parse_cst_value` into an AST [`Value`].
@@ -14,69 +14,77 @@ pub fn lower_value(root: &SyntaxNode) -> Result<Value> {
 
 /// Lowers a CST root from `parse_cst_value` into a pure 4-variant cotomet [`cotomet::Value`].
 ///
-/// Rejects expressions, type seats (in value or key position), holes, and block content
+/// Rejects expressions, type slots (in value or key position), holes, and block content
 /// with exact CST byte offsets.
 pub fn lower_cotomet_value(root: &SyntaxNode) -> Result<cotomet::Value> {
     crate::lower::reject_too_deep(root)?;
     let val = crate::element::lower_value_with_policy(
         root,
         DataPolicy::PureData {
-            in_declaration: false,
+            in_attribute: false,
         },
     )?;
     Ok(cotomet::Value::try_from(val).expect("PureData policy rejects all non-data variants"))
 }
 
-/// Lowers a CST root from `parse_cst_data_file` into a data [`File<Value>`]
-/// (allowing expressions and type seats in the body).
-pub fn lower_data_file(root: &SyntaxNode, src: &str) -> Result<File<Value>> {
-    lower_data_file_impl(root, src, true)
+/// Lowers a CST root from `parse_cst_data_file` into a data [`Document<Value>`]
+/// (allowing expressions and type slots in the body).
+pub fn lower_data_document(root: &SyntaxNode, src: &str) -> Result<Document<Value>> {
+    lower_data_document_impl(root, src, true)
 }
 
-/// Lowers a CST root from `parse_cst_data_file` into a [`File<Value>`], accepting
-/// optional leading `::declaration` headers followed by keyed entries/scopes or a lone value.
-pub fn lower_data_file_or_value(root: &SyntaxNode, src: &str) -> Result<File<Value>> {
-    lower_data_file_impl(root, src, false)
+/// Lowers a CST root from `parse_cst_data_file` into a [`Document<Value>`], accepting
+/// optional leading `::attribute` headers followed by keyed entries/scopes or a lone value.
+pub fn lower_data_document_or_value(root: &SyntaxNode, src: &str) -> Result<Document<Value>> {
+    lower_data_document_impl(root, src, false)
 }
 
-fn lower_data_file_impl(root: &SyntaxNode, src: &str, keyed_only: bool) -> Result<File<Value>> {
-    crate::lower::reject_too_deep(root).map_err(|e| e.located_in(src))?;
-    let (header, body) = crate::element::lower_root_entries(root, keyed_only, DataPolicy::AllowAll)
-        .map_err(|e| e.located_in(src))?;
-    Ok(File::new(header, body, tomet_span::Span::new(0, src.len())))
-}
-
-/// Lowers a CST root from `parse_cst_data_file` into a pure cotomet [`File<cotomet::Value>`].
-///
-/// Rejects expressions, type seats (in value or key position), holes, and block content
-/// with exact source line and column.
-pub fn lower_cotomet_file(root: &SyntaxNode, src: &str) -> Result<File<cotomet::Value>> {
-    lower_cotomet_file_impl(root, src, true)
-}
-
-/// Lowers a CST root from `parse_cst_data_file` into a pure cotomet [`File<cotomet::Value>`],
-/// accepting optional leading `::declaration` headers followed by keyed entries/scopes or a lone value.
-pub fn lower_cotomet_file_or_value(root: &SyntaxNode, src: &str) -> Result<File<cotomet::Value>> {
-    lower_cotomet_file_impl(root, src, false)
-}
-
-fn lower_cotomet_file_impl(
+fn lower_data_document_impl(
     root: &SyntaxNode,
     src: &str,
     keyed_only: bool,
-) -> Result<File<cotomet::Value>> {
+) -> Result<Document<Value>> {
+    crate::lower::reject_too_deep(root).map_err(|e| e.located_in(src))?;
+    let (header, body) = crate::element::lower_root_entries(root, keyed_only, DataPolicy::AllowAll)
+        .map_err(|e| e.located_in(src))?;
+    Ok(Document::new(
+        header,
+        body,
+        tomet_span::Span::new(0, src.len()),
+    ))
+}
+
+/// Lowers a CST root from `parse_cst_data_file` into a pure cotomet [`cotomet::Document`].
+///
+/// Rejects expressions, type slots (in value or key position), holes, and block content
+/// with exact source line and column.
+pub fn lower_cotomet_document(root: &SyntaxNode, src: &str) -> Result<cotomet::Document> {
+    lower_cotomet_document_impl(root, src, true)
+}
+
+/// Lowers a CST root from `parse_cst_data_file` into a pure cotomet [`cotomet::Document`],
+/// accepting optional leading `::attribute` headers followed by keyed entries/scopes or a lone value.
+pub fn lower_cotomet_document_or_value(root: &SyntaxNode, src: &str) -> Result<cotomet::Document> {
+    lower_cotomet_document_impl(root, src, false)
+}
+
+fn lower_cotomet_document_impl(
+    root: &SyntaxNode,
+    src: &str,
+    keyed_only: bool,
+) -> Result<cotomet::Document> {
     crate::lower::reject_too_deep(root).map_err(|e| e.located_in(src))?;
     let (header, body) = crate::element::lower_root_entries(
         root,
         keyed_only,
         DataPolicy::PureData {
-            in_declaration: false,
+            in_attribute: false,
         },
     )
     .map_err(|e| e.located_in(src))?;
     let pure_body =
         cotomet::Value::try_from(body).expect("PureData policy rejects all non-data variants");
-    Ok(File::new(
+    Ok(Document::new(
         header,
         pure_body,
         tomet_span::Span::new(0, src.len()),

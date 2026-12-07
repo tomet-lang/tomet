@@ -5,13 +5,13 @@
 //! They fold CST nodes into AST values and groups without re-reading source text.
 
 use crate::error::{Error, Result};
-use crate::interp::unescape;
+use crate::expr::unescape;
 use crate::lower::error_node::lower_error;
 use crate::lower::groups::{lower_content, lower_embedded};
 use crate::lower::nexus::{LoweredSlot, lower_element_with, lower_slot, slot_of};
 use tomet_ast::cotomet::NotDataReason;
 use tomet_ast::{
-    Block, Connect, Data, Declaration, Entry, EntryKey, Group, Id, Placement, Tuple, TupleEntry,
+    Attribute, Block, Connect, Data, Entry, EntryKey, Id, MetaGroup, Placement, Tuple, TupleEntry,
     Value,
 };
 use tomet_cst::{
@@ -20,28 +20,28 @@ use tomet_cst::{
 use tomet_tree::ElementExt;
 
 /// Controls which AST value forms are admitted while lowering `(args)`,
-/// `{value}`, and cotomet roots/scopes.
+/// `{meta}`, and cotomet roots/scopes.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum DataPolicy {
-    /// Admit all AST value variants (`Interp`, `Hole`, `TypeSeat`, `Blocks`).
+    /// Admit all AST value variants (`Expr`, `Hole`, `TypeSlot`, `Blocks`).
     AllowAll,
-    /// Admit type seats, holes, and blocks, but forbid `$` expressions in declarations.
-    NoInterpInDecl,
-    /// Admit only the 4 pure cotomet data variants (`Scalar`, `Tuple`, `Call`, `Element`).
-    PureData { in_declaration: bool },
+    /// Admit type slots, holes, and blocks, but forbid `$` expressions in attributes.
+    NoExprInAttr,
+    /// Admit only the 4 pure cotomet data variants (`Scalar`, `Tuple`, `Constructor`, `Element`).
+    PureData { in_attribute: bool },
 }
 
 impl DataPolicy {
-    fn interp_error(self) -> Option<&'static str> {
+    fn expr_error(self) -> Option<&'static str> {
         match self {
             DataPolicy::AllowAll => None,
-            DataPolicy::NoInterpInDecl
+            DataPolicy::NoExprInAttr
             | DataPolicy::PureData {
-                in_declaration: true,
-            } => Some("a declaration takes no expression"),
+                in_attribute: true,
+            } => Some("an attribute takes no expression"),
             DataPolicy::PureData {
-                in_declaration: false,
-            } => Some(NotDataReason::Interp.describe()),
+                in_attribute: false,
+            } => Some(NotDataReason::Expr.describe()),
         }
     }
 
@@ -71,10 +71,10 @@ pub(crate) struct Groups {
     pub content: Option<Vec<Block>>,
     pub id: Option<Id>,
     pub connects: Vec<Connect>,
-    /// The nodes that wrote `data.args` and `data.value` so far, in the order they were read:
+    /// The nodes that wrote `data.args` and `data.meta` so far, in the order they were read:
     /// what a later nameless connect clashes with, when it writes an entry a second time.
     pub args_writers: Vec<SyntaxNode>,
-    pub value_writers: Vec<SyntaxNode>,
+    pub meta_writers: Vec<SyntaxNode>,
 }
 
 /// Lowers an `ARGS` node (`(...)`) into a [`Tuple`].
@@ -225,8 +225,8 @@ pub(crate) fn lower_hash_id(node: &SyntaxNode) -> Result<Id> {
     Ok(Id(trimmed.to_string()))
 }
 
-/// Lowers a `{...}` metadata group (`META`) into a [`Group`].
-pub(crate) fn lower_meta_group(node: &SyntaxNode, policy: DataPolicy) -> Result<Group> {
+/// Lowers a `{...}` metadata group (`META`) into a [`MetaGroup`].
+pub(crate) fn lower_meta_group(node: &SyntaxNode, policy: DataPolicy) -> Result<MetaGroup> {
     enum GroupSlot {
         Pair(String),
         Other(Entry),
@@ -263,10 +263,10 @@ pub(crate) fn lower_meta_group(node: &SyntaxNode, policy: DataPolicy) -> Result<
                 let first_seg = match &path {
                     Some(EntryPath::Single(EntryKey::Name(key))) => key.clone(),
                     Some(EntryPath::Segments(segs)) => segs[0].clone(),
-                    Some(EntryPath::Single(EntryKey::TypeSeat(_))) => {
+                    Some(EntryPath::Single(EntryKey::TypeSlot(_))) => {
                         return Err(err(
                             offset,
-                            "a type seat cannot be a key in a '{...}' group; \
+                            "a type slot cannot be a key in a '{...}' group; \
                              write it in '(args)' instead",
                         ));
                     }
@@ -297,7 +297,7 @@ pub(crate) fn lower_meta_group(node: &SyntaxNode, policy: DataPolicy) -> Result<
                         ));
                     }
                     Some(SyntaxElement::Node(n)) if n.kind() == K::EXPR => {
-                        if let Some(msg) = policy.interp_error() {
+                        if let Some(msg) = policy.expr_error() {
                             return Err(err(usize::from(n.text_range().start()), msg));
                         }
                         let offset = usize::from(child.text_range().start());
@@ -338,15 +338,15 @@ pub(crate) fn lower_meta_group(node: &SyntaxNode, policy: DataPolicy) -> Result<
                             } else {
                                 *element
                             }),
-                            // A seat is a value, and a `{...}` group holds entries.
-                            Value::TypeSeat(seat) => {
+                            // A type slot is a value, and a `{...}` group holds entries.
+                            Value::TypeSlot(slot) => {
                                 return Err(err(
-                                    seat.span.start,
+                                    slot.span.start,
                                     if policy.rejects_non_data() {
-                                        NotDataReason::TypeSeat.describe()
+                                        NotDataReason::TypeSlot.describe()
                                     } else {
                                         "a '{...}' group holds 'key: value' entries or elements, \
-                                         not a type seat; write it as the value of a key \
+                                         not a type slot; write it as the value of a key \
                                          (`key: <$type>`) or in '(args)'"
                                     },
                                 ));
@@ -393,7 +393,7 @@ pub(crate) fn lower_meta_group(node: &SyntaxNode, policy: DataPolicy) -> Result<
             GroupSlot::Other(entry) => entry,
         })
         .collect();
-    Ok(Group(entries))
+    Ok(MetaGroup(entries))
 }
 
 /// Lowers a root value node from `parse_cst_value` into a single [`Value`].
@@ -423,19 +423,17 @@ pub(crate) fn lower_value_with_policy(root: &SyntaxNode, policy: DataPolicy) -> 
 
 /// Lowers a CST root from `parse_cst_data_file` into `(header, body)`.
 ///
-/// Enforces declaration placement at the top of the file, checks entry
+/// Enforces attribute placement at the top of the document, checks entry
 /// separators, expands `name { ... }` scopes and bare dotted keys,
-/// and applies `policy` to every value and declaration group.
+/// and applies `policy` to every value and attribute group.
 pub(crate) fn lower_root_entries(
     root: &SyntaxNode,
     keyed_only: bool,
     policy: DataPolicy,
-) -> Result<(Vec<Declaration>, Value)> {
-    let decl_policy = match policy {
-        DataPolicy::PureData { .. } => DataPolicy::PureData {
-            in_declaration: true,
-        },
-        DataPolicy::AllowAll | DataPolicy::NoInterpInDecl => DataPolicy::NoInterpInDecl,
+) -> Result<(Vec<Attribute>, Value)> {
+    let attr_policy = match policy {
+        DataPolicy::PureData { .. } => DataPolicy::PureData { in_attribute: true },
+        DataPolicy::AllowAll | DataPolicy::NoExprInAttr => DataPolicy::NoExprInAttr,
     };
 
     let mut header = Vec::new();
@@ -448,14 +446,14 @@ pub(crate) fn lower_root_entries(
 
     for child in root.children() {
         match child.kind() {
-            K::BLOCK_NEXUS if crate::lower::is_declaration(&child) => {
+            K::BLOCK_NEXUS if crate::lower::is_attribute(&child) => {
                 if seen_body {
                     return Err(err(
                         usize::from(child.text_range().start()),
-                        "a declaration belongs at the top of the file",
+                        "an attribute belongs at the top of the document",
                     ));
                 }
-                header.push(crate::lower::lower_declaration_with(&child, decl_policy)?);
+                header.push(crate::lower::lower_attribute_with(&child, attr_policy)?);
             }
             K::ERROR => {
                 return Err(lower_error(&child));
@@ -574,7 +572,7 @@ impl ScopeBuilder {
         let mut seen = 0usize;
         self.entries.iter().position(|(key, _)| match key {
             Some(EntryKey::Name(existing)) => existing == name,
-            Some(EntryKey::TypeSeat(_)) => false,
+            Some(EntryKey::TypeSlot(_)) => false,
             None => {
                 seen += 1;
                 pos == Some(seen - 1)
@@ -582,9 +580,9 @@ impl ScopeBuilder {
         })
     }
 
-    fn find_type_seat(&self, seat: &tomet_ast::TypeSeat) -> Option<usize> {
+    fn find_type_slot(&self, slot: &tomet_ast::TypeSlot) -> Option<usize> {
         self.entries.iter().position(
-            |(key, _)| matches!(key, Some(EntryKey::TypeSeat(existing)) if existing == seat),
+            |(key, _)| matches!(key, Some(EntryKey::TypeSlot(existing)) if existing == slot),
         )
     }
 
@@ -617,12 +615,12 @@ impl ScopeBuilder {
         self.seen_named = true;
         let existing = match &key {
             EntryKey::Name(name) => self.find_name(name),
-            EntryKey::TypeSeat(seat) => self.find_type_seat(seat),
+            EntryKey::TypeSlot(slot) => self.find_type_slot(slot),
         };
         if let Some(idx) = existing {
             let display = match &key {
                 EntryKey::Name(name) => format_path(prefix, name),
-                EntryKey::TypeSeat(seat) => format_path(prefix, &seat.to_string()),
+                EntryKey::TypeSlot(slot) => format_path(prefix, &slot.to_string()),
             };
             return Err(match self.entries[idx].1 {
                 SlotValue::Value { .. } => duplicate_key_error(offset, &display),
@@ -709,7 +707,7 @@ impl ScopeBuilder {
             };
             match key {
                 Some(EntryKey::Name(name)) => TupleEntry::named(name, value),
-                Some(EntryKey::TypeSeat(seat)) => TupleEntry::type_seat(seat, value),
+                Some(EntryKey::TypeSlot(slot)) => TupleEntry::type_slot(slot, value),
                 None => TupleEntry::unnamed(value),
             }
         });
@@ -866,8 +864,8 @@ fn lower_scope_entry(
             path_prefix.push(name.clone());
             (name, next)
         }
-        EntryPath::Single(EntryKey::TypeSeat(_)) => {
-            unreachable!("scopes never have type-seat heads")
+        EntryPath::Single(EntryKey::TypeSlot(_)) => {
+            unreachable!("scopes never have type-slot heads")
         }
         EntryPath::Segments(segs) => {
             let first = segs[0].clone();
@@ -941,8 +939,8 @@ pub(crate) fn scope_head_segments(node: &SyntaxNode) -> Result<Vec<String>> {
     Ok(match path {
         EntryPath::Single(EntryKey::Name(name)) => vec![name],
         EntryPath::Segments(segs) => segs,
-        EntryPath::Single(EntryKey::TypeSeat(_)) => {
-            unreachable!("scopes never have type-seat heads")
+        EntryPath::Single(EntryKey::TypeSlot(_)) => {
+            unreachable!("scopes never have type-slot heads")
         }
     })
 }
@@ -1045,11 +1043,11 @@ pub(crate) fn lower_map_entry_path(
         if policy.rejects_non_data() {
             return Err(err(
                 usize::from(slot_node.text_range().start()),
-                NotDataReason::TypeSeatKey.describe(),
+                NotDataReason::TypeSlotKey.describe(),
             ));
         }
-        Some(EntryPath::Single(EntryKey::TypeSeat(
-            crate::interp::lower_type_seat(&slot_node)?,
+        Some(EntryPath::Single(EntryKey::TypeSlot(
+            crate::expr::lower_type_slot(&slot_node)?,
         )))
     } else {
         if key_tokens.iter().any(|t| t.kind() == K::DOLLAR) {
@@ -1108,7 +1106,7 @@ fn check_non_data_node(n: &SyntaxNode, policy: DataPolicy) -> Result<()> {
             NotDataReason::Blocks.describe(),
         )),
         K::EXPR => {
-            if let Some(msg) = policy.interp_error() {
+            if let Some(msg) = policy.expr_error() {
                 return Err(err(usize::from(n.text_range().start()), msg));
             }
             Ok(())
@@ -1128,7 +1126,7 @@ fn check_non_data_node(n: &SyntaxNode, policy: DataPolicy) -> Result<()> {
                     CstSlotMark::TypeSlot => {
                         return Err(err(
                             usize::from(slot.text_range().start()),
-                            NotDataReason::TypeSeat.describe(),
+                            NotDataReason::TypeSlot.describe(),
                         ));
                     }
                     CstSlotMark::Label => {}
@@ -1245,7 +1243,7 @@ fn lower_single_value_from_children(
                 }
                 K::EXPR => {
                     check_non_data_node(n, policy)?;
-                    return Ok(Value::Interp(crate::interp::lower_interpolation(n)?));
+                    return Ok(Value::Expr(crate::expr::lower_expr(n)?));
                 }
                 // A bare `(a, b)` or `(a, k: v)` is a tuple: a value has no infix
                 // arithmetic, so no parenthesis here can group anything.
@@ -1403,7 +1401,7 @@ pub fn resolve_call(name: &str, args: Tuple) -> std::result::Result<Value, Strin
         "string" => construct_string(&args),
         "int" => construct_int(&args),
         "float" => construct_float(&args),
-        _ => Ok(Value::Call(name.to_string(), args)),
+        _ => Ok(Value::Constructor(name.to_string(), args)),
     }
 }
 

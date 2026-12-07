@@ -1,4 +1,4 @@
-use tomet_ast::{Data, Declaration, ElementView, Name, Tuple, Value};
+use tomet_ast::{Data, Attribute, ElementView, Name, Tuple, Value};
 use tomet_scalar::Scalar;
 use tomet_semantics_core::{Slots, TupleView};
 use tomet_tree::ValueExt;
@@ -141,14 +141,14 @@ pub fn element_args_view_in<'a>(
 }
 
 /// Arguments view for a declaration: `::kind(config, 2)` views `kind` and `version`.
-pub fn declaration_args_view(declaration: &Declaration) -> Option<TupleView<'_, 'static>> {
+pub fn declaration_args_view(declaration: &Attribute) -> Option<TupleView<'_, 'static>> {
     declaration_args_view_in(declaration, &Bindings::default())
 }
 
 /// [`declaration_args_view`], plus the positional slots the `::attribute` entry in scope
 /// declares.
 pub fn declaration_args_view_in<'a>(
-    declaration: &'a Declaration,
+    declaration: &'a Attribute,
     bindings: &Bindings,
 ) -> Option<TupleView<'a, 'static>> {
     args_view_in(
@@ -224,7 +224,7 @@ mod tests {
     fn kind_and_use_take_an_optional_version_after_the_name() {
         // `::kind(name, 2)` is two bare entries; `::kind(name)` is one scalar.
         for (name, name_key) in [("kind", "kind"), ("use", "target")] {
-            let mut decl = tomet_tree::declaration_new(name);
+            let mut decl = tomet_tree::attribute_new(name);
             decl.data.args = Some(Tuple::from_unnamed([s("deck"), i(2)]));
             let view = declaration_args_view(&decl).unwrap();
             assert_eq!(view.get(name_key), Some(&s("deck")), "::{name}(deck, 2)");
@@ -272,7 +272,7 @@ mod tests {
             "tomet#name(\"vault.config.tmt\")",
             "\"vault.config.tmt\"",
         ] {
-            let doc = tomet_ast_parser::parse_file(&format!("a @term({written}) b\n"))
+            let doc = tomet_ast_parser::parse_document(&format!("a @term({written}) b\n"))
                 .expect("a mention parses");
             let mut target = None;
             tomet_tree::for_each_element(&doc, |el| {
@@ -422,7 +422,7 @@ mod tests {
   )
 )
 "#;
-        let vocab_doc = tomet_ast_parser::parse_file(vocab_src).expect("valid vocabulary");
+        let vocab_doc = tomet_ast_parser::parse_document(vocab_src).expect("valid vocabulary");
         let vocab = Vocabulary::from_file(&vocab_doc).expect("parsed vocabulary");
         let mut bindings = Bindings::default();
         bindings.used.insert("deck".to_string(), vocab);

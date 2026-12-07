@@ -3,8 +3,8 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use tomet_ast::File;
-use tomet_ast_parser::parse_file;
+use tomet_ast::Document;
+use tomet_ast_parser::parse_document;
 use tomet_config::PrinterConfig;
 use tomet_indexer::{collect_tm_files_with_config, is_excluded_by_config};
 use tomet_load_config::find_config_file;
@@ -41,8 +41,8 @@ impl Default for RefactorOptions {
     }
 }
 
-/// Applies configured refactoring transformations to a parsed [`File`].
-pub fn refactor_file(doc: &mut File, config: &PrinterConfig, options: &RefactorOptions) -> usize {
+/// Applies configured refactoring transformations to a parsed [`Document`].
+pub fn refactor_file(doc: &mut Document, config: &PrinterConfig, options: &RefactorOptions) -> usize {
     let mut total_changes = 0;
 
     if options.url_to_macros {
@@ -68,7 +68,7 @@ pub fn refactor_file(doc: &mut File, config: &PrinterConfig, options: &RefactorO
 
 /// Refactors source text, returning the transformed and formatted text alongside the changes count.
 ///
-/// **Lossy: this drops comments.** It parses to a `File` and prints
+/// **Lossy: this drops comments.** It parses to a `Document` and prints
 /// the whole file back, and `tomet_ast` has no comment node at all --
 /// `//` and `/* */` exist in the source text and nowhere in the tree, so
 /// anything that round-trips through the AST loses them. Measured, not
@@ -85,7 +85,7 @@ pub fn refactor_source(
     config: &PrinterConfig,
     options: &RefactorOptions,
 ) -> anyhow::Result<(String, usize)> {
-    let mut doc = parse_file(src).map_err(|e| anyhow::anyhow!("parse error: {e}"))?;
+    let mut doc = parse_document(src).map_err(|e| anyhow::anyhow!("parse error: {e}"))?;
     let changes = refactor_file(&mut doc, config, options);
 
     Ok((document_to_tm_with_config(&doc, config), changes))

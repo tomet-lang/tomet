@@ -54,7 +54,7 @@ inline: (x: 1, y: 2)
     assert_eq!(doc.as_str(), src);
     assert_eq!(doc.to_string(), src);
 
-    // Rejects expressions, type seats, holes, block content, duplicate keys, conflicts, bare root values.
+    // Rejects expressions, type slots, holes, block content, duplicate keys, conflicts, bare root values.
     for invalid in [
         "a: $(var)\n",
         "a: <$string>\n",

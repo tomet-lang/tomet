@@ -5,7 +5,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use tomet_ast::{Block, File, Tuple, TupleEntry, Value};
+use tomet_ast::{Block, Document, Tuple, TupleEntry, Value};
 use tomet_config::{FieldConfig, PrinterConfig};
 use tomet_expr::{
     CacheRequest, DirRef, DocRef, EvalError, EvalValue, PreparedBlocks, Resolver, typed_value,
@@ -27,7 +27,7 @@ use tomet_type::{Kind, Type};
 ///  | reading it is an error and a typo cannot turn into an answer of "no".
 ///
 /// Keys the document writes without declaring them are kept as written.
-pub fn typed_meta(config: &PrinterConfig, doc: &File, doc_ref: &DocRef) -> EvalValue {
+pub fn typed_meta(config: &PrinterConfig, doc: &Document, doc_ref: &DocRef) -> EvalValue {
     let written = match tomet_declaration::document_meta(doc) {
         Some(Value::Tuple(tuple)) => tuple,
         _ => Tuple::new(),
@@ -124,13 +124,13 @@ fn typed(field: &FieldConfig, value: Option<(&Value, &DocRef)>) -> EvalValue {
 /// a half-rewritten one when `$(#intro)` is resolved.
 pub struct Overlay<'a> {
     pub path: DocRef,
-    pub snapshot: Arc<File>,
+    pub snapshot: Arc<Document>,
     pub meta: EvalValue,
     pub inner: &'a dyn Resolver,
 }
 
 impl Resolver for Overlay<'_> {
-    fn document(&self, doc: &DocRef) -> Result<Arc<File>, String> {
+    fn document(&self, doc: &DocRef) -> Result<Arc<Document>, String> {
         if *doc == self.path {
             Ok(self.snapshot.clone())
         } else {
@@ -195,7 +195,7 @@ mod tests {
 ";
 
     fn meta_of(src: &str) -> EvalValue {
-        let doc = tomet_ast_parser::parse_file(src).unwrap();
+        let doc = tomet_ast_parser::parse_document(src).unwrap();
         typed_meta(&config(SETTINGS), &doc, &DocRef("a.tmt".into()))
     }
 
@@ -321,7 +321,7 @@ mod tests {
             .unwrap()
             .with_source("b.tmt", "::meta(title: B)\n")
             .unwrap();
-        let rewritten = Arc::new(tomet_ast_parser::parse_file("::meta(title: mine)\n").unwrap());
+        let rewritten = Arc::new(tomet_ast_parser::parse_document("::meta(title: mine)\n").unwrap());
         let overlay = Overlay {
             path: DocRef("a.tmt".into()),
             snapshot: rewritten.clone(),
@@ -350,7 +350,7 @@ mod tests {
             "whoami",
             EvalValue::Scalar(Scalar::Text("alice".into())),
         );
-        let snapshot = Arc::new(tomet_ast_parser::parse_file("hello\n").unwrap());
+        let snapshot = Arc::new(tomet_ast_parser::parse_document("hello\n").unwrap());
         let overlay = Overlay {
             path: DocRef("a.tmt".into()),
             snapshot,
@@ -375,7 +375,7 @@ mod tests {
             "::field(\n  url.wiki: (type: list)\n  url.meta.created: (type: datetime, format: rfc3339)\n  url.rev: (type: version)\n)\n",
         );
         let typed_of = |src: &str| {
-            let doc = tomet_ast_parser::parse_file(src).unwrap();
+            let doc = tomet_ast_parser::parse_document(src).unwrap();
             typed_meta(&cfg, &doc, &DocRef("a.tmt".into()))
         };
 

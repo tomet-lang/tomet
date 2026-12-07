@@ -12,7 +12,7 @@
 
 use std::collections::HashMap;
 
-use tomet_ast::{File, TypeSeat};
+use tomet_ast::{Document, TypeSlot};
 use tomet_expr::{DocRef, EvalContext, EvalValue, NoResolver, OwnNames, evaluate_type};
 use tomet_scalar::Scalar;
 use tomet_semantics_core::admits_default;
@@ -22,9 +22,9 @@ use crate::Diagnostic;
 /// Reports every type seat of `doc` that is not where it may be or is not a type: outside a
 /// blueprint, all of them; inside one, the seats whose type does not evaluate or whose written
 /// `default` is not of the type.
-pub fn check_type_seats(doc: &File, errors: &mut Vec<Diagnostic>) {
+pub fn check_type_seats(doc: &Document, errors: &mut Vec<Diagnostic>) {
     let blueprint = tomet_declaration::is_blueprint(doc);
-    tomet_tree::for_each_type_seat(doc, |seat| {
+    tomet_tree::for_each_type_slot(doc, |seat| {
         if !blueprint {
             errors.push(Diagnostic::TypeSeatOutsideBlueprint {
                 seat: seat.to_string(),
@@ -41,22 +41,22 @@ pub fn check_type_seats(doc: &File, errors: &mut Vec<Diagnostic>) {
 }
 
 /// Reports every type seat in a non-blueprint `.ctmt` file as [`Diagnostic::TypeSeatOutsideBlueprint`].
-pub fn check_ctmt_type_seats(doc: &File<tomet_ast::Value>, errors: &mut Vec<Diagnostic>) {
-    let mut report = |seat: &TypeSeat| {
+pub fn check_ctmt_type_seats(doc: &Document<tomet_ast::Value>, errors: &mut Vec<Diagnostic>) {
+    let mut report = |seat: &TypeSlot| {
         errors.push(Diagnostic::TypeSeatOutsideBlueprint {
             seat: seat.to_string(),
             span: seat.span,
         });
     };
     for decl in &doc.header {
-        tomet_tree::for_each_type_seat_in_declaration(decl, &mut report);
+        tomet_tree::for_each_type_slot_in_attribute(decl, &mut report);
     }
-    tomet_tree::for_each_type_seat_in_value(&doc.body, &mut report);
+    tomet_tree::for_each_type_slot_in_value(&doc.body, &mut report);
 }
 
 /// What is wrong with the type `seat` is written as, or `None` when nothing is, or when it cannot
 /// be told from the text alone.
-fn problem_with(seat: &TypeSeat) -> Option<String> {
+fn problem_with(seat: &TypeSlot) -> Option<String> {
     if !tomet_expr::reaches_outside(&seat.expr, &OwnNames::default()).is_empty() {
         return None;
     }
@@ -90,14 +90,14 @@ mod tests {
             "::kind(blueprint)\n\n<$list(string, default: (\"a\",))>\n",
             "::kind(blueprint)\n\n<$list(string, default: (\"a\"))>\n",
         ] {
-            let file = tomet_ast_parser::parse_file(src).unwrap();
+            let file = tomet_ast_parser::parse_document(src).unwrap();
             let mut errors = Vec::new();
             check_type_seats(&file, &mut errors);
             assert!(errors.is_empty(), "{src}: {errors:?}");
         }
 
         let bad_src = "::kind(blueprint)\n\n<$list(int, default: (1, \"b\"))>\n";
-        let file = tomet_ast_parser::parse_file(bad_src).unwrap();
+        let file = tomet_ast_parser::parse_document(bad_src).unwrap();
         let mut errors = Vec::new();
         check_type_seats(&file, &mut errors);
         assert!(

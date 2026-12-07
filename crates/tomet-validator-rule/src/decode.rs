@@ -24,7 +24,7 @@ pub fn decode_rule_args(connect: &Connect) -> Option<RuleArgs> {
     let items_tuple = match allow_value {
         Value::Tuple(t) if t.has_no_named() => t,
         // `enum(...)` is written the same way, but means nothing of its own yet.
-        Value::Call(callee, t) if callee == "enum" && t.has_no_named() => t,
+        Value::Constructor(callee, t) if callee == "enum" && t.has_no_named() => t,
         _ => return None,
     };
     let mut allow = Vec::with_capacity(items_tuple.len());
@@ -59,7 +59,7 @@ mod tests {
     use tomet_span::Span;
 
     fn parse_connect(src: &str) -> Connect {
-        let doc = tomet_ast_parser::parse_file(src).expect("valid Tomet source");
+        let doc = tomet_ast_parser::parse_document(src).expect("valid Tomet source");
         let el = match &doc.body[0] {
             tomet_ast::Block::Element(el) => el,
             other => panic!("expected an element, got {other:?}"),

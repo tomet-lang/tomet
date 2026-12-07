@@ -81,10 +81,10 @@ fn parse_table_rows_inline(inlines: &[Inline]) -> Vec<TableRow> {
                     current_cell.push(Inline::Element(el.clone()));
                 }
             }
-            Inline::Interp(interp) => {
+            Inline::Expr(interp) => {
                 if in_cell {
                     flush_text(&mut current_cell, &mut current_text_buf);
-                    current_cell.push(Inline::Interp(interp.clone()));
+                    current_cell.push(Inline::Expr(interp.clone()));
                 }
             }
             Inline::Hole(hole) => {
@@ -93,10 +93,10 @@ fn parse_table_rows_inline(inlines: &[Inline]) -> Vec<TableRow> {
                     current_cell.push(Inline::Hole(hole.clone()));
                 }
             }
-            Inline::TypeSeat(seat) => {
+            Inline::TypeSlot(seat) => {
                 if in_cell {
                     flush_text(&mut current_cell, &mut current_text_buf);
-                    current_cell.push(Inline::TypeSeat(seat.clone()));
+                    current_cell.push(Inline::TypeSlot(seat.clone()));
                 }
             }
         }

@@ -57,7 +57,7 @@ fn a_repeated_standard_declaration_says_where_the_first_is() {
 /// two rules.
 #[test]
 fn a_vocabularys_singleton_is_enforced_too() {
-    let vocab = tomet_ast_parser::parse_file(
+    let vocab = tomet_ast_parser::parse_document(
         "::kind(vocabulary)\n::vocabulary(deck)\n\n::element(spread: (singleton: true))\n",
     )
     .expect("vocabulary parses");

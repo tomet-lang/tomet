@@ -1,6 +1,6 @@
 //! Changes to the text of a document that must leave the document as it is.
 
-use tomet_ast_parser::parse_file;
+use tomet_ast_parser::parse_document;
 use tomet_cst::{SyntaxKind as K, SyntaxNode};
 
 /// A change to the text: the range it replaces, and what it puts there.
@@ -28,7 +28,7 @@ where
 /// the result does not parse to `File` the text did: only white space is meant to change, and that
 /// is checked, not assumed.
 pub(crate) fn apply_keeping_the_document(text: &str, edits: Vec<Edit>) -> Option<String> {
-    apply_keeping(text, edits, parse_file)
+    apply_keeping(text, edits, parse_document)
 }
 
 /// The leading white space of the line that `at` is on.

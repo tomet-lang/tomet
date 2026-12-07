@@ -1,22 +1,22 @@
-//! Type seats (`<$type(args)>`), read by `parse_file` like any other syntax. See the `TypeSeat`
+//! Type seats (`<$type(args)>`), read by `parse_document` like any other syntax. See the `TypeSlot`
 //! node of `tomet-ast`.
 
-use super::interpolation::describe;
+use super::expr::describe;
 use super::*;
-use tomet_ast::TypeSeat;
+use tomet_ast::TypeSlot;
 
 /// The one block-level seat of a document.
-fn block_seat(src: &str) -> TypeSeat {
-    let doc = parse_file(src).unwrap();
+fn block_seat(src: &str) -> TypeSlot {
+    let doc = parse_document(src).unwrap();
     match <[Block; 1]>::try_from(doc.body).expect("one block") {
-        [Block::TypeSeat(seat)] => seat,
-        [other] => panic!("expected one type seat, got {other:?}"),
+        [Block::TypeSlot(seat)] => seat,
+        [other] => panic!("expected one type slot, got {other:?}"),
     }
 }
 
 /// The one paragraph's inline run of a document.
 fn inlines(src: &str) -> Vec<Inline> {
-    let doc = parse_file(src).unwrap();
+    let doc = parse_document(src).unwrap();
     match <[Block; 1]>::try_from(doc.body).expect("one block") {
         [Block::Paragraph(p)] => p.content,
         [other] => panic!("expected one paragraph, got {other:?}"),
@@ -24,12 +24,12 @@ fn inlines(src: &str) -> Vec<Inline> {
 }
 
 /// The type a seat holds, as a span-free string.
-fn written(seat: &TypeSeat) -> String {
+fn written(seat: &TypeSlot) -> String {
     describe(&seat.expr)
 }
 
 fn error_of(src: &str) -> String {
-    parse_file(src)
+    parse_document(src)
         .expect_err(&format!("{src:?} is refused"))
         .message
 }
@@ -120,8 +120,8 @@ fn a_greater_than_in_the_arguments_does_not_end_the_seat() {
 #[test]
 fn a_block_seat_spans_the_box() {
     let src = "text\n\n<$list(string)>\n";
-    let doc = parse_file(src).unwrap();
-    let Some(Block::TypeSeat(seat)) = doc.body.last() else {
+    let doc = parse_document(src).unwrap();
+    let Some(Block::TypeSlot(seat)) = doc.body.last() else {
         panic!("expected a seat, got {:?}", doc.body);
     };
     assert!(seat.span.exact_eq(&Span::new(6, 21)));
@@ -138,9 +138,9 @@ fn a_seat_sits_in_running_text() {
     let items = inlines("id: <$uuid> and <$date(default: auto)> end");
     let [
         Inline::Text(a),
-        Inline::TypeSeat(first),
+        Inline::TypeSlot(first),
         Inline::Text(b),
-        Inline::TypeSeat(second),
+        Inline::TypeSlot(second),
         Inline::Text(c),
     ] = items.as_slice()
     else {
@@ -159,7 +159,7 @@ fn a_seat_sits_in_running_text() {
     let items = inlines("<$uuid> is the id");
     assert!(matches!(
         items.as_slice(),
-        [Inline::TypeSeat(_), Inline::Text(_)]
+        [Inline::TypeSlot(_), Inline::Text(_)]
     ));
 }
 
@@ -167,7 +167,7 @@ fn a_seat_sits_in_running_text() {
 fn a_seat_takes_no_content_after_it() {
     // `<$x>[t]` is a seat and the text `[t]`.
     let items = inlines("<$x>[t]");
-    let [Inline::TypeSeat(seat), Inline::Text(text)] = items.as_slice() else {
+    let [Inline::TypeSlot(seat), Inline::Text(text)] = items.as_slice() else {
         panic!("expected a seat and text, got {items:?}");
     };
     assert_eq!(written(seat), "Identifier(x)");
@@ -176,7 +176,7 @@ fn a_seat_takes_no_content_after_it() {
     for after in ["{a: 1}", "#(id)", "(a)"] {
         let items = inlines(&format!("<$x>{after}"));
         assert!(
-            matches!(items.as_slice(), [Inline::TypeSeat(_), Inline::Text(t)] if t.value == after),
+            matches!(items.as_slice(), [Inline::TypeSlot(_), Inline::Text(t)] if t.value == after),
             "{after:?}: {items:?}"
         );
     }
@@ -184,89 +184,89 @@ fn a_seat_takes_no_content_after_it() {
 
 #[test]
 fn a_seat_sits_where_a_value_goes() {
-    let doc = parse_file("@card(<$date>)\n").unwrap();
+    let doc = parse_document("@card(<$date>)\n").unwrap();
     let [Block::Element(card)] = doc.body.as_slice() else {
         panic!("expected one element, got {:?}", doc.body);
     };
-    let Some(Value::TypeSeat(seat)) = card.data.args.as_ref().and_then(|a| a.nth_unnamed(0)) else {
+    let Some(Value::TypeSlot(seat)) = card.data.args.as_ref().and_then(|a| a.nth_unnamed(0)) else {
         panic!("expected a seat as the argument, got {:?}", card.data.args);
     };
     assert_eq!(written(seat), "Identifier(date)");
 
-    let doc = parse_file("@card(created: <$date(default: auto)>, n: <$int>)\n").unwrap();
+    let doc = parse_document("@card(created: <$date(default: auto)>, n: <$int>)\n").unwrap();
     let [Block::Element(card)] = doc.body.as_slice() else {
         panic!("expected one element, got {:?}", doc.body);
     };
     let Some(args) = &card.data.args else {
         panic!("expected named arguments, got {:?}", card.data.args);
     };
-    assert!(matches!(args.get("created"), Some(Value::TypeSeat(_))));
-    assert!(matches!(args.get("n"), Some(Value::TypeSeat(_))));
+    assert!(matches!(args.get("created"), Some(Value::TypeSlot(_))));
+    assert!(matches!(args.get("n"), Some(Value::TypeSlot(_))));
 
     // In a sequence and in a value group's pair.
-    let doc = parse_file("@card((<$int>, <$string>)){ tags: <$list(string)> }\n").unwrap();
+    let doc = parse_document("@card((<$int>, <$string>)){ tags: <$list(string)> }\n").unwrap();
     let [Block::Element(card)] = doc.body.as_slice() else {
         panic!("expected one element, got {:?}", doc.body);
     };
     let Some(Value::Tuple(items)) = card.data.args.as_ref().and_then(|a| a.nth_unnamed(0)) else {
         panic!("expected a sequence, got {:?}", card.data.args);
     };
-    assert!(items.unnamed().all(|v| matches!(v, Value::TypeSeat(_))));
-    let Some(Group(entries)) = &card.data.value else {
+    assert!(items.unnamed().all(|v| matches!(v, Value::TypeSlot(_))));
+    let Some(MetaGroup(entries)) = &card.data.meta else {
         panic!("expected a value group");
     };
-    assert!(matches!(&entries[0], tomet_ast::Entry::Pair(k, Value::TypeSeat(_)) if k == "tags"));
+    assert!(matches!(&entries[0], tomet_ast::Entry::Pair(k, Value::TypeSlot(_)) if k == "tags"));
 }
 
 #[test]
 fn a_seat_sits_in_the_content_of_an_element() {
-    let doc = parse_file("@card[ <$string> ]\n").unwrap();
+    let doc = parse_document("@card[ <$string> ]\n").unwrap();
     let [Block::Element(card)] = doc.body.as_slice() else {
         panic!("expected one element, got {:?}", doc.body);
     };
     // Alone on its line inside the group, it is a block; `[ <$string> ]` is one line of text.
     let content = card.content.as_deref().unwrap();
     assert!(
-        matches!(content, [Block::TypeSeat(_)])
-            || matches!(content, [Block::Paragraph(p)] if matches!(p.content.as_slice(), [Inline::TypeSeat(_)])),
+        matches!(content, [Block::TypeSlot(_)])
+            || matches!(content, [Block::Paragraph(p)] if matches!(p.content.as_slice(), [Inline::TypeSlot(_)])),
         "{content:?}"
     );
 
-    let doc = parse_file("@card[\n  <$string>\n\n  more <$int>\n]\n").unwrap();
+    let doc = parse_document("@card[\n  <$string>\n\n  more <$int>\n]\n").unwrap();
     let [Block::Element(card)] = doc.body.as_slice() else {
         panic!("expected one element, got {:?}", doc.body);
     };
     let content = card.content.as_deref().unwrap();
-    assert!(matches!(content[0], Block::TypeSeat(_)), "{content:?}");
+    assert!(matches!(content[0], Block::TypeSlot(_)), "{content:?}");
     assert!(matches!(&content[1], Block::Paragraph(_)));
 }
 
 #[test]
 fn a_seat_in_a_heading_title_is_inline() {
     for src in ["=[ <$string> ]\n", "= <$string>\n"] {
-        let doc = parse_file(src).unwrap();
+        let doc = parse_document(src).unwrap();
         let [Block::Section(sec)] = doc.body.as_slice() else {
             panic!("expected a section, got {:?}", doc.body);
         };
         assert!(
-            matches!(sec.title.as_slice(), [Inline::TypeSeat(seat)] if written(seat) == "Identifier(string)"),
+            matches!(sec.title.as_slice(), [Inline::TypeSlot(seat)] if written(seat) == "Identifier(string)"),
             "{src:?}: {:?}",
             sec.title
         );
     }
-    let doc = parse_file("== Name: <$string(default: none)>\n").unwrap();
+    let doc = parse_document("== Name: <$string(default: none)>\n").unwrap();
     let [Block::Section(sec)] = doc.body.as_slice() else {
         panic!("expected a section");
     };
     assert!(matches!(
         sec.title.as_slice(),
-        [Inline::Text(_), Inline::TypeSeat(_)]
+        [Inline::Text(_), Inline::TypeSlot(_)]
     ));
 }
 
 #[test]
 fn a_seat_in_a_list_item_is_inline() {
-    let doc = parse_file("- <$int>\n- name <$string>\n").unwrap();
+    let doc = parse_document("- <$int>\n- name <$string>\n").unwrap();
     let [Block::List(list)] = doc.body.as_slice() else {
         panic!("expected a list, got {:?}", doc.body);
     };
@@ -277,10 +277,10 @@ fn a_seat_in_a_list_item_is_inline() {
                 seats += p
                     .content
                     .iter()
-                    .filter(|i| matches!(i, Inline::TypeSeat(_)))
+                    .filter(|i| matches!(i, Inline::TypeSlot(_)))
                     .count();
             }
-            if matches!(block, Block::TypeSeat(_)) {
+            if matches!(block, Block::TypeSlot(_)) {
                 seats += 1;
             }
         }
@@ -288,11 +288,11 @@ fn a_seat_in_a_list_item_is_inline() {
     assert_eq!(seats, 2);
 }
 
-/// How many type seats `parse_file` finds anywhere in `src`.
+/// How many type slots `parse_document` finds anywhere in `src`.
 fn seats_in(src: &str) -> usize {
-    let doc = parse_file(src).unwrap();
+    let doc = parse_document(src).unwrap();
     let mut count = 0;
-    tomet_tree::for_each_type_seat(&doc, |_| count += 1);
+    tomet_tree::for_each_type_slot(&doc, |_| count += 1);
     count
 }
 
@@ -317,11 +317,11 @@ fn a_seat_is_found_wherever_content_goes() {
 
 #[test]
 fn a_seat_is_not_an_element_nor_a_hole_nor_an_interpolation() {
-    let doc = parse_file("<$meta>\n\n<$list(string)>\n").unwrap();
+    let doc = parse_document("<$meta>\n\n<$list(string)>\n").unwrap();
     let (mut elements, mut holes, mut interps) = (0, 0, 0);
     tomet_tree::for_each_element(&doc, |_| elements += 1);
     tomet_tree::for_each_hole(&doc, |_| holes += 1);
-    tomet_tree::for_each_interpolation(&doc, |_| interps += 1);
+    tomet_tree::for_each_expr(&doc, |_| interps += 1);
     assert_eq!((elements, holes, interps), (0, 0, 0));
     assert_eq!(seats_in("<$meta>\n\n<$list(string)>\n"), 2);
 }
@@ -340,9 +340,9 @@ fn what_is_not_a_seat_is_text() {
         "<$x#(id)>",
         "<$x(a)(b)>",
     ] {
-        let doc = parse_file(src).unwrap_or_else(|e| panic!("`{src}` is never an error: {e}"));
+        let doc = parse_document(src).unwrap_or_else(|e| panic!("`{src}` is never an error: {e}"));
         let mut seats = 0;
-        tomet_tree::for_each_type_seat(&doc, |_| seats += 1);
+        tomet_tree::for_each_type_slot(&doc, |_| seats += 1);
         assert_eq!(seats, 0, "`{src}` has no seat");
     }
     // Escaped, a seat is text.
@@ -358,9 +358,9 @@ fn what_is_not_a_seat_is_text() {
 #[test]
 fn a_seat_whose_paren_does_not_close_is_an_error_and_not_text() {
     for src in ["<$x(a>", "<$x(", "<$x(\"a>", "x <$x(a> y", "@a(<$x(a>)"] {
-        assert!(parse_file(src).is_err(), "`{src}` is an error");
+        assert!(parse_document(src).is_err(), "`{src}` is an error");
     }
-    assert!(parse_file("$x(a").is_err(), "the same text without the `<`");
+    assert!(parse_document("$x(a").is_err(), "the same text without the `<`");
 }
 
 #[test]
@@ -371,7 +371,7 @@ fn a_hole_and_a_name_tag_stay_what_they_were() {
         .map(|i| match i {
             Inline::Text(_) => "text",
             Inline::Hole(_) => "hole",
-            Inline::TypeSeat(_) => "seat",
+            Inline::TypeSlot(_) => "seat",
             other => panic!("unexpected {other:?}"),
         })
         .collect();
@@ -385,7 +385,7 @@ fn a_seat_that_is_not_a_type_is_refused_and_says_what_it_holds() {
     for src in ["<$true>", "<$none>", "<$false(a)>"] {
         let message = error_of(src);
         assert!(
-            message.contains("a type seat holds a type"),
+            message.contains("a type slot holds a type"),
             "{src:?}: {message}"
         );
     }
@@ -401,9 +401,9 @@ fn arguments_that_are_not_an_expression_are_refused() {
 #[test]
 fn a_seat_is_no_entry_of_a_value_group() {
     let message = error_of("@card(){ <$x> }\n");
-    assert!(message.contains("type seat"), "{message}");
+    assert!(message.contains("type slot"), "{message}");
     let message = error_of("@card(){\n  <$x>\n}\n");
-    assert!(message.contains("type seat"), "{message}");
+    assert!(message.contains("type slot"), "{message}");
 }
 
 #[test]
@@ -412,17 +412,17 @@ fn a_seat_in_a_value_file_is_a_value() {
     let Value::Tuple(entries) = value else {
         panic!("expected a tuple");
     };
-    assert!(matches!(entries.get("a"), Some(Value::TypeSeat(_))));
+    assert!(matches!(entries.get("a"), Some(Value::TypeSlot(_))));
     assert!(matches!(
         entries.get("b"),
-        Some(Value::Tuple(items)) if items.len() == 1 && matches!(items.nth_unnamed(0), Some(Value::TypeSeat(_)))
+        Some(Value::Tuple(items)) if items.len() == 1 && matches!(items.nth_unnamed(0), Some(Value::TypeSlot(_)))
     ));
 
-    let file = parse_data_file("::kind(blueprint)\n\ncreated: <$date(default: auto)>\n").unwrap();
+    let file = parse_data_document("::kind(blueprint)\n\ncreated: <$date(default: auto)>\n").unwrap();
     let Value::Tuple(entries) = &file.body else {
         panic!("expected a tuple");
     };
-    let Some(Value::TypeSeat(seat)) = entries.get("created") else {
+    let Some(Value::TypeSlot(seat)) = entries.get("created") else {
         panic!("expected a seat, got {:?}", entries.get("created"));
     };
     // Its place is in the file, not in the body.
@@ -466,7 +466,7 @@ fn list_seats_with_sequence_defaults() {
 #[test]
 fn unclosed_type_seat_paren_is_refused() {
     for src in ["<$x(a>", "<$x(", "<$x(\"a>"] {
-        assert!(parse_file(src).is_err(), "{src:?} must be refused");
+        assert!(parse_document(src).is_err(), "{src:?} must be refused");
     }
 }
 
@@ -479,17 +479,17 @@ fn type_seat_as_tuple_entry_key_lowers_and_rejects_duplicates() {
     assert_eq!(tuple.len(), 1);
     let entry = tuple.nth(0).unwrap();
     assert_eq!(
-        entry.type_seat_key().map(|s| s.to_string()).as_deref(),
+        entry.type_slot_key().map(|s| s.to_string()).as_deref(),
         Some("<$string>")
     );
     assert!(matches!(
         entry.value(),
-        Value::TypeSeat(seat) if seat.to_string() == "<$int>"
+        Value::TypeSlot(seat) if seat.to_string() == "<$int>"
     ));
 
-    // Duplicate type seat key is rejected.
+    // Duplicate type slot key is rejected.
     assert!(crate::parse_value("(<$string>: 1, <$string>: 2)").is_err());
 
     // Type seat key in a `{...}` group is rejected.
-    assert!(parse_file("@card{ <$string>: 1 }\n").is_err());
+    assert!(parse_document("@card{ <$string>: 1 }\n").is_err());
 }

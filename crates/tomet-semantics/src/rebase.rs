@@ -10,7 +10,7 @@
 //! other place a link target is respelled: `tomet-convert`, which points a `tmt:` link at the
 //! file another document is exported to.
 
-use tomet_ast::{Block, Element, File, Value};
+use tomet_ast::{Block, Element, Document, Value};
 use tomet_scalar::Scalar;
 use tomet_span::Span;
 use tomet_tree::for_each_element_mut;
@@ -29,7 +29,7 @@ pub fn rebase_relative_links(blocks: Vec<Block>, from: &str, to: &str) -> Vec<Bl
     if from_dir == to_dir {
         return blocks;
     }
-    let mut holder = File::new(Vec::new(), blocks, Span::default());
+    let mut holder = Document::new(Vec::new(), blocks, Span::default());
     for_each_element_mut(&mut holder, |element| {
         let Some((_, target)) = link_target_of(element.as_view()) else {
             return;
@@ -134,7 +134,7 @@ mod tests {
          A file @file(./src/lib.rs) and @embed(./img/b.png).\n";
 
     fn targets(blocks: &[Block]) -> Vec<String> {
-        let mut doc = File::new(Vec::new(), blocks.to_vec(), Span::default());
+        let mut doc = Document::new(Vec::new(), blocks.to_vec(), Span::default());
         let mut out = Vec::new();
         for_each_element_mut(&mut doc, |el| {
             if let Some((_, target)) = link_target_of(el.as_view()) {
@@ -145,7 +145,7 @@ mod tests {
     }
 
     fn rebased(to: &str) -> Vec<String> {
-        let blocks = tomet_ast_parser::parse_file(GUIDE).unwrap().body;
+        let blocks = tomet_ast_parser::parse_document(GUIDE).unwrap().body;
         targets(&rebase_relative_links(blocks, "docs/guide.tmt", to))
     }
 
@@ -188,7 +188,7 @@ mod tests {
 
     #[test]
     fn a_file_mention_names_a_path_and_is_left_alone() {
-        let blocks = tomet_ast_parser::parse_file("@file(./src/lib.rs)\n")
+        let blocks = tomet_ast_parser::parse_document("@file(./src/lib.rs)\n")
             .unwrap()
             .body;
         let moved = rebase_relative_links(blocks.clone(), "docs/guide.tmt", "here.tmt");
@@ -197,7 +197,7 @@ mod tests {
 
     #[test]
     fn a_target_that_climbs_out_of_the_vault_is_left_as_it_was() {
-        let blocks = tomet_ast_parser::parse_file("@link(../../x.md)\n")
+        let blocks = tomet_ast_parser::parse_document("@link(../../x.md)\n")
             .unwrap()
             .body;
         let moved = rebase_relative_links(blocks.clone(), "docs/guide.tmt", "here.tmt");
@@ -211,7 +211,7 @@ mod tests {
 
         // Form 1: Hand-written bare scheme prefix without space: @link(tmt:x.tmt)
         // Parses as named entry [("tmt", "x.tmt")]; reaches scheme_key rename branch.
-        let mut f1 = tomet_ast_parser::parse_file("@link(tmt:x.tmt)\n").unwrap();
+        let mut f1 = tomet_ast_parser::parse_document("@link(tmt:x.tmt)\n").unwrap();
         let Block::Element(el1) = &mut f1.body[0] else {
             panic!()
         };
@@ -220,7 +220,7 @@ mod tests {
 
         // Form 2: Hand-written bare scheme prefix with space: @link(tmt: x.tmt)
         // Parses as named entry [("tmt", "x.tmt")]; reaches scheme_key rename branch.
-        let mut f2 = tomet_ast_parser::parse_file("@link(tmt: x.tmt)\n").unwrap();
+        let mut f2 = tomet_ast_parser::parse_document("@link(tmt: x.tmt)\n").unwrap();
         let Block::Element(el2) = &mut f2.body[0] else {
             panic!()
         };
@@ -229,7 +229,7 @@ mod tests {
 
         // Form 3: Hand-written explicit target key: @link(target: tmt:x.tmt)
         // Parses as named entry [("target", "tmt:x.tmt")]; reaches args.get_mut("target") branch.
-        let mut f3 = tomet_ast_parser::parse_file("@link(target: tmt:x.tmt)\n").unwrap();
+        let mut f3 = tomet_ast_parser::parse_document("@link(target: tmt:x.tmt)\n").unwrap();
         let Block::Element(el3) = &mut f3.body[0] else {
             panic!()
         };
