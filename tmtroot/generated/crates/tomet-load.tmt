@@ -1,7 +1,7 @@
 ::kind(api)
 ::meta(
   crate:        tomet-load
-  dependencies: (tomet-ast, tomet-ast-parser, tomet-cache, tomet-config, tomet-declaration, tomet-eval, tomet-expr, tomet-indexer, tomet-links, tomet-load-config, tomet-scalar, tomet-semantics, tomet-sort, tomet-span, tomet-tome, tomet-transform, tomet-validator, tomet-vault, tomet-workspace)
+  dependencies: (tomet-ast, tomet-ast-parser, tomet-attribute, tomet-cache, tomet-config, tomet-eval, tomet-expr, tomet-indexer, tomet-links, tomet-load-config, tomet-scalar, tomet-semantics, tomet-sort, tomet-span, tomet-tome, tomet-transform, tomet-validator, tomet-vault, tomet-workspace)
   dependents:   (tomet, tomet-cli)
 )
 
@@ -13,7 +13,7 @@ Reading a document is four steps: find the config that governs it
 (`tomet-load-config`), load the vocabularies and dictionaries that config declares
 (this crate's own `vocabulary` and `dictionary` modules), parse the source, and bind
 the names. A caller that skips the middle two gets a
-`File` whose element names resolve against `std` alone, which
+`Document` whose element names resolve against `std` alone, which
 silently drops every user-vocabulary element. That is silent: a rule
 written with `@layers` is found and the equally legal `@writ.layers`
 is not, so the rule it was written to enforce is not enforced,

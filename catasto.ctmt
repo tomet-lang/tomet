@@ -6,22 +6,22 @@
 )
 
 // --- Tomet ---
-"tmtroot/dev/agent/behavior.tmt":          catasto.upstream(commonfiles, path: "tmtroot/dev/agent/behavior.tmt")
-"tmtroot/dev/agent/commit-policy.tmt":     catasto.upstream(commonfiles, path: "tmtroot/dev/agent/commit-policy.tmt")
-"tmtroot/dev/agent/task.tmt":              catasto.upstream(commonfiles, path: "tmtroot/dev/agent/task.tmt")
-"tmtroot/dev/agent/writ.tmt":              catasto.upstream(commonfiles, path: "tmtroot/dev/agent/writ.tmt")
+"tmtroot/dev/agent/behavior.tmt": catasto.upstream(commonfiles, path: "tmtroot/dev/agent/behavior.tmt")
+"tmtroot/dev/agent/commit-policy.tmt": catasto.upstream(commonfiles, path: "tmtroot/dev/agent/commit-policy.tmt")
+"tmtroot/dev/agent/task.tmt": catasto.upstream(commonfiles, path: "tmtroot/dev/agent/task.tmt")
+"tmtroot/dev/agent/writ.tmt": catasto.upstream(commonfiles, path: "tmtroot/dev/agent/writ.tmt")
 "tmtroot/dev/convention/code-comment.tmt": catasto.upstream(commonfiles, path: "tmtroot/dev/convention/code-comment.tmt")
-"tmtroot/dev/convention/commit.tmt":       catasto.upstream(commonfiles, path: "tmtroot/dev/convention/commit.tmt")
-"tmtroot/dev/convention/document.tmt":     catasto.upstream(commonfiles, path: "tmtroot/dev/convention/document.tmt")
-"tmtroot/dev/convention/principles.tmt":   catasto.upstream(commonfiles, path: "tmtroot/dev/convention/principles.tmt")
-"tmtroot/dev/howto/jj.tmt":                catasto.upstream(commonfiles, path: "tmtroot/dev/howto/jj.tmt")
-"tmtroot/dev/howto/nix.tmt":               catasto.upstream(commonfiles, path: "tmtroot/dev/howto/nix.tmt")
+"tmtroot/dev/convention/commit.tmt": catasto.upstream(commonfiles, path: "tmtroot/dev/convention/commit.tmt")
+"tmtroot/dev/convention/document.tmt": catasto.upstream(commonfiles, path: "tmtroot/dev/convention/document.tmt")
+"tmtroot/dev/convention/principles.tmt": catasto.upstream(commonfiles, path: "tmtroot/dev/convention/principles.tmt")
+"tmtroot/dev/howto/jj.tmt": catasto.upstream(commonfiles, path: "tmtroot/dev/howto/jj.tmt")
+"tmtroot/dev/howto/nix.tmt": catasto.upstream(commonfiles, path: "tmtroot/dev/howto/nix.tmt")
 
 // --- Schema ---
 "tmtroot/schema/catasto@0.1.0.vocabulary.tmt": catasto.upstream(fs_catasto, path: "catasto@0.1.0.vocabulary.tmt")
 "tmtroot/schema/catasto@0.1.0.blueprint.ctmt": catasto.upstream(fs_catasto, path: "catasto@0.1.0.blueprint.ctmt")
-"tmtroot/schema/writ@0.1.0.vocabulary.tmt":    catasto.upstream(vocabularies, path: "writ/writ@0.1.0.vocabulary.tmt")
-"tmtroot/schema/rust@0.1.0.vocabulary.tmt":    catasto.upstream(vocabularies, path: "rust/rust@0.1.0.vocabulary.tmt")
+"tmtroot/schema/writ@0.1.0.vocabulary.tmt": catasto.upstream(vocabularies, path: "writ/writ@0.1.0.vocabulary.tmt")
+"tmtroot/schema/rust@0.1.0.vocabulary.tmt": catasto.upstream(vocabularies, path: "rust/rust@0.1.0.vocabulary.tmt")
 
 // --- Environment ---
 ".editorconfig":  catasto.upstream(commonfiles, path: ".editorconfig")
@@ -32,5 +32,5 @@
 
 // --- Vendor Config ---
 ".github/workflows/nix-ci.yml": catasto.upstream(commonfiles, path: ".github/workflows/nix-ci.yml")
-".github/workflows/pages.yml":  catasto.upstream(commonfiles, path: ".github/workflows/pages.yml")
-"nix/formatter.nix":            catasto.upstream(commonfiles, path: "nix/formatter.nix")
+".github/workflows/pages.yml": catasto.upstream(commonfiles, path: ".github/workflows/pages.yml")
+"nix/formatter.nix": catasto.upstream(commonfiles, path: "nix/formatter.nix")

@@ -43,13 +43,13 @@ opener; matching that here would need a stateful external scanner
 to remember the opening run's length across the body, which this
 grammar doesn't have (see `fenced_code_block`'s own comment in
 `grammar.js`).
-- @strong[`(args)`/`[content]`/`{value}` aren't capped at one each, in any
+- @strong[`(args)`/`[content]`/`{meta}` aren't capped at one each, in any
 order.] The real grammar allows each group at most once, in any
 order; here they're just `repeat(choice(...))`, so e.g. two
 `(args)` groups back to back would (harmlessly) both parse.
 - @strong[The nexus rule is applied, but not everywhere it is checked.] A
 nexus (`@name`, `::name`) needs a primary group -- `(args)`,
-`[content]` or a `|` run -- and `{value}`, `#(id)` and a `::connect`
+`[content]` or a `|` run -- and `{meta}`, `#(id)` and a `::connect`
 only add to one (`_nexus_groups` in `grammar.js`). So `::meta(a: 1)` and
 `@name(){ a: 1 }` are clean and `::meta{ a: 1 }`, `@name{}` and
 `@name#(id)` are `ERROR`s, as they are in the real parser. What the
@@ -68,35 +68,35 @@ lookahead (or an external scanner) to resolve properly.
 group's value content at all.] `tomet-parser` does support
 them there, e.g. `::config(...)`'s several-line
 body in `tests/fixtures/cheatsheet.tmt` uses `///`/`//`-prefixed lines as a
-doc-comment convention -- but `map`/`children`/`_entry_sep` have no
+doc-comment convention -- but `entries`/`children`/`_entry_sep` have no
 rule admitting a bare comment line at all, so a comment anywhere in
 a group's body derails the rest of that group into an `ERROR`. Not
-investigated further here -- a real fix means teaching `map`'s
+investigated further here -- a real fix means teaching `entries`'s
 entry-separator logic about comments specifically, not just the
-`map`/`children` vs. their own trailing gap ambiguity below.
+`entries`/`children` vs. their own trailing gap ambiguity below.
 - @strong[Stray/unmatched `]`] \(e.g. literal `[content]` written as prose,
 not as a real `content_group`) has no fallback token and produces a
 small `ERROR` -- unlike `(`/`[`/`{`/`-`, which all fall back to a
 `punctuation` node when nothing opens with them.
-- @strong[A `<...>` box is approximated.] A name tag (`<PATH>`) is one `label`
+- @strong[A `<...>` slot is approximated.] A label (`<PATH>`) is one `label`
 token and a hole (`<?int(n)>[...]`) is a `hole` node with `hole_open`,
 the groups, `hole_close` and the content. The real parser needs the
 head to be tight (`<?int (n)>` is text there), but `extras` lets
-white space into it here. A box in a value position (`url: <?(u)>`)
+white space into it here. A slot in a value position (`url: <?(u)>`)
 is left to `scalar`, so it is not a `hole` there. A shape that is no
-box (`a < b`, `x<=1`, `<->`, `</x>`, `<x/>`) is `text` and
+slot (`a < b`, `x<=1`, `<->`, `</x>`, `<x/>`) is `text` and
 `punctuation`, never an `ERROR`.
-- @strong[A type seat (`<$uuid>`, `<$list(string, length: 6)>`) is a `type_seat`
-node: `type_seat_open` (the `<$` and the name), the arguments as an
-expression's, and `type_seat_close`.] It stands wherever a hole does and
+- @strong[A type slot (`<$uuid>`, `<$list(string, length: 6)>`) is a `type_slot`
+node: `type_slot_open` (the `<$` and the name), the arguments as an
+expression's, and `type_slot_close`.] It stands wherever a hole does and
 in a value position as well (`::id(<$uuid(default: auto)>)`,
-`key: <$string>`, `@x(<$int>)`). Whether a `<$x` is a seat is only known
-at its close, so `type_seat_open` is an external token that `scanner.c`
+`key: <$string>`, `@x(<$int>)`). Whether a `<$x` is a slot is only known
+at its close, so `type_slot_open` is an external token that `scanner.c`
 emits once the `>` (or the `(args)` and then the `>`) is there, and a
 `<$x >`, `<$5>`, `<$x{a: 1}>` or `\<$x>` is `text` and `punctuation`, as
-in the real parser. A seat takes no content, so in `<$x>[t]` the `[t]`
+in the real parser. A slot takes no content, so in `<$x>[t]` the `[t]`
 is prose, stray `]` and all. A `(` that never closes (`<$x(a>`) is no
-seat either, but `$x(` then reads as an interpolation call that never
+slot either, but `$x(` then reads as an expression call that never
 closes, which is an `ERROR` here as it is a parse error there.
 - @strong[Unterminated `/* ... */` doesn't produce an `ERROR`.] The real
 parser hard-errors on a missing

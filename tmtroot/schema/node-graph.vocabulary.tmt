@@ -7,7 +7,7 @@
            | @file(docs/examples/node_graph.tmt) が使い方の見本。
     args: (
       type: (
-        type: string
+        type:     string
         required: true
         about: | ノードの種類。`textarea` / `number` / `export`。
 ))))

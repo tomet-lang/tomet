@@ -1,7 +1,7 @@
 ::kind(api)
 ::meta(
   crate:        tomet-standalone
-  dependencies: (tomet-ast, tomet-ast-parser, tomet-config, tomet-declaration, tomet-eval, tomet-expr, tomet-printer, tomet-scalar, tomet-span, tomet-type, tomet-validator-profile, tomet-vault)
+  dependencies: (tomet-ast, tomet-ast-parser, tomet-attribute, tomet-config, tomet-eval, tomet-expr, tomet-printer, tomet-scalar, tomet-span, tomet-type, tomet-validator-profile, tomet-vault)
   dependents:   (tomet-cli)
 )
 
@@ -47,7 +47,7 @@ to the value it has there, so that it can be taken out and still mean the same.
 
 ==[ Not here ]
 
-- Printing. The result is a \[`File`\]; the command prints it the way the vault prints.
+- Printing. The result is a \[`Document`\]; the command prints it the way the vault prints.
 - A vocabulary, `self.meta` typed by `::field`, and `@term`: each is left and reported. A file
 
 cannot hold a vocabulary or its own `::field` yet, and a term is not frozen yet.

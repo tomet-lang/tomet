@@ -1,7 +1,7 @@
 ::kind(api)
 ::meta(
   crate:        tomet-vault
-  dependencies: (tomet-ast, tomet-ast-parser, tomet-config, tomet-declaration, tomet-expr, tomet-scalar, tomet-semantics, tomet-span, tomet-tree, tomet-type, tomet-validator)
+  dependencies: (tomet-ast, tomet-ast-parser, tomet-attribute, tomet-config, tomet-expr, tomet-scalar, tomet-semantics, tomet-span, tomet-tree, tomet-type, tomet-validator)
   dependents:   (tomet, tomet-edit, tomet-load, tomet-standalone, tomet-tests, tomet-workspace)
 )
 

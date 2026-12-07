@@ -2,7 +2,7 @@
 ::meta(
   crate:        tomet-type
   dependencies: (tomet-scalar)
-  dependents:   (tomet-declaration, tomet-eval, tomet-expr, tomet-id, tomet-printer, tomet-semantics, tomet-semantics-core, tomet-spelling, tomet-standalone, tomet-transform, tomet-validator-blueprint, tomet-validator-core, tomet-vault)
+  dependents:   (tomet-attribute, tomet-eval, tomet-expr, tomet-id, tomet-printer, tomet-semantics, tomet-semantics-core, tomet-spelling, tomet-standalone, tomet-transform, tomet-validator-blueprint, tomet-validator-core, tomet-vault)
 )
 
 =[ tomet-type ]

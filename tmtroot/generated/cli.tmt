@@ -119,7 +119,7 @@ Options:
 
 ==[ tomet format ]
 
-Format a `.tmt` or `.ctmt` file's whitespace (line endings, trailing whitespace, blank lines, final newline) and configured layout rules. A directory formats every `.tmt` and `.ctmt` file found under it (same file discovery as `check`: honors `.gitignore` and the project config's `workspace.ignore` / `workspace.unswept`). Inside a `.ctmt`, configured `::meta` layout, `map.multiline_comma`, and `map.align_values` apply across root entries, tuples, and scopes while comments and quoted strings are left as written; a `.ctmt` that does not parse is left alone. A file named explicitly is held to the same rule: one the config excludes (`workspace.ignore`/`workspace.unswept`, e.g. the frozen test corpus) is skipped with a warning unless `--force` is given. Prints to stdout by default; see `--in-place`/`--check`
+Format a `.tmt` or `.ctmt` file's whitespace (line endings, trailing whitespace, blank lines, final newline) and configured layout rules. A directory formats every `.tmt` and `.ctmt` file found under it (same file discovery as `check`: honors `.gitignore` and the project config's `workspace.ignore` / `workspace.unswept`). Inside a `.ctmt`, configured `::meta` layout, `tuple.multiline_comma`, and `tuple.align_values` apply across root entries, tuples, and scopes while comments and quoted strings are left as written; a `.ctmt` that does not parse is left alone. A file named explicitly is held to the same rule: one the config excludes (`workspace.ignore`/`workspace.unswept`, e.g. the frozen test corpus) is skipped with a warning unless `--force` is given. Prints to stdout by default; see `--in-place`/`--check`
 
 ```text
 `` tomet format [OPTIONS] <PATHS>...

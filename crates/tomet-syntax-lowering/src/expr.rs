@@ -256,7 +256,7 @@ fn parse_call_form(cur: &mut Cursor, start_pos: usize) -> Result<Expr> {
 ///
 /// Precedence, loosest first: `=>`, `||`, `&&`, comparison, additive (`+`, `-`), then the
 /// postfix forms (`.name`, `::name`, `(args)`). The grammar has no keywords, so
-/// `true`, `false` and `null` are the only words that mean anything on
+/// `true`, `false` and `none` are the only words that mean anything on
 /// their own, and they are values.
 pub(crate) fn parse_interp_expr(cur: &mut Cursor) -> Result<Expr> {
     skip_expr_ws(cur);

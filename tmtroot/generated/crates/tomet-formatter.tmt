@@ -31,17 +31,17 @@ The bug class is excluded by construction rather than by exception.
 \[`format_source_with_config`\] formats tables according to `PrinterConfig`
 (e.g. `element.table.adjust_width`, `element.table.max_col_width`, `element.table.align`), sets paragraphs
 off by a blank line or a `;` (`paragraph.separator`, \[`format_paragraph_separators`\]),
-aligns the values of multi-line `(...)`, `{...}`, and `name { ... }` groups (`map.align_values`,
+aligns the values of multi-line `(...)`, `{...}`, and `name { ... }` groups (`tuple.align_values`,
 \[`format_map_alignment`\]), formats optional commas in multi-line `(...)`, `{...}`, and
-`name { ... }` groups (`map.multiline_comma`, \[`format_multiline_commas`\]), collapses consecutive standalone closing
-`)` lines of nested `(...)` groups (`map.collapse_closing_parens`, \[`format_closing_parens`\]),
+`name { ... }` groups (`tuple.multiline_comma`, \[`format_multiline_commas`\]), collapses consecutive standalone closing
+`)` lines of nested `(...)` groups (`tuple.collapse_closing_parens`, \[`format_closing_parens`\]),
 lays out the content of a
 callout or a list item that runs over several
 lines (`element.callout.style.content`, `list.multiline.style.content`, \[`format_content_layouts`\]), formats
 section titles and bracket spacing (`section.title`, `section.space_inside_brackets`, \[`format_section_titles`\],
 \[`format_section_brackets`\]), spaces the colon of a link's `target` (`element.link.no_space`, \[`format_link_targets`\]),
 spaces blank lines around sections (`section.blank_before`, `section.blank_after`, \[`format_section_blank_lines`\]) and
-preamble declarations (`declaration.blank_between`, `declaration.blank_after`, \[`format_declaration_blank_lines`\]),
+preamble declarations (`attribute.blank_between`, `attribute.blank_after`, \[`format_attribute_blank_lines`\]),
 formats fenced code block body lines (`code.fence.lines`, \[`format_fence_lines`\]),
 lays the fields of a `::meta` out (`meta.always_newline`, \[`format_meta_layout`\]) and applies
 \[`format_source`\]. It never changes what document metadata (`::meta`) says -- a field's type, format
@@ -54,14 +54,14 @@ formatting, and value alignment across root entries, tuples, and scopes.
 ==[ Module align ]
 
 Aligning the values of the entries of multi-line `(...)`, `{...}`, `name { ... }` groups,
-and `.ctmt` root scopes according to `map.align_values`.
+and `.ctmt` root scopes according to `tuple.align_values`.
 
 ===[ Functions ]
 
 ====[ fn format_map_alignment ]
 
 Aligns, in a `.tmt` source `src`, the values of consecutive `key: value` lines of each
-`(...)`, `{...}`, or `name { ... }` group written over several lines, when `map.align_values`
+`(...)`, `{...}`, or `name { ... }` group written over several lines, when `tuple.align_values`
 is on; off, `src` is returned as written.
 
 ```text
@@ -75,7 +75,7 @@ The colon stays on the key and the padding follows it. A run is the lines that h
 `key: value` entry at the group's own depth, with the same indentation, and it ends at a blank
 line, a comment line, an entry whose value runs over several lines, a nested scope, or any
 other line. Width is display width, so a wide key counts for two columns a character, and a key
-wider than `map.max_key_width` is left out of the alignment: written `key: value`, it neither
+wider than `tuple.max_key_width` is left out of the alignment: written `key: value`, it neither
 widens the others nor ends the run.
 
 Only spacing changes, and that is checked, not assumed: if the rewritten text does not parse to
@@ -102,15 +102,15 @@ and blank lines inside raw/verbatim content.
 ==[ Module comma ]
 
 Formatting optional line-ending and trailing commas in multi-line `(...)`, `{...}`, and
-`name { ... }` groups according to `map.multiline_comma`.
+`name { ... }` groups according to `tuple.multiline_comma`.
 
 ===[ Functions ]
 
 ====[ fn format_multiline_commas ]
 
 Formats optional line-ending and trailing commas in multi-line `(...)` (`K::ARGS`),
-`{...}` (`K::VALUE_DATA`), and `name { ... }` (`K::SCOPE`) groups in a `.tmt` document
-according to `map.multiline_comma` (`never`, `between`, or `always`). Unset, `src` is returned
+`{...}` (`K::META`), and `name { ... }` (`K::SCOPE`) groups in a `.tmt` document
+according to `tuple.multiline_comma` (`never`, `between`, or `always`). Unset, `src` is returned
 unchanged.
 
 Only groups that span multiple lines (at least one direct newline inside the delimiters) and
@@ -148,21 +148,21 @@ read back as a different value.
 ====[ fn format_data_source_with_config ]
 
 Formats a standalone cotomet file (`.ctmt`) by applying configured `::meta` layout
-(`meta.always_newline`), multi-line comma style (`map.multiline_comma`), key-value alignment
-(`map.align_values` / `map.max_key_width`, across root entries, scopes, and tuples), and
+(`meta.always_newline`), multi-line comma style (`tuple.multiline_comma`), key-value alignment
+(`tuple.align_values` / `tuple.max_key_width`, across root entries, scopes, and tuples), and
 whitespace hygiene (\[`format_data_source`\]).
 
 Comments and string literals are preserved verbatim. A file that fails to parse or whose
 formatted output changes the parsed `File<Value>` is returned unchanged.
 
-==[ Module declaration ]
+==[ Module attribute ]
 
 Blank line formatting around preamble declarations according to
-`declaration.blank_between` and `declaration.blank_after`.
+`attribute.blank_between` and `attribute.blank_after`.
 
 ===[ Functions ]
 
-====[ fn format_declaration_blank_lines ]
+====[ fn format_attribute_blank_lines ]
 
 Formats blank lines around declarations according to configuration.
 
@@ -246,14 +246,14 @@ text does not parse to the `File` it started from, `src` is returned unchanged.
 ==[ Module parens ]
 
 Collapsing consecutive standalone closing `)` lines of nested `(...)` groups according to
-`map.collapse_closing_parens`.
+`tuple.collapse_closing_parens`.
 
 ===[ Functions ]
 
 ====[ fn format_closing_parens ]
 
 Collapses consecutive standalone closing `)` lines of nested `(...)` groups onto a single
-standalone line according to `map.collapse_closing_parens`:
+standalone line according to `tuple.collapse_closing_parens`:
 
 - `None`: `src` is returned unchanged.
 - `Some(ClosingParens::Tight)`: collapses onto a single line without spaces (`))))`), aligned

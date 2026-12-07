@@ -1,7 +1,7 @@
 ::kind(api)
 ::meta(
   crate:        tomet-expr
-  dependencies: (tomet-ast, tomet-ast-parser, tomet-declaration, tomet-scalar, tomet-semantics, tomet-semantics-core, tomet-span, tomet-tree, tomet-type)
+  dependencies: (tomet-ast, tomet-ast-parser, tomet-attribute, tomet-scalar, tomet-semantics, tomet-semantics-core, tomet-span, tomet-tree, tomet-type)
   dependents:   (cotomet-eval, tomet-cache, tomet-eval, tomet-load, tomet-standalone, tomet-tests, tomet-transform, tomet-validator-blueprint, tomet-validator-core, tomet-validator-profile, tomet-vault, tomet-workspace)
 )
 
@@ -10,7 +10,7 @@
 ==[ tomet-expr ]
 
 Semantic model, types, variable scopes, and static outside-reach analysis
-for the `{$ ... }` expressions of a Tomet document (\[`tomet_ast::InterpExpr`\]),
+for the `{$ ... }` expressions of a Tomet document (\[`tomet_ast::Expr`\]),
 following `tmtroot/spec/expressions/`.
 
 Expression evaluation itself lives in `tomet-eval` (Layer 6).

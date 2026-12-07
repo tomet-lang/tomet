@@ -14,7 +14,7 @@ data documents.
 
 \[`Document`\] parses `.ctmt` source text into a lossless CST
 (\[`tomet_cst_parser::parse_cst_data_file`\]) validated by the pure cotomet
-AST parser (\[`tomet_ast_parser::parse_cotomet_file`\]), and performs targeted
+AST parser (\[`tomet_ast_parser::parse_cotomet_document`\]), and performs targeted
 in-place edits that preserve leading `::declaration` headers, comments, blank
 lines, indentation, and formatting of untouched entries byte-for-byte.
 
@@ -28,7 +28,7 @@ numeric keys (`1.0`) remain single-segment literal keys.
 
 - @strong[Updating existing keys (\[`Document::set`\])]: Updates only the value
 
-expression span on `MAP_ENTRY` targets (keeping key spelling, whitespace,
+expression span on `NAMED_ENTRY` targets (keeping key spelling, whitespace,
 and trailing inline `// comments`), and updates `SCOPE` blocks cleanly via
 \[`cotomet_print::print_scope_block`\] or `<key>: <inline_value>`.
 

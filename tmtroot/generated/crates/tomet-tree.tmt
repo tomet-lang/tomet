@@ -2,7 +2,7 @@
 ::meta(
   crate:        tomet-tree
   dependencies: (tomet-ast, tomet-ast-parser, tomet-scalar, tomet-span)
-  dependents:   (tomet-address, tomet-ast-parser, tomet-cache, tomet-config, tomet-declaration, tomet-deps, tomet-eval, tomet-expr, tomet-extract, tomet-formatter, tomet-indexer, tomet-links, tomet-lowering, tomet-printer, tomet-query, tomet-semantics, tomet-spec, tomet-stats, tomet-tests, tomet-tome, tomet-transform, tomet-validator-blueprint, tomet-validator-core, tomet-validator-profile, tomet-validator-rule, tomet-vault)
+  dependents:   (tomet-address, tomet-ast-parser, tomet-attribute, tomet-cache, tomet-config, tomet-deps, tomet-eval, tomet-expr, tomet-extract, tomet-formatter, tomet-indexer, tomet-links, tomet-lowering, tomet-printer, tomet-query, tomet-semantics, tomet-spec, tomet-stats, tomet-tests, tomet-tome, tomet-transform, tomet-validator-blueprint, tomet-validator-core, tomet-validator-profile, tomet-validator-rule, tomet-vault)
 )
 
 =[ tomet-tree ]
@@ -21,13 +21,23 @@ Provides:
 
 - (ValueExt) Inspection and accessor methods on \[`tomet_ast::Value`\].
 - (ElementExt) Builders and name helpers on \[`tomet_ast::Element`\].
-- (DataExt) Property access on \[`tomet_ast::Data`\], shared by every node that carries `(args)` and `{value}`.
-- (FileExt) Block-level manipulation helpers on \[`tomet_ast::File`\].
+- (DataExt) Property access on \[`tomet_ast::Data`\], shared by every node that carries `(args)` and `{meta}`.
+- (DocumentExt) Block-level manipulation helpers on \[`tomet_ast::Document`\].
 - (walk) One definition of what sits inside what (\[`children`\]), the one recursion over it (\[`walk()`\]), and the walkers built on that.
+
+==[ Module document ]
+
+Extension trait and block manipulation helpers for \[`tomet_ast::Document`\].
+
+===[ Traits ]
+
+====[ trait DocumentExt ]
+
+Extension trait providing block-level operations on \[`Document`\].
 
 ==[ Module element ]
 
-Extension traits, property helpers, and constructors for \[`tomet_ast::Element`\], \[`tomet_ast::Declaration`\] and \[`tomet_ast::Data`\].
+Extension traits, property helpers, and constructors for \[`tomet_ast::Element`\], \[`tomet_ast::Attribute`\] and \[`tomet_ast::Data`\].
 
 ===[ Traits ]
 
@@ -38,7 +48,7 @@ Extension trait providing accessors, attribute manipulations, and inspections on
 ====[ trait DataExt ]
 
 Extension trait providing property access on \[`Data`\]: what every node that
-carries `(args)` and a `{value}` group shares, so an element, a declaration,
+carries `(args)` and a `{meta}` group shares, so an element, an attribute,
 a section and a connect read and write their properties the same way.
 
 ===[ Functions ]
@@ -50,9 +60,9 @@ Creates a new \[`Element`\] with given `name` and default empty fields.
 The placement is \[`Placement::Inline`\]; a caller building a block uses
 \[`ElementExt::with_placement`\], and the parser sets it from position.
 
-====[ fn declaration_new ]
+====[ fn attribute_new ]
 
-Creates a new \[`Declaration`\] named with the bare name `name` and every
+Creates a new \[`Attribute`\] named with the bare name `name` and every
 group empty.
 
 ====[ fn list ]
@@ -71,16 +81,6 @@ reads for, and silently dropping it here would lose it, as dropping
 `connects` would (a full-form list item's parsed connects would be
 read and then thrown away at this exact spot).
 
-==[ Module file ]
-
-Extension trait and block manipulation helpers for \[`tomet_ast::File`\].
-
-===[ Traits ]
-
-====[ trait FileExt ]
-
-Extension trait providing block-level operations on \[`File`\].
-
 ==[ Module value ]
 
 Extension trait and helpers for \[`tomet_ast::Value`\].
@@ -98,12 +98,12 @@ Extension trait providing accessors and inspections on \[`Value`\].
 The flat string a value projects to, joining a non-empty unnamed tuple with `", "`, or `None` when it cannot project.
 
 Bare scalars delegate to \[`tomet_scalar::Scalar::text`\]; `Scalar::None` projects to an empty string.
-Unnamed tuples project if every element projects. Named or empty tuples, calls, elements, blocks,
-interpolations, holes, and type seats return `None`.
+Unnamed tuples project if every element projects. Named or empty tuples, constructors, elements, blocks,
+expressions, holes, and type slots return `None`.
 
 ==[ Module walk ]
 
-One definition of what sits inside what in a \[`File`\](tomet_ast::File), and the walkers built on it.
+One definition of what sits inside what in a \[`Document`\](tomet_ast::Document), and the walkers built on it.
 
 \[`children`\] says, for any \[`Node`\], which nodes sit directly inside it and in which \[`Place`\].
 \[`walk`\] is the one recursion over that, through \[`walk_node_scoped`\], which also says when a
@@ -114,11 +114,11 @@ walker leaves out is read in its own body and not in a copy of the recursion.
 Traversal must never be reimplemented by handwritten AST recursion across downstream crates.
 All structural walks across the workspace route through \[`children`\] and \[`walk`\].
 
-The groups of a node come in one order: `(args)`, `{value}`, `[content]`, then its
+The groups of a node come in one order: `(args)`, `{meta}`, `[content]`, then its
 `::connect`s. The AST keeps no order of groups, so this is the order of every walker.
 
 The one exception to "one recursion" is the mutable walk (\[`for_each_element_mut`\],
-\[`for_each_id_mut`\], \[`fill_interpolations`\], \[`fill_type_seats`\], \[`fill_type_seats_in_file`\]): a mutable walk cannot share the borrow with
+\[`for_each_id_mut`\], \[`fill_exprs`\], \[`fill_type_slots`\], \[`fill_type_slots_in_document`\]): a mutable walk cannot share the borrow with
 \[`children`\], so it lists the children again, and a test holds the two to the
 same reach.
 

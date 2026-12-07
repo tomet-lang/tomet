@@ -1,7 +1,7 @@
 ::kind(api)
 ::meta(
   crate:        cotomet-eval
-  dependencies: (tomet-ast, tomet-ast-parser, tomet-declaration, tomet-eval, tomet-expr, tomet-position, tomet-scalar, tomet-span)
+  dependencies: (tomet-ast, tomet-ast-parser, tomet-attribute, tomet-eval, tomet-expr, tomet-position, tomet-scalar, tomet-span)
   dependents:   (cotomet, tomet-cli)
 )
 
@@ -66,10 +66,10 @@ and variable defaults. Values in `vars` override declared variable defaults.
 Returns the parsed \[`File`\] with expressions replaced by their evaluated data values,
 or every encountered error with line and column.
 
-===[ fn eval_file ]
+===[ fn eval_document ]
 
 Evaluates a pre-parsed \[`File`\], resolving `{$ ... }` expressions against `src`.
 
 ==[ Type Aliases ]
 
-===[ type File ]
+===[ type Document ]

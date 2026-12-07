@@ -54,7 +54,7 @@ pub enum ElementKind {
     /// avoid.
     ///
     /// `a: [...]`/`b: [...]` hold block content (see
-    /// `tmtroot/docs/spec/feature/content-shape.tmt`'s `Value::Blocks`)
+    /// `tmtroot/spec/features/content-shape.tmt`'s `Value::Blocks`)
     /// when `@conflict` stands in the document body, or a scalar when
     /// it sits in a `{data}`/`(args)` value position -- same element,
     /// same `(args)` shape either way, so [`builtin_content_shape`]
@@ -554,7 +554,7 @@ pub fn required_placement(kind: &ElementKind) -> Option<Placement> {
 }
 
 /// What a built-in kind's `[content]`/`|content` (`Vec<Block>`, see
-/// `tmtroot/docs/spec/feature/content-shape.tmt`) may hold.
+/// `tmtroot/spec/features/content-shape.tmt`) may hold.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ContentShape {
     /// At most one plain paragraph -- no nested blocks, no multiple

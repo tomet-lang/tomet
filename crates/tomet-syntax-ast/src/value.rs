@@ -77,7 +77,7 @@ pub enum Value {
     Element(Box<Element>),
     /// `key: [ ... ]` -- block content (the same grammar as
     /// an element's own `[content]`/`|content` slot, see
-    /// `tmtroot/docs/spec/feature/content-shape.tmt`) sitting as a named
+    /// `tmtroot/spec/features/content-shape.tmt`) sitting as a named
     /// value inside `(args)`/`{meta}`, e.g. `@conflict(a: [ ... ], b: [
     /// ... ])`. `[...]` means block content uniformly at any
     /// value position, as it does at the element level; a tuple is

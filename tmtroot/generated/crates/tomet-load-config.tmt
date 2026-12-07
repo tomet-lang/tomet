@@ -41,7 +41,7 @@ by \[`config_for`\].
 The nearer layer wins, key by key; see \[`Config::from_layers`\] for the
 merge. The nearest \[`VAULT_CONFIG_FILE`\] ends the walk, so an outer vault
 never leaks into an inner one. A declaration that only the vault config may
-write (`DeclKind::is_vault_only`: `::workspace`) has no effect in a folder or a document
+write (`AttributeKind::is_vault_only`: `::workspace`) has no effect in a folder or a document
 layer; `tomet check` reports it.
 
 The walk is not circular because the vault comes first: the vault config is found by its fixed

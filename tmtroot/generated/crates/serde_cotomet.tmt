@@ -15,7 +15,7 @@ Rust type out as one. The language itself is `cotomet`; depend on
 
 \[`Value`\] is the pure 4-variant \[`tomet_ast::cotomet::Value`\] (`Scalar`, `Tuple`,
 `Call`, `Element`). Parsing via \[`from_str`\] and \[`from_str_with_header`\] runs in
-a single pass through \[`tomet_ast_parser::parse_cotomet_file_or_value`\], accepting
+a single pass through \[`tomet_ast_parser::parse_cotomet_document_or_value`\], accepting
 full `.ctmt` documents (optional leading `::declaration` headers, `name { ... }`
 scopes, and bare dotted keys) as well as standalone values.
 

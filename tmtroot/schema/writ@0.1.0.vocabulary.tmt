@@ -13,7 +13,7 @@
            | A `none:` guard demands a reason and a missing `guard:` is an error, so that "nobody guarantees this" and "someone forgot to write it" never look alike. A guard is a pointer, not a program: a shell line embedded in an entry was rejected, because it would make a `.writ.tmt` a Makefile wearing prose.
     args: (
       id: (
-        type: string
+        type:       string
         positional: true
         about: | The rule's identifier. The heading is prose and may be reworded; this
                | identifier is the name a tool is held to.

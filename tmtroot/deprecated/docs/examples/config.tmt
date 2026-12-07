@@ -32,6 +32,6 @@
     updated: ( type: datetime, format: iso8601, merge: modified )
   )
   url: (
-    args: ( label: force )
+    args:  ( label: force )
     style: link
 ))

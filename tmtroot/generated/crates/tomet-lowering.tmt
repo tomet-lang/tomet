@@ -10,7 +10,7 @@
 ==[ tomet-lowering ]
 
 Lowering the Tomet Concrete Syntax Tree (CST) into typed AST representations
-(\[`tomet_ast::File`\], \[`tomet_ast::Value`\]).
+(\[`tomet_ast::Document`\], \[`tomet_ast::Value`\]).
 
 ==[ Architecture & Responsibilities ]
 
@@ -23,22 +23,22 @@ Given an identical CST, it produces identical AST output.
 and lowering refuses it with an error.
 - ("Named Scopes & Dotted Keys")
   - Named `name { ... }` `SCOPE` nodes are allowed everywhere named `key: value` entries
-can appear: cotomet roots/nested scopes, `(...)` tuples/calls/declarations/element
-args (`ARGS`), and `.tmt` `{ ... }` groups (`VALUE_DATA`). Both dotted scope heads
+can appear: cotomet roots/nested scopes, `(...)` tuples/constructors/attributes/element
+args (`ARGS`), and `.tmt` `{ ... }` metadata groups (`META`). Both dotted scope heads
 (`a.b { ... }`) and bare dotted `key: value` entries (`a.b: value`) expand uniformly
 into hierarchical `Tuple`s across `.tmt` and cotomet, while quoted keys (`"a.b"`),
-numeric keys (`1.0`), value keywords (`true`, `false`, `none`, `auto`), and type seats
+numeric keys (`1.0`), value keywords (`true`, `false`, `none`, `auto`), and type slots
 stay unsplit. Reopened scopes merge while refusing duplicate leaf bindings
-or value-vs-scope conflicts. \[`lower_data_file`\] also lowers leading `::name(...)`
-header declarations directly in a single pass from `parse_cst_data_file`.
+or value-vs-scope conflicts. \[`lower_data_document`\] also lowers leading `::name(...)`
+header attributes directly in a single pass from `parse_cst_data_file`.
 - ("Nexus Primary Group")
-  - Lowering refuses a nexus (`@name`, a `::name` declaration, a `::name` connect) without a
+  - Lowering refuses a nexus (`@name`, a `::name` attribute, a `::name` connect) without a
 primary group, `(args)` or `[content]`, at the nexus, before it reads any group: a
 nameless `::(...)` connect would otherwise merge into the args and pass for them. A `::`
-declaration takes no connect. The grammar is in the `tomet-cst-parser` crate docs.
-- ("Type Seats")
-  - A `<$type(args)>` is read from the text between its `<$` and `>` by the expression parser
-the interpolations use, for a type is an expression, and is kept as written: a name or a
+attribute takes no connect. The grammar is in the `tomet-cst-parser` crate docs.
+- ("Type Slots")
+  - A `<$type(args)>` is read from the text between its `<$` and `>` by the expression parser,
+for a type is an expression, and is kept as written: a name or a
 call of one, nothing else. It sits where a hole does (a block, running text, a value), and
 not as an entry of a `{...}` group, which holds `key: value` entries and elements. Which
 names are types, and what their arguments mean, is not asked here.
@@ -51,8 +51,8 @@ form is kept in the CST as a connect and refused here, with the spelling to writ
 
 The values a group holds.
 
-Lowering of group values: `(args)` (\[`lower_paren_value`\]), `{value}`
-(\[`lower_value_group`\]) and `#(id)` (\[`lower_hash_id`\]).
+Lowering of group values: `(args)` (\[`lower_paren_value`\]), `{meta}`
+(\[`lower_meta_group`\]) and `#(id)` (\[`lower_hash_id`\]).
 They fold CST nodes into AST values and groups without re-reading source text.
 
 ===[ Functions ]
@@ -69,19 +69,7 @@ They fold CST nodes into AST values and groups without re-reading source text.
 
 ====[ type Result ]
 
-==[ Module inline ]
-
-Inline AST sequence operations: trimming at edges and merging adjacent
-`Text` or `SoftBreak` items during lowering.
-
-===[ Constants ]
-
-====[ const DELIMITERS ]
-
-The inline delimiters and the element each one makes, longest first so
-`**` is tried before `*`.
-
-==[ Module interp ]
+==[ Module expr ]
 
 ===[ Functions ]
 
@@ -97,13 +85,25 @@ Subsequent characters of an interpolation expression identifier.
 
 Reads a `"..."` string, with `\"`, `\\`, `\n`, `\r`, `\t` escapes.
 
-====[ fn parse_interpolation ]
+====[ fn parse_expr ]
 
-One of the three spellings of an interpolation: `{$ expr }`, `$(ref)` or `$name(args)`.
+One of the three spellings of an expression: `{$ expr }`, `$(ref)` or `$name(args)`.
 
 The first takes the whole expression grammar. `$(...)` takes one reference
-(\[`InterpSpelling::Reference`\]) and `$name(...)` one call, so that an operator in either is
+(\[`ExprSpelling::Reference`\]) and `$name(...)` one call, so that an operator in either is
 refused with the gate that would take it, and not read as something else.
+
+==[ Module inline ]
+
+Inline AST sequence operations: trimming at edges and merging adjacent
+`Text` or `SoftBreak` items during lowering.
+
+===[ Constants ]
+
+====[ const DELIMITERS ]
+
+The inline delimiters and the element each one makes, longest first so
+`**` is tried before `*`.
 
 ==[ Module lower ]
 
@@ -113,7 +113,7 @@ The CST parser is the one reader of the grammar's shape (where a block, an
 element, a group starts and ends); the AST is the owned, typed tree the rest
 of the system works on. Lowering is the fold from the first to the second, so
 that a construct is written once, in the CST parser: `parse_document` is
-`parse_cst` and then \[`lower_file`\].
+`parse_cst` and then \[`lower_document`\].
 
 Lowering is also where a document is refused. The CST never fails, so what
 the grammar does not allow -- a second `(args)` group, a `[` that never
@@ -130,23 +130,23 @@ dispatch are here.
 
 ===[ Functions ]
 
-====[ fn lower_file ]
+====[ fn lower_document ]
 
-Reads the CST root as an AST \[`File`\].
+Reads the CST root as an AST \[`Document`\].
 
-====[ fn is_declaration ]
+====[ fn is_attribute ]
 
-Whether `node` is a `::name(...)` block declaration.
+Whether `node` is a `::name(...)` block attribute.
 
-====[ fn lower_declaration ]
+====[ fn lower_attribute ]
 
-`::name(args){value}[content]#(id)`. A dotted name is namespaced, as an element's is:
+`::name(args){meta}[content]#(id)`. A dotted name is namespaced, as an element's is:
 `::catasto.upstream(...)` is the attribute `upstream` of the namespace `catasto`.
 
 ==[ Module value ]
 
-Lowering for `Value` and `File`: folds CST nodes into AST \[`Value`\],
-pure cotomet \[`cotomet::Value`\](tomet_ast::cotomet::Value), or \[`File`\].
+Lowering for `Value` and `Document`: folds CST nodes into AST \[`Value`\],
+pure cotomet \[`cotomet::Value`\](tomet_ast::cotomet::Value), or \[`Document`\].
 
 ===[ Functions ]
 
@@ -158,27 +158,27 @@ Lowers a CST root from `parse_cst_value` into an AST \[`Value`\].
 
 Lowers a CST root from `parse_cst_value` into a pure 4-variant cotomet \[`cotomet::Value`\].
 
-Rejects expressions, type seats (in value or key position), holes, and block content
+Rejects expressions, type slots (in value or key position), holes, and block content
 with exact CST byte offsets.
 
-====[ fn lower_data_file ]
+====[ fn lower_data_document ]
 
-Lowers a CST root from `parse_cst_data_file` into a data \[`File<Value>`\]
-(allowing expressions and type seats in the body).
+Lowers a CST root from `parse_cst_data_file` into a data \[`Document<Value>`\]
+(allowing expressions and type slots in the body).
 
-====[ fn lower_data_file_or_value ]
+====[ fn lower_data_document_or_value ]
 
-Lowers a CST root from `parse_cst_data_file` into a \[`File<Value>`\], accepting
-optional leading `::declaration` headers followed by keyed entries/scopes or a lone value.
+Lowers a CST root from `parse_cst_data_file` into a \[`Document<Value>`\], accepting
+optional leading `::attribute` headers followed by keyed entries/scopes or a lone value.
 
-====[ fn lower_cotomet_file ]
+====[ fn lower_cotomet_document ]
 
-Lowers a CST root from `parse_cst_data_file` into a pure cotomet \[`File<cotomet::Value>`\].
+Lowers a CST root from `parse_cst_data_file` into a pure cotomet \[`cotomet::Document`\].
 
-Rejects expressions, type seats (in value or key position), holes, and block content
+Rejects expressions, type slots (in value or key position), holes, and block content
 with exact source line and column.
 
-====[ fn lower_cotomet_file_or_value ]
+====[ fn lower_cotomet_document_or_value ]
 
-Lowers a CST root from `parse_cst_data_file` into a pure cotomet \[`File<cotomet::Value>`\],
-accepting optional leading `::declaration` headers followed by keyed entries/scopes or a lone value.
+Lowers a CST root from `parse_cst_data_file` into a pure cotomet \[`cotomet::Document`\],
+accepting optional leading `::attribute` headers followed by keyed entries/scopes or a lone value.

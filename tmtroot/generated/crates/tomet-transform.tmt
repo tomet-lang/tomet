@@ -16,10 +16,10 @@ evaluator's typed values put back according to where each expression sits.
 - (source) The clock and the random source a blueprint's `default: auto` is made from, behind
 one trait: the real ones, and a fixed one for a test. Nothing else in the crate
 reads a clock or draws.
-- (seats) Every type seat (`<$type(...)>`) of a blueprint filled from its source, or each
+- (slots) Every type slot (`<$type(...)>`) of a blueprint filled from its source, or each
 one that cannot be reported, so a document made from a blueprint has none.
 - (macro_rewrite) Reverse URL-to-macro pattern matching and rewriting.
-- (directive) Directive promotion (`::meta.type` -> `::kind`) and Value DSL normalization.
+- (attribute) Directive promotion (`::meta.type` -> `::kind`) and Value DSL normalization.
 - (structural) Structural AST query matching and in-place transformations (rename tag, rename key, replace value).
 - (meta) Batch `::meta` key/value updates.
 
@@ -51,14 +51,14 @@ Extracts \[`BlueprintInfo`\] from `doc` if it declares a top-level `::blueprint`
 ====[ fn instantiate_blueprint_with ]
 
 Instantiates a blueprint `doc` in-place by:
-1. Filling every type seat (`<$type(...)>`) from its source: `default: auto` from `source`, a
+1. Filling every type slot (`<$type(...)>`) from its source: `default: auto` from `source`, a
 `default` written out as itself. A seat with no source stops the instantiation.
 2. Promoting/converting `::blueprint(target)` to `::kind(target)` and stripping schema blocks.
 3. Resolving every `{$ ... }` in it, with `cx`.
 
-A document made from a blueprint holds no type seat. Every seat that cannot be filled -- it is
+A document made from a blueprint holds no type slot. Every seat that cannot be filled -- it is
 not a type, its `default` is not of its type, it has no `default`, it stands in running text and
-its value has none -- comes back as a \[`SeatProblem`\], all of them and not the first, and then `doc`
+its value has none -- comes back as a \[`SlotProblem`\], all of them and not the first, and then `doc`
 is left as it was: nothing is made. An expression with no value is no such stop; it stays in the
 document as written and is reported in \[`Instantiated::unresolved`\].
 
@@ -77,14 +77,14 @@ Applies a blueprint to an existing document `doc` in-place.
 2. `::id`: If `blueprint` declares `::id`:
 
 - If `doc` has no `::id`: inserts `::id(...)` placed after `::kind` / `::version`.
-- If `doc` has `::id`: keeps existing ID UNLESS blueprint's `::id` is a `TypeSeat` with
+- If `doc` has `::id`: keeps existing ID UNLESS blueprint's `::id` is a `TypeSlot` with
 
 `overwrite: true` AND existing ID does not satisfy the seat's `Type`.
 3. `::meta`: If `blueprint` declares `::meta`:
 
 - For each `(key, bp_val)`:
   - If missing in `doc`: adds it.
-  - If present in `doc`: keeps existing value UNLESS `bp_val` is a `TypeSeat` with
+  - If present in `doc`: keeps existing value UNLESS `bp_val` is a `TypeSlot` with
 
 `overwrite: true` AND existing value does not satisfy the seat's `Type`.
 4. Top-level sections: For each top-level section in `blueprint.body`:
@@ -94,7 +94,7 @@ Applies a blueprint to an existing document `doc` in-place.
 Returns `Err(problems)` if any seat in the elements being added or overwritten cannot be filled,
 leaving `doc` untouched.
 
-==[ Module directive ]
+==[ Module attribute ]
 
 Directive promotion and Value DSL normalization transformations.
 
@@ -183,7 +183,7 @@ Replaces every `{$ ... }` in `doc` with what it stands for, using `evaluator`.
 ====[ fn resolve_expressions_where_with ]
 
 \[`resolve_expressions_with`\] for the `{$ ... }` that `selected` picks, by the span of the
-\[`Interpolation`\](tomet_ast::Interpolation) in `doc` as it is passed in. The others are left
+\[`Expression`\](tomet_ast::Expression) in `doc` as it is passed in. The others are left
 as the interpolations they are, not as text, and are not reported.
 
 `selected` must compare spans with \[`Span::exact_eq`\]: `==` on a `Span` is always true.
@@ -296,11 +296,11 @@ If the target block is not found, prepends a new directive block at position 0.
 has in scope): a vocabulary's attribute is named in its own namespace, whatever alias the
 document writes it under.
 
-==[ Module seats ]
+==[ Module slots ]
 
-Filling the type seats of a blueprint: what a document made from it holds where it has one.
+Filling the type slots of a blueprint: what a document made from it holds where it has one.
 
-A type seat (`<$uuid(default: auto)>`, `<$int(default: 3)>`) says what goes where it stands,
+A type slot (`<$uuid(default: auto)>`, `<$int(default: 3)>`) says what goes where it stands,
 and where the value comes from. A document made from a blueprint has no seat left, so every
 one is filled from its source, and a seat that has none stops the making:
 
@@ -316,21 +316,21 @@ is the value itself, and in running text or as a block of its own it is its text
 
 ===[ Everything or nothing ]
 
-The seats are all read and every one that cannot be filled is reported (\[`SeatProblem`\]) before
+The seats are all read and every one that cannot be filled is reported (\[`SlotProblem`\]) before
 the first is replaced, so a blueprint that cannot be made into a document is left as it was and
 says everything that is wrong with it at once.
 
 ===[ Structs ]
 
-====[ struct SeatProblem ]
+====[ struct SlotProblem ]
 
-A type seat that cannot be filled, and where it is in the blueprint.
+A type slot that cannot be filled, and where it is in the blueprint.
 
 ===[ Enums ]
 
-====[ enum SeatReason ]
+====[ enum SlotReason ]
 
-Why a type seat cannot be filled.
+Why a type slot cannot be filled.
 
 ==[ Module source ]
 

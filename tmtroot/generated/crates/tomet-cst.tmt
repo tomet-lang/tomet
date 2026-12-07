@@ -2,7 +2,7 @@
 ::meta(
   crate:        tomet-cst
   dependencies: ()
-  dependents:   (tomet-ast-parser, tomet-cst-parser, tomet-edit, tomet-formatter, tomet-highlight, tomet-lexer, tomet-lowering, tomet-merge, tomet-tests, tomet-validator, tomet-validator-core)
+  dependents:   (cotomet-edit, tomet-ast-parser, tomet-cst-parser, tomet-edit, tomet-formatter, tomet-highlight, tomet-lexer, tomet-lowering, tomet-merge, tomet-tests, tomet-validator, tomet-validator-core)
 )
 
 =[ tomet-cst ]
@@ -30,10 +30,10 @@ Concrete Syntax Tree (CST) foundation for Tomet, powered by `rowan`.
 | provide typed traversal over Rowan syntax nodes.
 
 This crate defines only the vocabulary (\[`SyntaxKind`\]), the rowan glue,
-and the typed node wrappers; `tomet-parser::parse_cst` builds the tree and
+and the typed node wrappers; `tomet-cst-parser::parse_cst` builds the tree and
 documents its shape. The tree is structured down to sections (nested by level),
-forms and their groups, `key: value` entries, and cotomet `name { ... }`
-scopes (\[`CstScope`\]). A `|` run's later lines
+nexuses and their groups, standalone `$` expressions (\[`CstExpr`\]), `key: value`
+entries, and cotomet `name { ... }` scopes (\[`CstScope`\]). A `|` run's later lines
 begin with a `MARGIN` token, a run's opener is a `PIPE`; the mistakes the
 parser can name stay in the tree as `ERROR` nodes.
 
@@ -59,7 +59,7 @@ The structured parts of a \[`CstCodeLine`\].
 
 ====[ enum CstSlotMark ]
 
-What a box (`SLOT`) is, told by what stands right after its `<`: nothing, `?` or `$`.
+What a slot (`SLOT`) is, told by what stands right after its `<`: nothing, `?` or `$`.
 
 ===[ Traits ]
 

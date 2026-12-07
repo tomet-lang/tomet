@@ -1,7 +1,7 @@
 ::kind(api)
 ::meta(
   crate:        tomet-validator-profile
-  dependencies: (tomet-ast, tomet-ast-parser, tomet-declaration, tomet-expr, tomet-semantics, tomet-span, tomet-tree, tomet-validator-core)
+  dependencies: (tomet-ast, tomet-ast-parser, tomet-attribute, tomet-expr, tomet-semantics, tomet-span, tomet-tree, tomet-validator-core)
   dependents:   (tomet-standalone, tomet-validator)
 )
 
@@ -30,7 +30,7 @@ Checks that a document keeps the promise of its `::profile(...)`.
 
 ==[ Not here ]
 
-- `oneline`: it needs the lines of the source, which a parsed \[`File`\] does not carry.
+- `oneline`: it needs the lines of the source, which a parsed \[`Document`\] does not carry.
 - A vocabulary the document holds itself. No reader for one exists yet, so any element that is
 
 not built in counts as taken from outside.

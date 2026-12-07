@@ -1,5 +1,5 @@
 `[content]`/`|content`は、`Vec<Inline>`固定ではなく`Vec<Block>`になる。
-地の文（`Document.blocks`/`Section.blocks`）と同じ再帰文法でパースされる
+地の文（`Document.body`/`Section.blocks`）と同じ再帰文法でパースされる
 ——`[content]`の中に空行で区切った複数段落や、`=[ 見出し ]`のような
 ブロックをそのまま書ける。
 
@@ -24,20 +24,20 @@
 
 ```tm
 `` content: ( allow: (link, em, strong, mark) )  // この名前だけ許す
-`` content: ( allow: inline )                        // display: inline のもの全部
+`` content: ( allow: inline )                        // placement: inline のもの全部
 `` content: ( allow: any )
 ```
 
 `allow:`の値は`(...)`——`::rule(allow:(...))`が既に使っている
-`Value::Call`そのもので、新しい値構文は要らない。
+`Value::Tuple`そのもので、新しい値構文は要らない。
 
-組み込み36(+1)要素については、vocabulary宣言が無いので、`required_shape`/
+組み込み36(+1)要素については、vocabulary宣言が無いので、`required_placement`/
 `builtin_region`と並ぶ新しい表を`tomet-semantics`に
 持つ。`em`/`strong`/`mark`/`strikeout`/`ruby`/`link`/`embed`/`file`/`dir`/
-`draft`/`fixme`/`heading`/`quote`は、たとえ`display: block`でも
-contentはinline限定（短い単一ラベル止まり）。`callout`/`card`/`table`/
+`draft`/`fixme`/`heading`は、たとえ`placement: block`でも
+contentはinline限定（短い単一ラベル止まり）。`quote`/`callout`/`card`/`table`/
 `conflict`はブロックを許す。
 
-`Element.children`（リスト項目のサブリスト専用）とは別物のまま——型が同じ
+`ListItem.sublist`（リスト項目のサブリスト専用）とは別物のまま——型が同じ
 `Vec<Block>`になっても、フィールドとしては統合しない。リストの子は
 「ネストしたリスト」という別の関係で、要素自身のcontentとは意味が違う。

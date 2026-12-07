@@ -2,7 +2,7 @@
 ::meta(
   crate:        tomet-spelling
   dependencies: (tomet-scalar, tomet-type)
-  dependents:   (serde_cotomet, tomet-ast, tomet-edit, tomet-formatter, tomet-merge, tomet-printer, tomet-spec, tomet-tests, tomet-validator-blueprint, tomet-validator-core)
+  dependents:   (cotomet-edit, cotomet-print, serde_cotomet, tomet-ast, tomet-edit, tomet-formatter, tomet-merge, tomet-printer, tomet-spec, tomet-tests, tomet-validator-blueprint, tomet-validator-core)
 )
 
 =[ tomet-spelling ]

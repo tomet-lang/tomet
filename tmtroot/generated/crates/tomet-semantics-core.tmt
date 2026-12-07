@@ -2,7 +2,7 @@
 ::meta(
   crate:        tomet-semantics-core
   dependencies: (tomet-ast, tomet-ast-parser, tomet-scalar, tomet-type)
-  dependents:   (tomet-config, tomet-declaration, tomet-expr, tomet-semantics, tomet-transform, tomet-validator-blueprint, tomet-validator-core)
+  dependents:   (tomet-attribute, tomet-config, tomet-expr, tomet-semantics, tomet-transform, tomet-validator-blueprint, tomet-validator-core)
 )
 
 =[ tomet-semantics-core ]

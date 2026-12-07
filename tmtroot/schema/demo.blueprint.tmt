@@ -1,6 +1,6 @@
 ::kind(blueprint)
 ::blueprint(demo){
-  version:     "1.0",
+  version:     "1.0"
   description: "Demo blueprint showcasing type seats, expressions, and apply"
 }
 ::var(

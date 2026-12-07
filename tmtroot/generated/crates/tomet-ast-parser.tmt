@@ -2,7 +2,7 @@
 ::meta(
   crate:        tomet-ast-parser
   dependencies: (tomet-ast, tomet-cst, tomet-cst-parser, tomet-lexer, tomet-lowering, tomet-position, tomet-scalar, tomet-span, tomet-tree)
-  dependents:   (cotomet, cotomet-eval, serde_cotomet, tomet, tomet-address, tomet-benches, tomet-cache, tomet-cli, tomet-config, tomet-declaration, tomet-deps, tomet-edit, tomet-eval, tomet-expr, tomet-extract, tomet-formatter, tomet-indexer, tomet-links, tomet-load, tomet-load-config, tomet-merge, tomet-printer, tomet-query, tomet-semantics, tomet-semantics-core, tomet-spec, tomet-standalone, tomet-stats, tomet-tests, tomet-tome, tomet-transform, tomet-tree, tomet-validator, tomet-validator-blueprint, tomet-validator-core, tomet-validator-profile, tomet-validator-rule, tomet-vault, tomet-workspace)
+  dependents:   (cotomet, cotomet-edit, cotomet-eval, cotomet-print, serde_cotomet, tomet, tomet-address, tomet-attribute, tomet-benches, tomet-cache, tomet-cli, tomet-config, tomet-deps, tomet-edit, tomet-eval, tomet-expr, tomet-extract, tomet-formatter, tomet-indexer, tomet-links, tomet-load, tomet-load-config, tomet-merge, tomet-printer, tomet-query, tomet-semantics, tomet-semantics-core, tomet-spec, tomet-standalone, tomet-stats, tomet-tests, tomet-tome, tomet-transform, tomet-tree, tomet-validator, tomet-validator-blueprint, tomet-validator-core, tomet-validator-profile, tomet-validator-rule, tomet-vault, tomet-workspace)
 )
 
 =[ tomet-ast-parser ]
@@ -15,20 +15,20 @@ and AST lowering (\[`tomet_lowering`\]).
 ==[ Architecture & Responsibilities ]
 
 - ("Standard Parsing Facade")
-  - Provides text-to-AST entry points: \[`parse_file`\], \[`parse_value`\], \[`parse_data_file`\],
-\[`parse_cotomet_file`\], \[`parse_cotomet_value`\], \[`parse_data_file_or_value`\], and
-\[`parse_cotomet_file_or_value`\].
+  - Provides text-to-AST entry points: \[`parse_document`\], \[`parse_value`\], \[`parse_data_document`\],
+\[`parse_cotomet_document`\], \[`parse_cotomet_value`\], \[`parse_data_document_or_value`\], and
+\[`parse_cotomet_document_or_value`\].
   - Bridges lossless CST parsing and typed AST representations in a single pass.
-  - \[`parse_file`\], \[`parse_value`\], and \[`parse_data_file`\] (as well as their pure cotomet
+  - \[`parse_document`\], \[`parse_value`\], and \[`parse_data_document`\] (as well as their pure cotomet
 counterparts) all lower `name { ... }` scopes and bare dotted keys (`a.b: v`) into nested
 `Tuple`s uniformly across `.tmt` and `.ctmt` (while quoted keys like `"a.b": v` and
 numeric keys like `1.0: v` stay unsplit).
 - ("Nexus Errors")
-  - Every entry point refuses a nexus (`@name`, a `::name` declaration, a `::name` connect)
+  - Every entry point refuses a nexus (`@name`, a `::name` attribute, a `::name` connect)
 that has no primary group, `(args)` or `[content]`, with an error at the nexus: `@name`,
 `@name{}`, `@name#(id)`, `@name::rule(a)`, `@name::{a: 1}`, `::name{}`, `::name{}` on an
-owner. A `::` declaration takes no connect. This holds for blocks, inline text, values,
-`-@name` combine items and the `::` header of a data file (\[`parse_data_file`\]). A bare
+owner. A `::` attribute takes no connect. This holds for blocks, inline text, values,
+`-@name` combine items and the `::` header of a data document (\[`parse_data_document`\]). A bare
 `@name` inside running text is text, and `::{...}` / `::(...)` on an owner that has a
 primary group stay valid. The grammar is in the `tomet-cst-parser` crate docs; the
 refusal is `tomet-lowering`'s.
@@ -39,9 +39,9 @@ refused with the spelling to write instead, for `:` only separates `key: value`.
 
 ==[ Functions ]
 
-===[ fn parse_file ]
+===[ fn parse_document ]
 
-Parse an entire source string as a markup \[`tomet_ast::File`\]: the CST of
+Parse an entire source string as a markup \[`tomet_ast::Document`\]: the CST of
 the text (\[`tomet_cst_parser::parse_cst`\]), read as the AST it stands for.
 
 ===[ fn parse_value ]
@@ -50,40 +50,40 @@ Parse an entire source string as one `Value` (a cotomet value/scope
 document -- no headings, prose, or top-level elements).
 
 Supports `name { ... }` scopes and bare dotted-key expansion identically
-to \[`parse_file`\] and \[`parse_data_file`\].
+to \[`parse_document`\] and \[`parse_data_document`\].
 
-===[ fn parse_data_file ]
+===[ fn parse_data_document ]
 
-Parse an entire source string as a standalone cotomet data file (`.ctmt`),
-allowing expressions and type seats:
-optional `::declaration` header at the top, followed by `key: value` entries
+Parse an entire source string as a standalone cotomet data document (`.ctmt`),
+allowing expressions and type slots:
+optional `::attribute` header at the top, followed by `key: value` entries
 and `name { ... }` scopes (with unified bare dotted-key expansion).
 
-===[ fn parse_cotomet_file ]
+===[ fn parse_cotomet_document ]
 
-Parse an entire source string as a pure cotomet data file (`.ctmt`),
-rejecting expressions, type seats (in value or key position), holes, and block content.
+Parse an entire source string as a pure cotomet data document (`.ctmt`),
+rejecting expressions, type slots (in value or key position), holes, and block content.
 
 ===[ fn parse_cotomet_value ]
 
 Parse an entire source string as a single pure cotomet value.
 
-===[ fn parse_data_file_or_value ]
+===[ fn parse_data_document_or_value ]
 
-Parse a cotomet data file or standalone value in a single pass:
-optional `::declaration` header followed by `key: value` / `name { ... }` entries
-or a lone value (allowing expressions and type seats in the body).
+Parse a cotomet data document or standalone value in a single pass:
+optional `::attribute` header followed by `key: value` / `name { ... }` entries
+or a lone value (allowing expressions and type slots in the body).
 
-===[ fn parse_cotomet_file_or_value ]
+===[ fn parse_cotomet_document_or_value ]
 
-Parse a pure cotomet data file or standalone value in a single pass:
-optional `::declaration` header followed by `key: value` / `name { ... }` entries
-or a lone value (rejecting expressions, type seats, holes, and block content).
+Parse a pure cotomet data document or standalone value in a single pass:
+optional `::attribute` header followed by `key: value` / `name { ... }` entries
+or a lone value (rejecting expressions, type slots, holes, and block content).
 
-===[ fn parse_interpolation ]
+===[ fn parse_expr ]
 
-Parse an interpolation starting at `cur`.
+Parse an expression starting at `cur`.
 
-===[ fn parse_interpolation_str ]
+===[ fn parse_expr_str ]
 
-Parse a `$func(args)` or `$(expr)` interpolation directly from a string slice.
+Parse a `$func(args)`, `$(expr)`, or `{$ expr }` expression directly from a string slice.

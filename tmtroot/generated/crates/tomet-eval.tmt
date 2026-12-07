@@ -1,7 +1,7 @@
 ::kind(api)
 ::meta(
   crate:        tomet-eval
-  dependencies: (tomet-ast, tomet-ast-parser, tomet-declaration, tomet-expr, tomet-query, tomet-scalar, tomet-semantics, tomet-span, tomet-transform, tomet-tree, tomet-type)
+  dependencies: (tomet-ast, tomet-ast-parser, tomet-attribute, tomet-expr, tomet-query, tomet-scalar, tomet-semantics, tomet-span, tomet-transform, tomet-tree, tomet-type)
   dependents:   (cotomet-eval, tomet-load, tomet-standalone, tomet-tests, tomet-workspace)
 )
 
@@ -10,7 +10,7 @@
 ==[ tomet-eval ]
 
 Expression evaluation and document-level resolution for the `{$ ... }`
-expressions of a Tomet document (\[`InterpExpr`\]), following
+expressions of a Tomet document (\[`Expr`\]), following
 `tmtroot/spec/expressions/`.
 
 Uses `tomet-expr` (Layer 3) for the semantic model, types, and scopes,

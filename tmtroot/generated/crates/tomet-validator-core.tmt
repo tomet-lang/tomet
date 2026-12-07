@@ -1,7 +1,7 @@
 ::kind(api)
 ::meta(
   crate:        tomet-validator-core
-  dependencies: (tomet-address, tomet-ast, tomet-ast-parser, tomet-cst, tomet-declaration, tomet-expr, tomet-position, tomet-scalar, tomet-semantics, tomet-semantics-core, tomet-span, tomet-spelling, tomet-tree, tomet-type)
+  dependencies: (tomet-address, tomet-ast, tomet-ast-parser, tomet-attribute, tomet-cst, tomet-expr, tomet-position, tomet-scalar, tomet-semantics, tomet-semantics-core, tomet-span, tomet-spelling, tomet-tree, tomet-type)
   dependents:   (tomet-validator, tomet-validator-blueprint, tomet-validator-profile, tomet-validator-rule)
 )
 
@@ -63,37 +63,37 @@ Scans `root` for every `#(id)` slot and returns the exact \[`TextRange`\]
 of each id's value, in document order.
 
 Mirrors \[`collect_ids`\]. No owner-kind allowlist or `@link` exclusion
-is needed, as a `MAP_ENTRY`-scanning version would need both:
+is needed, as a `NAMED_ENTRY`-scanning version would need both:
 an `ID_GROUP` node can only ever appear where `parse_groups`/
 `parse_connect` put one, so there is nothing else it could be mistaken
 for, and no attribute-key collision with `@link`'s own `id` argument
 to guard against (that argument is not this slot).
 
-==[ Module seats ]
+==[ Module slots ]
 
-Type seats (`<$uuid(default: auto)>`): where they may be written, and whether each is a type.
+Type slots (`<$uuid(default: auto)>`): where they may be written, and whether each is a type.
 
-A type seat is the blueprint's: it says what goes there and where the value comes from, and a
+A type slot is the blueprint's: it says what goes there and where the value comes from, and a
 document made from the blueprint has none. So one in any other document is an error, and one
 in a blueprint is held to what it says -- the type it is written as has to be a type, and a
 `default` written out has to be of that type -- before `tomet new` meets it.
 
-The seat is read as a blueprint's reader would read it but without the blueprint's
-surroundings: nothing is evaluated against a vault, a variable or a macro. A seat that takes
+The slot is read as a blueprint's reader would read it but without the blueprint's
+surroundings: nothing is evaluated against a vault, a variable or a macro. A slot that takes
 anything from outside the text it is written in is judged when it is filled, where those are
 known, and not here.
 
 ===[ Functions ]
 
-====[ fn check_type_seats ]
+====[ fn check_type_slots ]
 
-Reports every type seat of `doc` that is not where it may be or is not a type: outside a
-blueprint, all of them; inside one, the seats whose type does not evaluate or whose written
+Reports every type slot of `doc` that is not where it may be or is not a type: outside a
+blueprint, all of them; inside one, the slots whose type does not evaluate or whose written
 `default` is not of the type.
 
-====[ fn check_ctmt_type_seats ]
+====[ fn check_ctmt_type_slots ]
 
-Reports every type seat in a non-blueprint `.ctmt` file as \[`Diagnostic::TypeSeatOutsideBlueprint`\].
+Reports every type slot in a non-blueprint `.ctmt` file as \[`Diagnostic::TypeSlotOutsideBlueprint`\].
 
 ==[ Structs ]
 
@@ -113,7 +113,7 @@ The name a rule's `allow:` list knows a child of a node by: an element by
 its kind, a list item by the element it is when it has a name, and a plain
 list item by \[`PLAIN_ITEM_KIND_NAME`\].
 
-===[ fn shape_str ]
+===[ fn placement_str ]
 
 ===[ fn validate_core ]
 
@@ -129,7 +129,7 @@ table of the document's `::kind` (bare) or of a namespace in scope. A name found
 \[`Diagnostic::UnknownAttribute`\]; one that is an element is a \[`Diagnostic::WrongSigil`\]. A
 vocabulary's attribute is then held to what its entry declares: `host:` (where it may be
 written), `singleton:` and `args:`. The standard declarations are checked, and counted, by
-\[`check_document_declarations`\] and \[`check_ctmt_declarations`\].
+\[`check_document_attributes`\] and \[`check_ctmt_attributes`\].
 
 A retired plural (`::fields`) is not unknown: it is reported as retired, with the name to
 write instead, by those two.
@@ -149,9 +149,9 @@ Enforces `singleton` on the elements of the body: a vocabulary's element declare
 
 ===[ fn check_arguments ]
 
-===[ fn check_call ]
+===[ fn check_constructor ]
 
-Checks a written call (`Value::Call`) against its vocabulary constructor definition when its
+Checks a written call (`Value::Constructor`) against its vocabulary constructor definition when its
 head is namespaced (`namespace.name`). Bare heads (`list`, `string`, `int`, `enum`, ...) are
 not constructor calls and are left untouched.
 
@@ -160,15 +160,15 @@ not constructor calls and are left untouched.
 Checks every namespaced constructor call in a `.ctmt` file (`header` declarations and `body`
 value) against the vocabularies in `bindings`.
 
-===[ fn check_document_declarations ]
+===[ fn check_document_attributes ]
 
-Runs checks on the standard declarations in `doc`, mapping each \[`tomet_declaration::Problem`\]
+Runs checks on the standard declarations in `doc`, mapping each \[`tomet_attribute::Problem`\]
 back to a \[`Diagnostic`\] with the declaration element's span.
 
-===[ fn check_ctmt_declarations ]
+===[ fn check_ctmt_attributes ]
 
 Validates the standard declarations of a `.ctmt` file header against
-\[`tomet_declaration::Host::Ctmt`\].
+\[`tomet_attribute::Host::Ctmt`\].
 
 Reports host restrictions, duplicate singletons, version format errors,
 too many arguments, and invalid macro/var definitions. Names that are not standard are
@@ -185,9 +185,9 @@ Checks how a vocabulary document declares the entries of its `::element`, `::att
 the vocabulary (\[`tomet_semantics::LoadedVocabularies`\]); this is for checking the vocabulary
 file itself.
 
-===[ fn check_vault_only_declarations ]
+===[ fn check_vault_only_attributes ]
 
-Reports each top-level declaration only the vault config may write (`DeclKind::is_vault_only`).
+Reports each top-level declaration only the vault config may write (`AttributeKind::is_vault_only`).
 
 The caller decides whether the document is allowed to write them (the vault config is; a folder
 config and an ordinary document are not), because that takes the path, which this crate never has.

@@ -7,7 +7,7 @@
 
 =[ tomet-printer ]
 
-Serializes a `tomet_ast::File` back to `.tmt` source text
+Serializes a `tomet_ast::Document` back to `.tmt` source text
 (no span info required, unlike `tomet-formatter`, which
 re-formats existing `.tmt` text losslessly using spans -- this crate
 is for documents that never had `.tmt` source to begin with, e.g.
@@ -41,7 +41,7 @@ the `[content]` follows its `>`, however `args` and `content` are ordered for an
 
 ====[ fn render_declaration ]
 
-Render a \[`Declaration`\] AST node into Tomet syntax:
+Render a \[`Attribute`\] AST node into Tomet syntax:
 `::name(args)[content]{value}#(id)`.
 
 ==[ Module id ]
@@ -54,9 +54,9 @@ Rendering inline content and block-permitted content runs.
 
 ==[ Functions ]
 
-===[ fn document_to_tm ]
+===[ fn document_to_tmt ]
 
-Serialize a \[`File`\] AST into Tomet (`.tmt`) source string using document-level config or defaults.
+Serialize a \[`Document`\] AST into Tomet (`.tmt`) source string using document-level config or defaults.
 
 ===[ fn hole_to_tm ]
 
@@ -66,4 +66,4 @@ with the document-independent default configuration.
 For a reader that has no rendering of a hole and shows it as it was written, the way an
 interpolation nobody evaluated is shown (`tomet-convert-*`).
 
-===[ fn document_to_tm_with_config ]
+===[ fn document_to_tmt_with_config ]

@@ -7,8 +7,8 @@
            | @file(docs/examples/scenario.tmt) が使い方の見本。
     args: (
       speaker: (
-        type: string
+        type:       string
         positional: true
-        required: true
+        required:   true
         about: | 話者。
 ))))

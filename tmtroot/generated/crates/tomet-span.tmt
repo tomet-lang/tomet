@@ -2,7 +2,7 @@
 ::meta(
   crate:        tomet-span
   dependencies: ()
-  dependents:   (cotomet, cotomet-eval, tomet-address, tomet-ast, tomet-ast-parser, tomet-cache, tomet-declaration, tomet-eval, tomet-expr, tomet-extract, tomet-lexer, tomet-links, tomet-load, tomet-lowering, tomet-printer, tomet-query, tomet-semantics, tomet-spec, tomet-standalone, tomet-transform, tomet-tree, tomet-validator, tomet-validator-blueprint, tomet-validator-core, tomet-validator-profile, tomet-validator-rule, tomet-vault, tomet-workspace)
+  dependents:   (cotomet, cotomet-edit, cotomet-eval, cotomet-print, tomet-address, tomet-ast, tomet-ast-parser, tomet-attribute, tomet-cache, tomet-eval, tomet-expr, tomet-extract, tomet-lexer, tomet-links, tomet-load, tomet-lowering, tomet-printer, tomet-query, tomet-semantics, tomet-spec, tomet-standalone, tomet-transform, tomet-tree, tomet-validator, tomet-validator-blueprint, tomet-validator-core, tomet-validator-profile, tomet-validator-rule, tomet-vault, tomet-workspace)
 )
 
 =[ tomet-span ]

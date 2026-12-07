@@ -2,19 +2,19 @@
 ::meta(
   crate:        tomet-ast
   dependencies: (tomet-scalar, tomet-span, tomet-spelling)
-  dependents:   (cotomet, cotomet-eval, serde_cotomet, tomet, tomet-address, tomet-ast-parser, tomet-cache, tomet-cli, tomet-config, tomet-declaration, tomet-deps, tomet-edit, tomet-eval, tomet-expr, tomet-extract, tomet-formatter, tomet-indexer, tomet-links, tomet-load, tomet-load-config, tomet-lowering, tomet-printer, tomet-query, tomet-semantics, tomet-semantics-core, tomet-spec, tomet-standalone, tomet-stats, tomet-style, tomet-tests, tomet-tome, tomet-transform, tomet-tree, tomet-validator, tomet-validator-blueprint, tomet-validator-core, tomet-validator-profile, tomet-validator-rule, tomet-vault, tomet-workspace)
+  dependents:   (cotomet, cotomet-edit, cotomet-eval, cotomet-print, serde_cotomet, tomet, tomet-address, tomet-ast-parser, tomet-attribute, tomet-cache, tomet-cli, tomet-config, tomet-deps, tomet-edit, tomet-eval, tomet-expr, tomet-extract, tomet-formatter, tomet-indexer, tomet-links, tomet-load, tomet-load-config, tomet-lowering, tomet-printer, tomet-query, tomet-semantics, tomet-semantics-core, tomet-spec, tomet-standalone, tomet-stats, tomet-style, tomet-tests, tomet-tome, tomet-transform, tomet-tree, tomet-validator, tomet-validator-blueprint, tomet-validator-core, tomet-validator-profile, tomet-validator-rule, tomet-vault, tomet-workspace)
 )
 
 =[ tomet-ast ]
 
 ==[ tomet-ast ]
 
-Shared AST and `Value` data models for the Tomet toolchain (\[`File`\], \[`Block`\],
-\[`Inline`\], \[`Element`\], \[`ElementView`\], \[`BodyView`\], \[`Declaration`\], \[`Interpolation`\],
-\[`Hole`\], \[`TypeSeat`\], \[`ListItem`\], \[`Value`\], \[`Tuple`\], \[`TupleEntry`\], \[`Span`\](tomet_span::Span)).
+Shared AST and `Value` data models for the Tomet toolchain (\[`Document`\], \[`Block`\],
+\[`Inline`\], \[`Element`\], \[`ElementView`\], \[`BodyView`\], \[`Attribute`\], \[`Expression`\],
+\[`Hole`\], \[`TypeSlot`\], \[`ListItem`\], \[`Value`\], \[`Tuple`\], \[`TupleEntry`\], \[`Span`\](tomet_span::Span)).
 A \[`Value`\] holds a \[`Scalar`\](tomet_scalar::Scalar) for scalar data. \[`PlainValue`\] is a \[`Value`\] as data and nothing else.
-\[`cotomet`\] defines the pure 4-variant cotomet data model (`Scalar`, `Tuple`, `Call`, `Element`),
-excluding Tomet-only `Interp`, `Hole`, `TypeSeat`, `Blocks`, and type-seat keys at the type level.
+\[`cotomet`\] defines the pure 4-variant cotomet data model (`Scalar`, `Tuple`, `Constructor`, `Element`),
+excluding Tomet-only `Expr`, `Hole`, `TypeSlot`, `Blocks`, and type-slot keys at the type level.
 
 ==[ Design Policy ]
 
@@ -48,31 +48,31 @@ excluding Tomet-only `Interp`, `Hole`, `TypeSeat`, `Blocks`, and type-seat keys 
 
 - ("A Node's Role Is Its Type")
 
-| A `{$ ... }`, `$(...)` or `$name(...)` is an \[`Interpolation`\] (an expression and a span), not an \[`Element`\]:
+| A `{$ ... }`, `$(...)` or `$name(...)` is an \[`Expression`\] (an expression tree and a span), not an \[`Element`\]:
 | it has no name, no groups and no connects, so it is a variant of \[`Block`\],
 | \[`Inline`\] and \[`Value`\] and no walker over elements ever meets one. Reach every
-| interpolation of a file through `tomet_tree::for_each_interpolation`, and every type seat
-| through `tomet_tree::for_each_type_seat`.
-| A `::name(...)` is a \[`Declaration`\]: sits in the file preamble header (\[`File::header`\]),
-| about the file and attached to nothing, so it has no placement and takes no connect.
-| A `::name(...)` is a \[`Connect`\]: metadata about its owner, with no id, no connects of its own
+| expression of a document through `tomet_tree::for_each_expr`, and every type slot
+| through `tomet_tree::for_each_type_slot`.
+| A `::name(...)` is an \[`Attribute`\]: sits in the document preamble header (\[`Document::header`\]),
+| about the document and attached to nothing, so it has no placement and takes no connect.
+| A `::name(...)` after an owner is a \[`Connect`\]: metadata about its owner, with no id, no connects of its own
 | and no placement. A `<?matcher(...)>` is a \[`Hole`\] (a matcher, optional, in place of a name).
-| A `<$type(...)>` is a \[`TypeSeat`\]: the type as the expression it is written (`uuid`,
+| A `<$type(...)>` is a \[`TypeSlot`\]: the type as the expression it is written (`uuid`,
 | `list(string, length: 6)`), and nothing else; it is not a \[`Hole`\], which has a matcher and
-| groups, and not an \[`Interpolation`\], which is evaluated where it stands. `tomet-ast` never
+| groups, and not an \[`Expression`\], which is evaluated where it stands. `tomet-ast` never
 | says which type names are valid, nor what `auto` in `default: auto` is: those are
 | `tomet-type`'s and the semantics'.
 | `<...>` is one family in the @em[syntax] \(the CST has one `SLOT` node, whatever the mark inside); the
 | AST has no node for the family. It names nodes by role, never by spelling, and has a node only
-| for what tomet interprets or what carries structure to walk: a hole is a \[`Hole`\], a type seat
-| a \[`TypeSeat`\], a name tag (`<PATH>`) is text. Merging nodes of different structure into one
-| type with a field to tell them apart is what split `Element` before; a new kind of seat is
+| for what tomet interprets or what carries structure to walk: a hole is a \[`Hole`\], a type slot
+| a \[`TypeSlot`\], a label (`<PATH>`) is text. Merging nodes of different structure into one
+| type with a field to tell them apart is what split `Element` before; a new kind of slot is
 | judged by that rule.
 | A list item is a \[`ListItem`\]: it has no name, so it is not an \[`Element`\], whose name is
 | mandatory.
 | \[`ListItem::as_element_view`\] gives a zero-copy \[`ElementView`\] of the element a `-@name(...)`
 | item is.
-| What nodes share is \[`Data`\] (`(args)` and the `{...}` \[`Group`\]), and their body groups can
+| What nodes share is \[`Data`\] (`(args)` and the `{...}` \[`MetaGroup`\]), and their body groups can
 | be inspected uniformly via \[`BodyView`\]; `[content]` and `#(id)` stay on the roles that take them.
 
 - ("Clear Crate Boundaries")
@@ -90,12 +90,12 @@ excluding Tomet-only `Interp`, `Hole`, `TypeSeat`, `Blocks`, and type-seat keys 
 
 ==[ Module cotomet ]
 
-Pure cotomet data model: \[`Value`\], \[`Tuple`\], and \[`TupleEntry`\].
+Pure cotomet data model: \[`Document`\], \[`Value`\], \[`Tuple`\], and \[`TupleEntry`\].
 
 Unlike \[`crate::Value`\], which also holds Tomet-only AST constructs
-(`Interp`, `Hole`, `TypeSeat`, `Blocks`) and \[`EntryKey::TypeSeat`\](crate::EntryKey::TypeSeat),
+(`Expr`, `Hole`, `TypeSlot`, `Blocks`) and \[`EntryKey::TypeSlot`\](crate::EntryKey::TypeSlot),
 a cotomet \[`Value`\] has only the four pure data forms: \[`Value::Scalar`\],
-\[`Value::Tuple`\], \[`Value::Call`\], and \[`Value::Element`\]. Keys in a
+\[`Value::Tuple`\], \[`Value::Constructor`\], and \[`Value::Element`\]. Keys in a
 \[`Tuple`\] are plain optional strings (`Option<String>`).
 
 ===[ Wire ]
@@ -136,10 +136,77 @@ pure cotomet data fails because it contains a Tomet-only construct.
 
 A pure cotomet data value.
 
-Only the four data forms can be constructed: scalars, tuples, uninterpreted
-calls, and embedded `@name(...)` elements. Tomet-only constructs
-(`Interp`, `Hole`, `TypeSeat`, `Blocks`) are excluded at the type level.
+Only the four data forms can be constructed: scalars, tuples, inert
+constructors, and embedded `@name(...)` elements. Tomet-only constructs
+(`Expr`, `Hole`, `TypeSlot`, `Blocks`) are excluded at the type level.
 
 ====[ enum NotDataReason ]
 
 Why a \[`crate::Value`\] is not pure cotomet data.
+
+===[ Type Aliases ]
+
+====[ type Document ]
+
+A parsed standalone cotomet data document (`.ctmt`) whose body holds pure cotomet \[`Value`\]s.
+
+==[ Module expr ]
+
+An expression (\[`Expression`\]) and the expression tree (\[`Expr`\]) it holds, with the source spelling of each.
+
+===[ Structs ]
+
+====[ struct TypeSlot ]
+
+A `<$type(args)>` slot: the type of a value that is not there yet, written where the value
+goes. `<$date(default: auto)>`, `<$list(string, length: 6)>`, `<$uuid>`.
+
+It is a slot, `<...>`, whose head is the `$` mark and the type, as the expression it is: a
+bare name (`uuid`) or a call of one (`list(string, length: 6)`), with its arguments in `()`
+and nowhere else. `<$uuid>` and `<$uuid()>` are two written forms, a name and a call with no
+arguments, and stay two here. It takes no `{meta}`, no `[content]`, no `#(id)` and no
+`::connect`, so it holds the type and a span and nothing else: it is not a \[`Hole`\](crate::Hole), which
+has a matcher and groups, and not an \[`Expression`\](crate::Expression), which is evaluated where it stands.
+
+`tomet-ast` never interprets the expression: which type names are valid, what their arguments
+mean, and that `auto` in `default: auto` is not a variable, are for `tomet-type` and the
+semantics. To the AST `auto` is a name like any other.
+
+A type slot sits where a value, a block or running text does, so it is a variant of \[`Block`\](crate::Block),
+\[`Inline`\](crate::Inline) and \[`Value`\](crate::Value), and not of \[`Entry`\](crate::Entry): a `{...}` group holds `key: value` entries
+and elements, and a type slot is neither.
+
+====[ struct Expression ]
+
+An expression node: an expression to be evaluated where it stands. It is written in one of three
+spellings, told apart by what the expression is (\[`ExprSpelling`\]): `{$ expr }` for any
+expression, `$(ref)` for one reference, `$name(args)` for one call.
+
+It is not an \[`Element`\](crate::Element): it has no name, no `(args)` / `[content]` and no
+`#(id)`, and it never takes a `::connect`. It holds an expression tree and the
+span of the whole `$`-form, and nothing else. It sits in three places, as
+\[`Block::Expr`\](crate::Block::Expr), \[`Inline::Expr`\](crate::Inline::Expr) and \[`Value::Expr`\](crate::Value::Expr).
+
+====[ struct Expr ]
+
+One node of an expression's parsed syntax tree.
+
+===[ Enums ]
+
+====[ enum ExprSpelling ]
+
+The three ways an expression is written, each for one kind of expression. The spelling is not
+kept in the AST: it follows from the expression, which is what makes the printed form canonical.
+
+====[ enum ExprKind ]
+
+====[ enum BinaryOp ]
+
+A binary operator in an expression.
+
+`+` and `-` are written with white space on both sides: `-` is also part of a name
+(`daily-note`), so `a-b` is one name and `a - b` is a subtraction. The other arithmetic is
+functions (`mul`, `div`, `mod`), and there is no `!` (`not`). `&&` and `||` are the only
+operators that may skip their right-hand side, which is why they are symbols and not functions.
+
+Precedence, tightest first: the postfix forms, additive, comparison, `&&`, `||`, then `=>`.

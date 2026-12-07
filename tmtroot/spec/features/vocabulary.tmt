@@ -21,7 +21,7 @@ vocabulary は、文書やデータが使える名前と、それぞれが取る
 `` 
 `` ::element(
 ``   card: (
-``     display: block
+``     placement: block
 ``     about: | カード一枚。
 ``     args: (
 ``       id: (
@@ -53,8 +53,8 @@ vocabulary は、文書やデータが使える名前と、それぞれが取る
 
 #[ 要素のフィールド ]
 
-|[ フィールド  ][ 既定  ][ 意味 ]
-|[ `display`   ][ 両方  ][ `block` か `inline`。置かれた形がこれと違えば報告される ]
+|[ フィールド   ][ 既定  ][ 意味 ]
+|[ `placement` ][ 両方  ][ `block` か `inline`。置かれた形がこれと違えば報告される ]
 |[ `singleton` ][ false ][ 一つの文書に一つまで ]
 |[ `args`      ][ なし  ][ 引数のタプル。無いのは「何も言わない」で、「取らない」ではない ]
 |[ `content`   ][ なし  ][ `( allow: )`。`[content]` に何を許すか ]
@@ -80,7 +80,7 @@ vocabulary は、文書やデータが使える名前と、それぞれが取る
 |[ `args`     ][ なし ][ 引数のタプル。フィールドは要素の `args` と同じ ]
 |[ `about`    ][ なし ][ コンストラクタの散文。検査は読まない ]
 
-コンストラクタには `display`、`singleton`、`content` は無い。書けば `tomet check` が報告する。
+コンストラクタには `placement`、`singleton`、`content` は無い。書けば `tomet check` が報告する。
 呼び出す側（`.tmt` または `.ctmt`）では `::use(ns)` で名前空間をスコープに入れ、`ns.name(...)` と書く。
 
 #[ 名前空間 ]

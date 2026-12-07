@@ -14,13 +14,13 @@
     about: | A file, directory, or repository in Git.
     args: (
       url: (
-        type: string
+        type:       string
         positional: true
-        required: true
+        required:   true
         about: | Repository URL (`https://` URL or workspace-relative path).
       )
       rev: (
-        type: string
+        type:    string
         default: main
         about: | Pinned tag, branch, or commit hash. Quote numeric revisions (e.g. `rev: "1.2"`).
       )
@@ -32,9 +32,9 @@
     about: | A file or directory from an upstream repository declared in `::upstream(...)`.
     args: (
       upstream: (
-        type: string
+        type:       string
         positional: true
-        required: true
+        required:   true
         about: | Name of an upstream declared in `::upstream(...)`.
       )
       path: (
@@ -45,8 +45,8 @@
     about: | A file on the local filesystem, relative to the workspace root.
     args: (
       path: (
-        type: string
+        type:       string
         positional: true
-        required: true
+        required:   true
         about: | Path to the local source file, relative to the workspace root.
   ))))

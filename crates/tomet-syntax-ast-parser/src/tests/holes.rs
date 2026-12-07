@@ -1,5 +1,5 @@
 //! Holes (`<?matcher(name, args){options}>[content]`), read by `parse_document` like
-//! any other syntax. See `tmtroot/spec/syntax/hole.tmt`.
+//! any other syntax. See `tmtroot/spec/forms/hole.tmt`.
 
 use super::*;
 use tomet_ast::{Hole, Name};

@@ -1,7 +1,7 @@
 ::kind(api)
 ::meta(
   crate:        tomet-indexer
-  dependencies: (tomet-ast, tomet-ast-parser, tomet-config, tomet-declaration, tomet-load-config, tomet-scalar, tomet-semantics, tomet-tree)
+  dependencies: (tomet-ast, tomet-ast-parser, tomet-attribute, tomet-config, tomet-load-config, tomet-scalar, tomet-semantics, tomet-tree)
   dependents:   (tomet-cli, tomet-links, tomet-load, tomet-workspace)
 )
 

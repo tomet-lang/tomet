@@ -11,23 +11,23 @@
 
 @table
 |[ 宣言       ][ 値の型 ][ その文書にないとき ]
-|[ `list`     ][ Seq    ][ 空の Seq           ]
-|[ `datetime` ][ 日時   ][ Null               ]
-|[ `string`   ][ 文字列 ][ Null               ]
-|[ `uint`     ][ 整数   ][ Null               ]
-|[ `uuid`     ][ 文字列 ][ Null               ]
+|[ `list`     ][ Tuple  ][ 空の Tuple         ]
+|[ `datetime` ][ 日時   ][ None               ]
+|[ `string`   ][ 文字列 ][ None               ]
+|[ `uint`     ][ 整数   ][ None               ]
+|[ `uuid`     ][ 文字列 ][ None               ]
 
 - `uuid` は、文字列に形式の検査が付いた型。`tomet check` が、ハイフンで区切った 8-4-4-4-12 桁の16進数（大文字小文字は問わない）かを検査し、違えばエラーにする。バージョンは見ない。書かれていないフィールド、空のフィールド（`tomet format` が生成する前の状態）、式と、型の席（ブループリントの `<$uuid(default: auto)>`）は検査しない（@file(tmtroot/spec/features/blueprint.tmt)）。
 - 一覧にない宣言や、宣言のないフィールドは、書かれた形のまま読む。宣言のないキーを読むときは `::meta.get(キー, 既定値)`（@file(tmtroot/spec/expressions/self.expr.tmt)）。
-- `list` だけは、ないときに Null ではなく空の Seq になる。タグのない文書に `d::meta.tags.contains("rust")` と書いても、エラーにならず偽になる。
-- Null の値に、メソッドは呼べない（エラー）。
+- `list` だけは、ないときに None ではなく空の Tuple になる。タグのない文書に `d::meta.tags.contains("rust")` と書いても、エラーにならず偽になる。
+- None の値に、メソッドは呼べない（エラー）。
 
 =[ 関数とメソッドの境界 ]
 
 - 二つの対等な値の関係は演算子（@file(tmtroot/spec/expressions/operators.expr.tmt)）。`==`、`!=`、`<`、`<=`、`>`、`>=`。
 - 受け手に対する操作はメソッド。
 
-`exists(x)` は、Null を受け取れるように関数のまま。
+`exists(x)` は、None を受け取れるように関数のまま。
 
 =[ メソッド ]
 
@@ -35,14 +35,13 @@
 
 @table
 |[ 受け手 ][ メソッド                ][ 働き ]
-|[ Seq    ][ `.filter(f)`            ][ `f` が真を返す要素だけを残す ]
-|[ Seq    ][ `.sort(f, 順序)`        ][ `f` が返す値で並べる。順序は `"asc"`（既定）か `"desc"` ]
-|[ Seq    ][ `.map(f)`               ][ 各要素に `f` を適用した Seq ]
-|[ Seq    ][ `.join(区切り)`         ][ スカラーまたは1段落の断片を区切りでつないだ結果 ]
-|[ Seq    ][ `.contains(x)`          ][ `x` を要素に持つか ]
-|[ Seq    ][ `.len()`                ][ 要素の数 ]
-|[ Map    ][ `.get(キー, 既定値)`    ][ キーの値。なければ既定値 ]
-|[ Map    ][ `.contains(キー)`       ][ キーを持つか ]
+|[ Tuple  ][ `.filter(f)`            ][ `f` が真を返す要素だけを残す ]
+|[ Tuple  ][ `.sort(f, 順序)`        ][ `f` が返す値で並べる。順序は `"asc"`（既定）か `"desc"` ]
+|[ Tuple  ][ `.map(f)`               ][ 各要素に `f` を適用した Tuple ]
+|[ Tuple  ][ `.join(区切り)`         ][ スカラーまたは1段落の断片を区切りでつないだ結果 ]
+|[ Tuple  ][ `.contains(x)`          ][ `x` を要素（またはキー）に持つか ]
+|[ Tuple  ][ `.len()`                ][ 要素の数 ]
+|[ Tuple  ][ `.get(キー, 既定値)`    ][ キーの値。なければ既定値 ]
 |[ 文字列 ][ `.contains(部分文字列)` ][ 部分文字列を含むか ]
 |[ 文字列 ][ `.addr()`               ][ アドレスとして解釈した、文書・要素・値（@file(tmtroot/spec/expressions/address.expr.tmt)） ]
 |[ 日時   ][ `.format(書式)`         ][ 書式に従った文字列 ]

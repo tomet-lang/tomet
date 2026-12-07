@@ -1,7 +1,7 @@
 ::kind(api)
 ::meta(
   crate:        tomet-workspace
-  dependencies: (tomet-ast, tomet-ast-parser, tomet-config, tomet-declaration, tomet-eval, tomet-expr, tomet-indexer, tomet-load-config, tomet-position, tomet-printer, tomet-query, tomet-scalar, tomet-semantics, tomet-span, tomet-transform, tomet-vault)
+  dependencies: (tomet-ast, tomet-ast-parser, tomet-attribute, tomet-config, tomet-eval, tomet-expr, tomet-indexer, tomet-load-config, tomet-position, tomet-printer, tomet-query, tomet-scalar, tomet-semantics, tomet-span, tomet-transform, tomet-vault)
   dependents:   (tomet-cli, tomet-load, tomet-tests)
 )
 
@@ -76,7 +76,7 @@ for that cause, found with `downcast_ref` on the \[`anyhow::Error`\]; its `Displ
 problem on a line of its own, in the form `tomet check` reports them, and a last line that
 counts them.
 
-====[ struct LocatedSeatProblem ]
+====[ struct LocatedSlotProblem ]
 
 A seat that cannot be filled, and where it is written in the blueprint file.
 
@@ -210,13 +210,13 @@ being migrated away from.
 
 ====[ fn refactor_file ]
 
-Applies configured refactoring transformations to a parsed \[`File`\].
+Applies configured refactoring transformations to a parsed \[`Document`\].
 
 ====[ fn refactor_source ]
 
 Refactors source text, returning the transformed and formatted text alongside the changes count.
 
-@strong[Lossy: this drops comments.] It parses to a `File` and prints
+@strong[Lossy: this drops comments.] It parses to a `Document` and prints
 the whole file back, and `tomet_ast` has no comment node at all --
 `//` and `/* */` exist in the source text and nowhere in the tree, so
 anything that round-trips through the AST loses them. Measured, not

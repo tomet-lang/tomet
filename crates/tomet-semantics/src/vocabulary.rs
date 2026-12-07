@@ -6,7 +6,7 @@
 //! `tomet-load` finds `.tomet/vocabularies/<ns>.vocabulary.tmt`
 //! and reads it, because this layer may not do I/O.
 //!
-//! See `docs/spec/vocabulary.tmt` for the normative description. These
+//! See `tmtroot/spec/features/vocabulary.tmt` for the normative description. These
 //! rules are enforced here:
 //!
 //! - Exactly two namespaces may be written bare -- `std`, because the
@@ -317,8 +317,7 @@ impl std::fmt::Display for ConstructorError {
 impl std::error::Error for ConstructorError {}
 
 /// `content: ( allow: )`'s value -- what a vocabulary's own element may hold
-/// in `[content]`/`|content` (`Vec<Block>`, see `tmtroot/docs/spec/
-/// feature/content-shape.tmt`).
+/// in `[content]`/`|content` (`Vec<Block>`, see `tmtroot/spec/features/content-shape.tmt`).
 #[derive(Debug, Clone, PartialEq)]
 pub enum ContentAllow {
     /// `allow: (a, b)` -- only these names, at any depth.

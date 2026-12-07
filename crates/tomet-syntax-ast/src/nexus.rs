@@ -154,7 +154,7 @@ impl Attribute {
 ///
 /// The matcher is not an element name: `<?meta>` is not the `meta` element. What a matcher
 /// means, and what a hole matches, is the host's (tandr's), not tomet's. See
-/// `tmtroot/spec/syntax/hole.tmt`.
+/// `tmtroot/spec/forms/hole.tmt`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Hole {
@@ -246,7 +246,7 @@ pub struct Element {
     pub placement: Placement,
     pub data: Data,
     /// `[content]` / `|content`, parsed with the exact same recursive block
-    /// grammar as `file.body`/`Section.blocks`: a bare run with no
+    /// grammar as `Document.body`/`Section.blocks`: a bare run with no
     /// block markers becomes `[Paragraph(...)]`, and blank lines, `=[...]`
     /// headings, lists etc. inside the brackets/pipe-run nest as their own
     /// `Block`s, same as at the top level. Whether a *given* element's
@@ -254,9 +254,8 @@ pub struct Element {
     /// inline-shaped content) here is not this field's concern -- the
     /// parser builds this uniformly, with no branch on the element's name,
     /// and `tomet-semantics` enforces legality downstream (builtin
-    /// content-shape table for `BUILTIN_KINDS`, `@content{allow:}` for a
-    /// vocabulary's own elements). See `tmtroot/docs/spec/feature/
-    /// content-shape.tmt`.
+    /// content-shape table for `BUILTIN_KINDS`, `content: (allow:)` for a
+    /// vocabulary's own elements). See `tmtroot/spec/features/content-shape.tmt`.
     pub content: Option<Vec<Block>>,
     pub id: Option<Id>,
     pub connects: Vec<Connect>,

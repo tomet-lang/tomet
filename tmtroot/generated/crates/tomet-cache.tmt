@@ -1,7 +1,7 @@
 ::kind(api)
 ::meta(
   crate:        tomet-cache
-  dependencies: (serde_cotomet, tomet-ast, tomet-ast-parser, tomet-declaration, tomet-expr, tomet-position, tomet-scalar, tomet-span, tomet-tree)
+  dependencies: (serde_cotomet, tomet-ast, tomet-ast-parser, tomet-attribute, tomet-expr, tomet-position, tomet-scalar, tomet-span, tomet-tree)
   dependents:   (tomet-cli, tomet-load)
 )
 
@@ -30,7 +30,7 @@ external cache producers live outside the `tomet` repository.
 
 - ("AST Extraction")
 
-| \[`collect_cache_requests`\] walks a parsed \[`tomet_ast::File`\] to extract
+| \[`collect_cache_requests`\] walks a parsed \[`tomet_ast::Document`\] to extract
 | all `$cache.<kind>(key, local: ..., inputs: ...)` calls as
 | \[`LocatedCacheRequest`\]s.
 

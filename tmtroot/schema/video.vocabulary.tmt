@@ -7,8 +7,8 @@
            | @file(docs/examples/video.memo.tmt) が使い方の見本。
     args: (
       time: (
-        type: string
+        type:       string
         positional: true
-        required: true
+        required:   true
         about: | 動画内の時刻。`"02:59"` のように quote する。
 ))))

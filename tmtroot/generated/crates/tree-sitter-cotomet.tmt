@@ -28,28 +28,28 @@ wants a newline or a `,` (it reads the rest of the line as one scalar).
 - @strong[A bare scalar is not typed here.] `none`, `auto`, `true`, `false` and a
 number are the highlight query's business, decided from the node's
 text, so the tree has one `scalar` node for all of them.
-- @strong[A top-level bare value is accepted.] A `.ctmt` file is `name { ... }`
-scopes and `key: value` entries (`cotomet::parse_file`); the grammar reads a stray
+- @strong[A top-level bare value is accepted.] A `.ctmt` document is `name { ... }`
+scopes and `key: value` entries (`cotomet::parse_document`); the grammar reads a stray
 value at top level as the value it is, while refusing bare values inside a `scope`.
-- @strong[A declaration may stand anywhere an entry may.] The parser reads
-`::name(args){data}` only before the first entry; the grammar has no
-notion of "before", so one after an entry is read as a declaration too.
+- @strong[An attribute may stand anywhere an entry may.] The parser reads
+`::name(args){meta}` only before the first entry; the grammar has no
+notion of "before", so one after an entry is read as an attribute too.
 - @strong[No block comments.] cotomet has `//` only; `/* */` is a tomet
 document construct.
 
-A declaration is `::name(args)`, with an optional `{data}` after the
+An attribute is `::name(args)`, with an optional `{meta}` after the
 `(args)`. The `(args)` are the primary group and are required, even empty
 (`::meta()`); `::meta{ a: 1 }` and a bare `::meta` are errors in the parser
 and in the grammar alike.
 
 A scope is `name { ... }` (colon-less, where `name` is bare/dotted or
 quoted), allowed wherever named entries may appear (at top level, inside
-another scope, and inside `(...)` tuples, calls, or declaration groups),
+another scope, and inside `(...)` tuples, constructors, or attribute groups),
 holding `key: value` pairs and inner scopes (empty `{}` is allowed).
 Anonymous `{ ... }` is not a value container, so `name: { ... }`,
-`({ ... })`, `call({ ... })`, and `::meta({ ... })` are syntax errors.
+`({ ... })`, `ctor({ ... })`, and `::meta({ ... })` are syntax errors.
 
-A type seat is `<$name>` or `<$name(args)>`, accepted in both pair-key and
+A type slot is `<$name>` or `<$name(args)>`, accepted in both pair-key and
 value positions (for `.blueprint.ctmt` schema files).
 
 ==[ Constants ]

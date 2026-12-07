@@ -176,10 +176,10 @@ working in this repository reads, so it is the file most likely to be
 edited in place by something that never looked at @dir(tmtroot/) -- and the
 edit would be lost at the next export, silently.
 
-The banner is written `${macro.generated_by(self::path)}` and not typed
+The banner is written `$macro.generated_by(self::path)` and not typed
 out because typing it puts the source's own path inside the source, where
 it goes stale the moment the file moves. The wording lives once, in
-`default.config.tmt`.
+`vault.config.tmt`.
 
 ---[ Guard ]---
 
@@ -242,7 +242,7 @@ Rejected, in the order they were argued:
   repository's own conventions position (`.writ.tmt`, one per directory).
   A blueprint is none of the three.
 
-`default.config.tmt` stays at the root, and not by the principle just
+`vault.config.tmt` stays at the root, and not by the principle just
 rejected. `find_config_file` returns the directory it was found in as
 `config_root`, so its position is what declares where a vault begins: it
 is a boundary marker, like `Cargo.toml` or `package.json`. Making the
@@ -433,7 +433,7 @@ failing the run, so a broken file is also an unguarded one.
   guard: ( twrit: door )
 
   door: (
-    names: ( "std::fs" )
+    names:  ( "std::fs" )
     within: ( "crates/*" )
     allowed: (
       "crates/tomet-load"

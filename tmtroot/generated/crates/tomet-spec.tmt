@@ -22,9 +22,9 @@ CLI commands (`clap`), configuration schemas (`#[derive(Config)]`), and cotomet 
 | depending only on `tomet-spec`.
 
 - ("Pure In-Memory AST", "`.tmt`", "and `.blueprint.ctmt` Generators")
-  - ([`blueprint`]) Converts \[`CtmtBlueprintSpec`\](blueprint::CtmtBlueprintSpec) schemas into `.blueprint.ctmt` \[`File`\](tomet_ast::File) ASTs and formatted strings.
-  - ([`cli`]) Converts `clap::Command` introspection trees into `.tmt` \[`File`\](tomet_ast::File) ASTs and formatted strings.
-  - ([`config`]) Converts \[`ConfigGroupSpec`\] slices into `.tmt` \[`File`\](tomet_ast::File) ASTs and formatted strings.
+  - ([`blueprint`]) Converts \[`CtmtBlueprintSpec`\](blueprint::CtmtBlueprintSpec) schemas into `.blueprint.ctmt` \[`File`\](tomet_ast::Document) ASTs and formatted strings.
+  - ([`cli`]) Converts `clap::Command` introspection trees into `.tmt` \[`File`\](tomet_ast::Document) ASTs and formatted strings.
+  - ([`config`]) Converts \[`ConfigGroupSpec`\] slices into `.tmt` \[`File`\](tomet_ast::Document) ASTs and formatted strings.
   - ([`util`]) Shared inline code escaping and AST construction utilities.
 
 ==[ Module blueprint ]
@@ -81,7 +81,7 @@ A single allowed alternative inside `enum(...)`.
 
 ====[ fn to_ast ]
 
-Converts a \[`CtmtBlueprintSpec`\] into a cotomet \[`File<Value>`\] AST with dummy spans.
+Converts a \[`CtmtBlueprintSpec`\] into a cotomet \[`Document<Value>`\] AST with dummy spans.
 
 ====[ fn render ]
 
@@ -99,7 +99,7 @@ Renders a complete formatted CLI specification `.tmt` string from a `clap::Comma
 
 ====[ fn document ]
 
-Builds a Tomet \[`File`\] AST representing the CLI command hierarchy and options.
+Builds a Tomet \[`Document`\] AST representing the CLI command hierarchy and options.
 
 ====[ fn push_command ]
 
@@ -117,7 +117,7 @@ Renders a complete formatted configuration specification `.tmt` string from \[`C
 
 ====[ fn document ]
 
-Builds a Tomet \[`File`\] AST representing the configuration groups and entries.
+Builds a Tomet \[`Document`\] AST representing the configuration groups and entries.
 
 ====[ fn push_group ]
 

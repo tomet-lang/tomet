@@ -1,6 +1,6 @@
 ::kind(api)
 
-::meta(crate: tomet, dependencies: (tomet-ast, tomet-ast-parser, tomet-config, tomet-declaration, tomet-deps, tomet-edit, tomet-formatter, tomet-highlight, tomet-links, tomet-load, tomet-merge, tomet-printer, tomet-semantics, tomet-stats, tomet-transform, tomet-validator, tomet-vault), dependents: ())
+::meta(crate: tomet, dependencies: (tomet-ast, tomet-ast-parser, tomet-attribute, tomet-config, tomet-deps, tomet-edit, tomet-formatter, tomet-highlight, tomet-links, tomet-load, tomet-merge, tomet-printer, tomet-semantics, tomet-stats, tomet-transform, tomet-validator, tomet-vault), dependents: ())
 
 =[tomet]
 
@@ -24,7 +24,7 @@ directly (`js`: `tomet-transform`) is what is missing here.
 Go through \[`Vault`\]. It finds the config that governs the file, loads
 the vocabularies that config declares, parses, and binds names -- the
 four steps that have to happen together. The bare parser is deliberately
-not re-exported: a caller that parses on its own gets a \[`File`\]
+not re-exported: a caller that parses on its own gets a \[`Document`\]
 whose user-vocabulary elements silently do not resolve.
 
 ```no_run

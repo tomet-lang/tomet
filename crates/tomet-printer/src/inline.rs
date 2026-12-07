@@ -136,8 +136,8 @@ fn push_node(s: &mut String, block: bool, rendered: String) {
     }
 }
 
-/// Renders an `Element.content` (`Vec<Block>`, see `tmtroot/docs/spec/
-/// feature/content-shape.tmt`) back to source text.
+/// Renders an `Element.content` (`Vec<Block>`, see `tmtroot/spec/features/content-shape.tmt`)
+/// back to source text.
 ///
 /// The common case -- exactly one plain paragraph, which is what ordinary
 /// inline usage (`@link(...)[Tomet]`, `@em[text]`, ...) always parses to --

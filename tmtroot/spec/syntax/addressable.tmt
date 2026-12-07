@@ -99,17 +99,15 @@
 - ドキュメント内で一意な値を、ファイルをまたいで参照するときは、文書を左に付けて `tmt:path#x` や `ref:doc#x` と書く。左が文書、右が文書内なので、同じ id でも取り違えない。
 - 重複は `tomet check` のエラーになる。最初のものを黙って採ることはしない。
 - `#(x)` は tomet が定める標準の要素識別子で、宣言なしで使える。属性の `{id: x}` 構文は通常のデータ属性となり、要素の一意識別子の宣言構文としては専用構文 `#(x)` に一本化された。
-- ユーザーが定義するユニークプロパティも、`#(x)` と同じ仕組みでアドレスに使える。どのプロパティが一意かは `.settings`（`default.config.tmt`）で宣言する。
+- ユーザーが定義するユニークプロパティも、`#(x)` と同じ仕組みでアドレスに使える。どのプロパティが一意かは `vault.config.tmt` の `::field` で宣言する。
 
 ```
-`` ::config(
-``   meta: (
-``     isbn: ( type: string, unique: true )
-``   )
+`` ::field(
+``   isbn: ( type: string, unique: true )
 `` )
 ```
 
-`default.config.tmt` の `meta:` の欄に、`unique: true` を書く。
+`vault.config.tmt` の `::field` に、`unique: true` を書く。
 
 ===[ 本文中の参照構文 ]
 

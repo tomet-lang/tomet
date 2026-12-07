@@ -1,7 +1,7 @@
 ::kind(api)
 ::meta(
   crate:        tomet-cli
-  dependencies: (cotomet, cotomet-eval, tomet-ast, tomet-ast-parser, tomet-cache, tomet-config, tomet-declaration, tomet-formatter, tomet-indexer, tomet-links, tomet-load, tomet-load-config, tomet-position, tomet-printer, tomet-scalar, tomet-semantics, tomet-spec, tomet-standalone, tomet-stats, tomet-validator, tomet-workspace)
+  dependencies: (cotomet, cotomet-eval, tomet-ast, tomet-ast-parser, tomet-attribute, tomet-cache, tomet-config, tomet-formatter, tomet-indexer, tomet-links, tomet-load, tomet-load-config, tomet-position, tomet-printer, tomet-scalar, tomet-semantics, tomet-spec, tomet-standalone, tomet-stats, tomet-validator, tomet-workspace)
   dependents:   ()
 )
 

@@ -11,7 +11,7 @@ Blueprint structural validation against a target document.
 
 Extracts structural schemas (required meta keys, required sections, and section-level
 `::rule` constraints) from `.tmt` blueprint documents (`::kind(blueprint)`), as well as
-\[`CtmtBlueprintSchema`\] schemas (header attributes, fixed/dynamic map keys, \[`SeatSpec`\]
+\[`CtmtBlueprintSchema`\] schemas (header attributes, fixed/dynamic map keys, \[`SlotSpec`\]
 type constraints, constructors, and `enum(...)` unions) from `.blueprint.ctmt` documents,
 and validates target documents for conformance.
 
@@ -19,7 +19,7 @@ and validates target documents for conformance.
 
 Schema extraction and validation for cotomet blueprints (`.blueprint.ctmt`).
 
-A `.blueprint.ctmt` document is a \[`File<Value>`\] declaring `::kind(blueprint)` and
+A `.blueprint.ctmt` document is a \[`Document<Value>`\] declaring `::kind(blueprint)` and
 `::blueprint(<target-kind>)`. It describes the allowed shape of target `.ctmt` documents:
 
 - @strong[Header attributes] \(`header_attrs`): non-standard header declarations (such as
@@ -30,7 +30,7 @@ or the attribute declaration is empty (`::attr()`).
 
 - @strong[Body and nested maps] \(`MapSchema`): fixed named keys (`key: ...`) are required unless
 
-their value schema is optional — either a \[`SeatSpec`\] with `optional: true` or a
+their value schema is optional — either a \[`SlotSpec`\] with `optional: true` or a
 `default`, or a \[`TupleSchema`\] whose entries are all optional
 (\[`TupleSchema::is_all_optional`\], including empty `()`). Dynamic keys (`<$type>: <schema>`)
 accept any key matching `<$type>` that is not already a fixed key. Maps without a dynamic key
@@ -79,13 +79,13 @@ Recursive schema for any cotomet value in a `.blueprint.ctmt` document.
 
 ====[ fn extract_ctmt_blueprint_schema ]
 
-Extracts a \[`CtmtBlueprintSchema`\] from a `.blueprint.ctmt` \[`File<Value>`\].
+Extracts a \[`CtmtBlueprintSchema`\] from a `.blueprint.ctmt` \[`Document<Value>`\].
 
 Returns `None` if the document has no `::blueprint(...)` declaration.
 
 ====[ fn validate_ctmt_blueprint ]
 
-Validates a `.blueprint.ctmt` document itself: checks that all `TypeSeat`s decode cleanly
+Validates a `.blueprint.ctmt` document itself: checks that all `TypeSlot`s decode cleanly
 and that any referenced constructors (`ns.name`) exist in `bindings`.
 
 ====[ fn validate_ctmt_against_blueprint ]
@@ -96,11 +96,11 @@ Validates a target `.ctmt` document against a `.blueprint.ctmt` file.
 
 Validates a target `.ctmt` document against an extracted \[`CtmtBlueprintSchema`\].
 
-==[ Module seat ]
+==[ Module slot ]
 
-Type seat decoding (`SeatSpec`, `SeatType`, `EnumVariant`) for `.blueprint.ctmt` schemas.
+Type slot decoding (`SlotSpec`, `SlotType`, `EnumVariant`) for `.blueprint.ctmt` schemas.
 
-Translates AST \[`TypeSeat`\] expressions into structured schema specifications:
+Translates AST \[`TypeSlot`\] expressions into structured schema specifications:
 built-in \[`tomet_type::Type`\]s, namespaced constructors (`namespace.name`),
 `enum(...)` unions (including nested `enum(...)` and tuple `Seq` variants),
 and tuple/map schemas, while separating blueprint-level `optional: true`
@@ -108,15 +108,15 @@ from pure base-type evaluation.
 
 ===[ Structs ]
 
-====[ struct SeatSpec ]
+====[ struct SlotSpec ]
 
-A decoded type seat specification in a `.blueprint.ctmt` document.
+A decoded type slot specification in a `.blueprint.ctmt` document.
 
 ===[ Enums ]
 
-====[ enum SeatType ]
+====[ enum SlotType ]
 
-The value constraint expressed by a \[`SeatSpec`\].
+The value constraint expressed by a \[`SlotSpec`\].
 
 ====[ enum EnumVariant ]
 

@@ -40,7 +40,7 @@ Pure in-memory dependency and export extraction from parsed Tomet ASTs.
 
 ====[ fn extract_raw_dependencies ]
 
-Extracts raw outgoing targets alongside their dependency kind from an AST File.
+Extracts raw outgoing targets alongside their dependency kind from an AST Document.
 
 ====[ fn extract_exports_hash ]
 

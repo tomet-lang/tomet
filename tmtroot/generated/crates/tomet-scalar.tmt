@@ -2,7 +2,7 @@
 ::meta(
   crate:        tomet-scalar
   dependencies: ()
-  dependents:   (cotomet, cotomet-eval, serde_cotomet, tomet-ast, tomet-ast-parser, tomet-cache, tomet-cli, tomet-config, tomet-declaration, tomet-eval, tomet-expr, tomet-id, tomet-indexer, tomet-load, tomet-load-config, tomet-lowering, tomet-printer, tomet-query, tomet-semantics, tomet-semantics-core, tomet-spec, tomet-spelling, tomet-standalone, tomet-tests, tomet-transform, tomet-tree, tomet-type, tomet-validator, tomet-validator-blueprint, tomet-validator-core, tomet-validator-rule, tomet-vault, tomet-workspace)
+  dependents:   (cotomet, cotomet-edit, cotomet-eval, cotomet-print, serde_cotomet, tomet-ast, tomet-ast-parser, tomet-attribute, tomet-cache, tomet-cli, tomet-config, tomet-eval, tomet-expr, tomet-id, tomet-indexer, tomet-load, tomet-load-config, tomet-lowering, tomet-printer, tomet-query, tomet-semantics, tomet-semantics-core, tomet-spec, tomet-spelling, tomet-standalone, tomet-tests, tomet-transform, tomet-tree, tomet-type, tomet-validator, tomet-validator-blueprint, tomet-validator-core, tomet-validator-rule, tomet-vault, tomet-workspace)
 )
 
 =[ tomet-scalar ]
