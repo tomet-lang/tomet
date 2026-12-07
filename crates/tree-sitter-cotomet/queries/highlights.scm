@@ -32,22 +32,22 @@
 (scope
   name: (quoted_name) @type)
 
-; `<$type>` / `<$type(args)>` type seats in `.blueprint.ctmt` schemas
-(type_seat_open) @type
-(type_seat_close) @type
+; `<$type>` / `<$type(args)>` type slots in `.blueprint.ctmt` schemas
+(type_slot_open) @type
+(type_slot_close) @type
 
-; `::name(args){data}`, a declaration about the file: coloured like an element
+; `::name(args){meta}`, an attribute about the document: coloured like an element
 ; in a document, since the tomet grammar does the same for `::name`.
-(declaration "::" @tag)
-(declaration name: (name) @tag)
+(attribute "::" @tag)
+(attribute name: (name) @tag)
 
 ; `string(...)`, `int(...)`, `float(...)` are resolved by the parser; any
-; other callee (`list(string)`, a type, among them) is left for a later pass.
-(call
-  function: (name) @function.builtin
+; other constructor (`list(string)`, a type, among them) is left for a later pass.
+(constructor
+  name: (name) @function.builtin
   (#match? @function.builtin "^(string|int|float)$"))
-(call
-  function: (name) @function
+(constructor
+  name: (name) @function
   (#not-match? @function "^(string|int|float)$"))
 
 ((scalar) @constant.builtin

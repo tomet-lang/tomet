@@ -11,13 +11,13 @@
 (content_group
   "]" @end) @indent
 
-(value_group
+(meta_group
   "}" @end) @indent
 
 (scope
   "}" @end) @indent
 
-(call
+(constructor
   ")" @end) @indent
 
 (tuple

@@ -34,13 +34,13 @@
 //!  | to remember the opening run's length across the body, which this
 //!  | grammar doesn't have (see `fenced_code_block`'s own comment in
 //!  | `grammar.js`).
-//! -| **`(args)`/`[content]`/`{value}` aren't capped at one each, in any
+//! -| **`(args)`/`[content]`/`{meta}` aren't capped at one each, in any
 //!  | order.** The real grammar allows each group at most once, in any
 //!  | order; here they're just `repeat(choice(...))`, so e.g. two
 //!  | `(args)` groups back to back would (harmlessly) both parse.
 //! -| **The nexus rule is applied, but not everywhere it is checked.** A
 //!  | nexus (`@name`, `::name`) needs a primary group -- `(args)`,
-//!  | `[content]` or a `|` run -- and `{value}`, `#(id)` and a `::connect`
+//!  | `[content]` or a `|` run -- and `{meta}`, `#(id)` and a `::connect`
 //!  | only add to one (`_nexus_groups` in `grammar.js`). So `::meta(a: 1)` and
 //!  | `@name(){ a: 1 }` are clean and `::meta{ a: 1 }`, `@name{}` and
 //!  | `@name#(id)` are `ERROR`s, as they are in the real parser. What the
@@ -59,35 +59,35 @@
 //!  | group's value content at all.** `tomet-parser` does support
 //!  | them there, e.g. `::config(...)`'s several-line
 //!  | body in `tests/fixtures/cheatsheet.tmt` uses `///`/`//`-prefixed lines as a
-//!  | doc-comment convention -- but `map`/`children`/`_entry_sep` have no
+//!  | doc-comment convention -- but `entries`/`children`/`_entry_sep` have no
 //!  | rule admitting a bare comment line at all, so a comment anywhere in
 //!  | a group's body derails the rest of that group into an `ERROR`. Not
-//!  | investigated further here -- a real fix means teaching `map`'s
+//!  | investigated further here -- a real fix means teaching `entries`'s
 //!  | entry-separator logic about comments specifically, not just the
-//!  | `map`/`children` vs. their own trailing gap ambiguity below.
+//!  | `entries`/`children` vs. their own trailing gap ambiguity below.
 //! -| **Stray/unmatched `]`** (e.g. literal `[content]` written as prose,
 //!  | not as a real `content_group`) has no fallback token and produces a
 //!  | small `ERROR` -- unlike `(`/`[`/`{`/`-`, which all fall back to a
 //!  | `punctuation` node when nothing opens with them.
-//! -| **A `<...>` box is approximated.** A name tag (`<PATH>`) is one `label`
+//! -| **A `<...>` slot is approximated.** A label (`<PATH>`) is one `label`
 //!  | token and a hole (`<?int(n)>[...]`) is a `hole` node with `hole_open`,
 //!  | the groups, `hole_close` and the content. The real parser needs the
 //!  | head to be tight (`<?int (n)>` is text there), but `extras` lets
-//!  | white space into it here. A box in a value position (`url: <?(u)>`)
+//!  | white space into it here. A slot in a value position (`url: <?(u)>`)
 //!  | is left to `scalar`, so it is not a `hole` there. A shape that is no
-//!  | box (`a < b`, `x<=1`, `<->`, `</x>`, `<x/>`) is `text` and
+//!  | slot (`a < b`, `x<=1`, `<->`, `</x>`, `<x/>`) is `text` and
 //!  | `punctuation`, never an `ERROR`.
-//! -| **A type seat (`<$uuid>`, `<$list(string, length: 6)>`) is a `type_seat`
-//!  | node: `type_seat_open` (the `<$` and the name), the arguments as an
-//!  | expression's, and `type_seat_close`.** It stands wherever a hole does and
+//! -| **A type slot (`<$uuid>`, `<$list(string, length: 6)>`) is a `type_slot`
+//!  | node: `type_slot_open` (the `<$` and the name), the arguments as an
+//!  | expression's, and `type_slot_close`.** It stands wherever a hole does and
 //!  | in a value position as well (`::id(<$uuid(default: auto)>)`,
-//!  | `key: <$string>`, `@x(<$int>)`). Whether a `<$x` is a seat is only known
-//!  | at its close, so `type_seat_open` is an external token that `scanner.c`
+//!  | `key: <$string>`, `@x(<$int>)`). Whether a `<$x` is a slot is only known
+//!  | at its close, so `type_slot_open` is an external token that `scanner.c`
 //!  | emits once the `>` (or the `(args)` and then the `>`) is there, and a
 //!  | `<$x >`, `<$5>`, `<$x{a: 1}>` or `\<$x>` is `text` and `punctuation`, as
-//!  | in the real parser. A seat takes no content, so in `<$x>[t]` the `[t]`
+//!  | in the real parser. A slot takes no content, so in `<$x>[t]` the `[t]`
 //!  | is prose, stray `]` and all. A `(` that never closes (`<$x(a>`) is no
-//!  | seat either, but `$x(` then reads as an interpolation call that never
+//!  | slot either, but `$x(` then reads as an expression call that never
 //!  | closes, which is an `ERROR` here as it is a parse error there.
 //! -| **Unterminated `/* ... */` doesn't produce an `ERROR`.** The real
 //!  | parser hard-errors on a missing
@@ -261,7 +261,7 @@ mod tests {
         let hr = tree.root_node().named_child(0).unwrap();
         assert_eq!(
             hr.child_by_field_name("content").unwrap().kind(),
-            "marked_content"
+            "pipe_content"
         );
         assert_eq!(
             hr.child_by_field_name("close").unwrap().kind(),
@@ -404,12 +404,12 @@ mod tests {
         }
     }
 
-    /// Kinds of every `map_entry`'s `key` field, in source order.
-    fn map_entry_key_kinds(node: Node) -> Vec<&'static str> {
+    /// Kinds of every `pair`'s `key` field, in source order.
+    fn pair_key_kinds(node: Node) -> Vec<&'static str> {
         let mut kinds = Vec::new();
         let mut stack = vec![node];
         while let Some(n) = stack.pop() {
-            if n.kind() == "map_entry"
+            if n.kind() == "pair"
                 && let Some(key) = n.child_by_field_name("key")
             {
                 kinds.push(key.kind());
@@ -422,9 +422,9 @@ mod tests {
     }
 
     #[test]
-    fn a_quoted_string_before_a_colon_is_a_map_key() {
+    fn a_quoted_string_before_a_colon_is_a_pair_key() {
         // `tomet-parser` reads `"a/b": 1` as a keyed entry wherever it reads
-        // `a: 1`: in `{value}`, in `(args)`, nested, and mixed with bare keys.
+        // `a: 1`: in `{meta}`, in `(args)`, nested, and mixed with bare keys.
         for (src, keys) in [
             ("::meta(\"a/b\": 1)\n", vec!["string"]),
             (
@@ -441,7 +441,7 @@ mod tests {
             let tree = parse(src);
             let root = tree.root_node();
             assert!(!root.has_error(), "expected no errors for {src:?}");
-            assert_eq!(map_entry_key_kinds(root), keys, "for {src:?}");
+            assert_eq!(pair_key_kinds(root), keys, "for {src:?}");
         }
     }
 
@@ -451,7 +451,7 @@ mod tests {
             let tree = parse(src);
             let root = tree.root_node();
             assert!(!root.has_error(), "expected no errors for {src:?}");
-            let keys = map_entry_key_kinds(root);
+            let keys = pair_key_kinds(root);
             assert!(
                 !keys.contains(&"string"),
                 "a quoted value must not become a key in {src:?}: {keys:?}"
@@ -644,13 +644,13 @@ mod tests {
         assert!(has_connect);
     }
 
-    /// `list(...)`/`enum(...)` -- an immediately-resolved call literal,
-    /// mirroring `tomet_ast::Value::Call`. Also regression coverage: giving
-    /// the call's callee token a precedence boost / reusing `_element_name`
+    /// `list(...)`/`enum(...)` -- a constructor literal,
+    /// mirroring `tomet_ast::Value::Constructor`. Also regression coverage: giving
+    /// the constructor's name token a precedence boost / reusing `_element_name`
     /// (this grammar's `word` token) would break `url:https://example.com`
     /// (a scheme URI, real and common in `.tmt` fixtures) -- either lets a
     /// short, high-priority identifier match preempt `_value_scalar`'s otherwise-longer match
-    /// for the same text. See `call`'s own comment in `grammar.js`.
+    /// for the same text. See `constructor`'s own comment in `grammar.js`.
     #[test]
     fn parses_tuple_syntax_in_values() {
         for src in [
@@ -676,8 +676,8 @@ mod tests {
                 "expected a tuple node for {src:?}"
             );
             assert!(
-                !tree_contains_kind(root, "call"),
-                "a bare `(...)` is not a call for {src:?}"
+                !tree_contains_kind(root, "constructor"),
+                "a bare `(...)` is not a constructor for {src:?}"
             );
         }
 
@@ -692,7 +692,7 @@ mod tests {
     }
 
     #[test]
-    fn parses_call_syntax_in_values() {
+    fn parses_constructor_syntax_in_values() {
         for src in [
             "@x(a: list(card))\n",
             "@x(a: list(card, ns.mycard))\n",
@@ -703,14 +703,14 @@ mod tests {
             let root = tree.root_node();
             assert!(!root.has_error(), "expected no errors for {src:?}");
             assert!(
-                tree_contains_kind(root, "call"),
-                "expected a call node for {src:?}"
+                tree_contains_kind(root, "constructor"),
+                "expected a constructor node for {src:?}"
             );
         }
     }
 
     #[test]
-    fn scheme_uri_values_still_parse_as_one_scalar_alongside_call_syntax() {
+    fn scheme_uri_values_still_parse_as_one_scalar_alongside_constructor_syntax() {
         let tree = parse("@(url:https://example.com)[Wiki]\n");
         let root = tree.root_node();
         assert!(!root.has_error());
@@ -728,7 +728,7 @@ mod tests {
     /// `::` goes from a node to what hangs off it, and a dot reads inside the node: both
     /// chain, and a call may follow either.
     #[test]
-    fn parses_interpolation_connect() {
+    fn parses_expression_connect() {
         for src in [
             "$(self::path)\n",
             "$(u1::id)\n",
@@ -747,16 +747,16 @@ mod tests {
                 "expected no errors for {src:?}: {}",
                 tree.root_node().to_sexp()
             );
-            assert!(find_kind(tree.root_node(), "interp_connect").is_some());
+            assert!(find_kind(tree.root_node(), "expr_connect").is_some());
         }
         // A named argument is still `name: value`.
         let tree = parse("$f(a: b::c)\n");
         assert!(!tree.root_node().has_error());
-        assert!(find_kind(tree.root_node(), "interp_named_arg").is_some());
+        assert!(find_kind(tree.root_node(), "expr_named_arg").is_some());
     }
 
     #[test]
-    fn parses_interpolation_path_and_call() {
+    fn parses_expression_path_and_call() {
         for src in [
             "$(id)\n",
             "$(a.b.c)\n",
@@ -770,15 +770,15 @@ mod tests {
             );
         }
         let tree = parse("$sum(a, b)\n");
-        assert!(find_kind(tree.root_node(), "interpolation").is_some());
-        assert!(find_kind(tree.root_node(), "interp_dollar_call").is_some());
+        assert!(find_kind(tree.root_node(), "expression").is_some());
+        assert!(find_kind(tree.root_node(), "expr_dollar_call").is_some());
     }
 
-    /// `{$ ... }` is one `interpolation` wherever a value is, not a `$` scalar
+    /// `{$ ... }` is one `expression` wherever a value is, not a `$` scalar
     /// followed by a stray `{...}` group -- which is how a value position read
     /// it before, and with a call inside it also left an error node.
     #[test]
-    fn interpolation_in_a_value_position_is_one_interpolation() {
+    fn expression_in_a_value_position_is_one_expression() {
         for (src, expected) in [
             ("::meta(id: $f())\n", 1),
             ("::meta(id: $(f))\n", 1),
@@ -794,7 +794,7 @@ mod tests {
                 tree.root_node().to_sexp()
             );
             assert_eq!(
-                count_kind(tree.root_node(), "interpolation"),
+                count_kind(tree.root_node(), "expression"),
                 expected,
                 "{src:?}: {}",
                 tree.root_node().to_sexp()
@@ -811,7 +811,7 @@ mod tests {
 
     #[test]
     fn bare_non_colon_scalar_parses_cleanly() {
-        // `scalar`/`map_entry`'s key are equal-length, identifier-shaped
+        // `scalar`/`pair`'s key are equal-length, identifier-shaped
         // matches at this position, and precedence alone can't
         // disambiguate without knowing whether a `:` follows. The external
         // scanner supplies that one token of lookahead (see `scanner.c`'s
@@ -863,14 +863,14 @@ mod tests {
     }
 
     #[test]
-    fn map_entry_key_still_wins_when_a_colon_follows() {
+    fn pair_key_still_wins_when_a_colon_follows() {
         // The other half of the same regression guard: an identifier-
         // shaped bare word immediately followed by `:` must still become
-        // a `map_entry` key, not the new bare-scalar token.
+        // a `pair` key, not the new bare-scalar token.
         let src = "::meta(format:json)\n";
         let tree = parse(src);
         assert!(!tree.root_node().has_error());
-        let entry = find_kind(tree.root_node(), "map_entry").expect("expected a map_entry node");
+        let entry = find_kind(tree.root_node(), "pair").expect("expected a pair node");
         assert_eq!(entry.utf8_text(src.as_bytes()).unwrap(), "format:json");
     }
 
@@ -1005,13 +1005,11 @@ mod tests {
             .child(0)
             .expect("expected element to wrap an inline_element");
         assert_eq!(inline_element.kind(), "inline_element");
-        let value_group = inline_element
+        let meta_group = inline_element
             .named_child(2)
-            .expect("expected a value_group as the element's third named child");
-        assert_eq!(value_group.kind(), "value_group");
-        let children = value_group
-            .named_child(0)
-            .expect("expected a children node");
+            .expect("expected a meta_group as the element's third named child");
+        assert_eq!(meta_group.kind(), "meta_group");
+        let children = meta_group.named_child(0).expect("expected a children node");
         assert_eq!(children.kind(), "children");
         assert_eq!(children.named_child_count(), 2);
     }
@@ -1209,8 +1207,8 @@ mod tests {
     }
 
     #[test]
-    fn map_entry_value_is_optional_for_null_shorthand() {
-        // `key:` with nothing after it is a legal map entry with no
+    fn pair_value_is_optional_for_null_shorthand() {
+        // `key:` with nothing after it is a legal pair with no
         // value. Were `_entry_value` *mandatory*, this
         // shape would not just mismatch locally like the grammar's other
         // known-narrow cases -- it would derail the entire enclosing
@@ -1221,12 +1219,12 @@ mod tests {
     }
 
     #[test]
-    fn map_entry_call_value_parses_cleanly_last_or_not() {
+    fn pair_constructor_value_parses_cleanly_last_or_not() {
         // `_value_scalar`'s regex must not match a lone leading space as
         // a bogus one-character `scalar`, which would win out over
         // skipping that space as `extras` first -- see that rule's own
         // comment in `grammar.js`. Covers both the shape found first
-        // (a `list(...)`-valued entry last in the map, no trailing comma)
+        // (a `list(...)`-valued entry last in the tuple, no trailing comma)
         // and the broader one (an earlier, non-last `list(...)`-valued
         // entry, still followed by more entries).
         for src in [
@@ -1243,7 +1241,7 @@ mod tests {
     }
 
     #[test]
-    fn map_entry_value_scalar_keeps_multi_word_and_colon_content() {
+    fn pair_value_scalar_keeps_multi_word_and_colon_content() {
         // Guards against an overly-broad fix for the above: excluding a
         // leading space/tab from `_value_scalar` must not exclude *all*
         // whitespace, or multi-word bare values would break, and the tail
@@ -1287,7 +1285,7 @@ mod tests {
     }
 
     #[test]
-    fn a_double_colon_line_is_a_document_declaration() {
+    fn a_double_colon_line_is_an_attribute() {
         let src = "::kind(config)\n::meta(id: x)\n\n=[ T ]\n";
         let tree = parse(src);
         assert!(
@@ -1295,30 +1293,30 @@ mod tests {
             "{}",
             tree.root_node().to_sexp()
         );
-        let decls = nodes_of_kind(&tree, "document_element");
-        assert_eq!(decls.len(), 2);
-        let name = decls[0].child_by_field_name("name").unwrap();
+        let attrs = nodes_of_kind(&tree, "attribute");
+        assert_eq!(attrs.len(), 2);
+        let name = attrs[0].child_by_field_name("name").unwrap();
         assert_eq!(name.utf8_text(src.as_bytes()).unwrap(), "kind");
         assert_eq!(
-            decls[0].utf8_text(src.as_bytes()).unwrap(),
+            attrs[0].utf8_text(src.as_bytes()).unwrap(),
             "::kind(config)"
         );
     }
 
     #[test]
-    fn a_declaration_takes_groups_and_an_id_but_no_connect() {
+    fn an_attribute_takes_groups_and_an_id_but_no_connect() {
         let tree = parse("::x(a)[ b ]{ c: 1 }#(i)\n");
         assert!(
             !tree.root_node().has_error(),
             "{}",
             tree.root_node().to_sexp()
         );
-        assert_eq!(nodes_of_kind(&tree, "document_element").len(), 1);
+        assert_eq!(nodes_of_kind(&tree, "attribute").len(), 1);
         assert_eq!(nodes_of_kind(&tree, "id_group").len(), 1);
-        // The real parser refuses a connect on a declaration. Here a `::name(...)` after one
-        // reads as a declaration of its own, never as a `connect`.
+        // The real parser refuses a connect on an attribute. Here a `::name(...)` after one
+        // reads as an attribute of its own, never as a `connect`.
         let tree = parse("::x(a)::rule(b)\n");
-        assert_eq!(nodes_of_kind(&tree, "document_element").len(), 2);
+        assert_eq!(nodes_of_kind(&tree, "attribute").len(), 2);
         assert_eq!(nodes_of_kind(&tree, "connect").len(), 0);
     }
 
@@ -1331,7 +1329,7 @@ mod tests {
         ] {
             let tree = parse(src);
             assert!(
-                nodes_of_kind(&tree, "document_element").is_empty(),
+                nodes_of_kind(&tree, "attribute").is_empty(),
                 "{src:?}: {}",
                 tree.root_node().to_sexp()
             );
@@ -1339,14 +1337,14 @@ mod tests {
     }
 
     #[test]
-    fn the_next_declaration_is_not_a_connect_of_the_one_before() {
+    fn the_next_attribute_is_not_a_connect_of_the_one_before() {
         let tree = parse("::kind(config)\n::meta(id: x)\n");
-        assert_eq!(nodes_of_kind(&tree, "document_element").len(), 2);
+        assert_eq!(nodes_of_kind(&tree, "attribute").len(), 2);
         assert!(nodes_of_kind(&tree, "connect").is_empty());
     }
 
     #[test]
-    fn highlights_colour_a_declaration_like_an_element() {
+    fn highlights_colour_an_attribute_like_an_element() {
         use tree_sitter::StreamingIterator;
         let src = "::kind(config)\n";
         let tree = parse(src);
@@ -1451,21 +1449,21 @@ mod tests {
         }
     }
 
-    /// The source text of every `type_seat` node, in order.
-    fn seat_texts(src: &str) -> Vec<String> {
+    /// The source text of every `type_slot` node, in order.
+    fn slot_texts(src: &str) -> Vec<String> {
         let tree = parse(src);
-        nodes_of_kind(&tree, "type_seat")
+        nodes_of_kind(&tree, "type_slot")
             .into_iter()
             .map(|n| src[n.byte_range()].to_string())
             .collect()
     }
 
     #[test]
-    fn a_type_seat_is_a_head_arguments_and_a_close() {
+    fn a_type_slot_is_a_head_arguments_and_a_close() {
         let src = "<$uuid> and <$list(string, length: 6)>\n";
         let tree = parse(src);
         assert!(!tree.root_node().has_error());
-        assert_eq!(seat_texts(src), ["<$uuid>", "<$list(string, length: 6)>"]);
+        assert_eq!(slot_texts(src), ["<$uuid>", "<$list(string, length: 6)>"]);
         let text_of = |kind: &str| -> Vec<&str> {
             nodes_of_kind(&tree, kind)
                 .into_iter()
@@ -1473,10 +1471,10 @@ mod tests {
                 .collect()
         };
         // The head is the `<$` and the name; the `>` is its own node.
-        assert_eq!(text_of("type_seat_open"), ["<$uuid", "<$list"]);
-        assert_eq!(text_of("type_seat_close"), [">", ">"]);
+        assert_eq!(text_of("type_slot_open"), ["<$uuid", "<$list"]);
+        assert_eq!(text_of("type_slot_close"), [">", ">"]);
         // The arguments are an expression's: a type, and a named argument.
-        assert_eq!(text_of("interp_named_arg"), ["length: 6"]);
+        assert_eq!(text_of("expr_named_arg"), ["length: 6"]);
         assert_eq!(text_of("number"), ["6"]);
         // Not a hole, though it takes a hole's `>`.
         assert!(nodes_of_kind(&tree, "hole").is_empty());
@@ -1484,7 +1482,7 @@ mod tests {
     }
 
     #[test]
-    fn a_type_seat_stands_where_a_hole_does_and_in_a_value() {
+    fn a_type_slot_stands_where_a_hole_does_and_in_a_value() {
         for (src, expected) in [
             // A block, in running text and in a heading.
             ("<$uuid>\n", 1),
@@ -1494,7 +1492,7 @@ mod tests {
             ("*em <$int>* **strong <$int>** ~~gone <$int>~~\n", 3),
             ("@a[ <$int> ]\n@b[ x\n<$int>\ny ]\n", 2),
             ("<?(h)>[ <$int> ]\n", 1),
-            // A value: the whole `(args)`, a pair, a tuple, a `{value}`.
+            // A value: the whole `(args)`, a pair, a tuple, a `{meta}`.
             ("::id(<$uuid(default: auto)>)\n", 1),
             ("@x(<$int>)\n", 1),
             ("@x(key: <$string>)\n", 1),
@@ -1511,15 +1509,15 @@ mod tests {
                 "an error in {src:?}: {}",
                 tree.root_node().to_sexp()
             );
-            assert_eq!(seat_texts(src).len(), expected, "{src:?}");
+            assert_eq!(slot_texts(src).len(), expected, "{src:?}");
         }
-        // In a value, it is a seat and not the scalar it would otherwise read as.
+        // In a value, it is a slot and not the scalar it would otherwise read as.
         let tree = parse("@x(k: <$string>, l: <$uuid(default: auto)>)\n");
         assert!(nodes_of_kind(&tree, "scalar").is_empty());
     }
 
     #[test]
-    fn a_type_seat_closes_at_the_first_closer_outside_parentheses_and_strings() {
+    fn a_type_slot_closes_at_the_first_closer_outside_parentheses_and_strings() {
         for src in [
             "<$list(list(string), length: 6)>",
             // A `>` in the arguments closes nothing, nested or in a string.
@@ -1535,20 +1533,20 @@ mod tests {
             let text = format!("{src}\n");
             let tree = parse(&text);
             assert!(!tree.root_node().has_error(), "an error in {src:?}");
-            assert_eq!(seat_texts(&text), [src], "{src:?}");
+            assert_eq!(slot_texts(&text), [src], "{src:?}");
         }
         // The first `>` outside them ends it: what follows is text.
-        for (src, seats) in [
+        for (src, slots) in [
             ("<$x>y>\n", vec!["<$x>"]),
             ("<$x(a)> > <$y>\n", vec!["<$x(a)>", "<$y>"]),
         ] {
             assert!(!parse(src).root_node().has_error(), "{src:?}");
-            assert_eq!(seat_texts(src), seats, "{src:?}");
+            assert_eq!(slot_texts(src), slots, "{src:?}");
         }
     }
 
     #[test]
-    fn text_that_is_no_type_seat_is_neither_a_seat_nor_an_error() {
+    fn text_that_is_no_type_slot_is_neither_a_slot_nor_an_error() {
         for src in [
             // No name, or no name the parser accepts.
             "<$>\n",
@@ -1563,7 +1561,7 @@ mod tests {
             "<$x >\n",
             "<$x\n",
             "a <$x b\n",
-            // Takes no `{value}` and no second `(args)`.
+            // Takes no `{meta}` and no second `(args)`.
             "<$x{a: 1}>\n",
             "<$x(a)(b)>\n",
             // Escaped.
@@ -1577,9 +1575,9 @@ mod tests {
                 "an error in {src:?}: {}",
                 tree.root_node().to_sexp()
             );
-            assert!(seat_texts(src).is_empty(), "a seat in {src:?}");
+            assert!(slot_texts(src).is_empty(), "a slot in {src:?}");
         }
-        // As a value, too: a scalar, as it was before there were seats.
+        // As a value, too: a scalar, as it was before there were slots.
         for src in [
             "@x(k: <$5>, l: <$x >)\n",
             "@x(<$5>)\n",
@@ -1591,15 +1589,15 @@ mod tests {
         ] {
             let tree = parse(src);
             assert!(!tree.root_node().has_error(), "an error in {src:?}");
-            assert!(seat_texts(src).is_empty(), "a seat in {src:?}");
+            assert!(slot_texts(src).is_empty(), "a slot in {src:?}");
         }
     }
 
     #[test]
-    fn a_type_seat_takes_no_content() {
+    fn a_type_slot_takes_no_content() {
         // The `[t]` after it is prose -- and a stray `]`, as anywhere in prose (see the module doc).
         let tree = parse("<$x>[t]\n");
-        assert_eq!(nodes_of_kind(&tree, "type_seat").len(), 1);
+        assert_eq!(nodes_of_kind(&tree, "type_slot").len(), 1);
         assert!(nodes_of_kind(&tree, "content_group").is_empty());
         // A hole takes it.
         let tree = parse("<?x>[t]\n");
@@ -1607,7 +1605,7 @@ mod tests {
     }
 
     #[test]
-    fn highlights_colour_a_type_seat() {
+    fn highlights_colour_a_type_slot() {
         use tree_sitter::StreamingIterator;
         let src = "see <$uuid> and <$list(list(string), length: 6)> and <?int(n)>\n";
         let tree = parse(src);

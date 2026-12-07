@@ -8,15 +8,15 @@
       "required": false,
       "types": [
         {
-          "type": "call",
+          "type": "constructor",
           "named": true
         },
         {
-          "type": "interpolation",
+          "type": "expression",
           "named": true
         },
         {
-          "type": "map_entry",
+          "type": "pair",
           "named": true
         },
         {
@@ -36,7 +36,53 @@
           "named": true
         },
         {
-          "type": "type_seat",
+          "type": "type_slot",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "attribute",
+    "named": true,
+    "fields": {
+      "name": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      }
+    },
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "args_group",
+          "named": true
+        },
+        {
+          "type": "connect",
+          "named": true
+        },
+        {
+          "type": "content_group",
+          "named": true
+        },
+        {
+          "type": "id_group",
+          "named": true
+        },
+        {
+          "type": "meta_group",
+          "named": true
+        },
+        {
+          "type": "pipe_content",
           "named": true
         }
       ]
@@ -56,60 +102,6 @@
         },
         {
           "type": "content_group",
-          "named": true
-        }
-      ]
-    }
-  },
-  {
-    "type": "call",
-    "named": true,
-    "fields": {
-      "name": {
-        "multiple": false,
-        "required": true,
-        "types": [
-          {
-            "type": "identifier",
-            "named": true
-          }
-        ]
-      }
-    },
-    "children": {
-      "multiple": true,
-      "required": false,
-      "types": [
-        {
-          "type": "call",
-          "named": true
-        },
-        {
-          "type": "interpolation",
-          "named": true
-        },
-        {
-          "type": "map_entry",
-          "named": true
-        },
-        {
-          "type": "scalar",
-          "named": true
-        },
-        {
-          "type": "scope",
-          "named": true
-        },
-        {
-          "type": "string",
-          "named": true
-        },
-        {
-          "type": "tuple",
-          "named": true
-        },
-        {
-          "type": "type_seat",
           "named": true
         }
       ]
@@ -166,11 +158,65 @@
           "named": true
         },
         {
-          "type": "marked_content",
+          "type": "meta_group",
           "named": true
         },
         {
-          "type": "value_group",
+          "type": "pipe_content",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "constructor",
+    "named": true,
+    "fields": {
+      "name": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      }
+    },
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "constructor",
+          "named": true
+        },
+        {
+          "type": "expression",
+          "named": true
+        },
+        {
+          "type": "pair",
+          "named": true
+        },
+        {
+          "type": "scalar",
+          "named": true
+        },
+        {
+          "type": "scope",
+          "named": true
+        },
+        {
+          "type": "string",
+          "named": true
+        },
+        {
+          "type": "tuple",
+          "named": true
+        },
+        {
+          "type": "type_slot",
           "named": true
         }
       ]
@@ -205,11 +251,11 @@
           "named": true
         },
         {
-          "type": "hole",
+          "type": "expression",
           "named": true
         },
         {
-          "type": "interpolation",
+          "type": "hole",
           "named": true
         },
         {
@@ -233,7 +279,7 @@
           "named": true
         },
         {
-          "type": "type_seat",
+          "type": "type_slot",
           "named": true
         }
       ]
@@ -249,11 +295,11 @@
       "required": false,
       "types": [
         {
-          "type": "block_comment",
+          "type": "attribute",
           "named": true
         },
         {
-          "type": "document_element",
+          "type": "block_comment",
           "named": true
         },
         {
@@ -290,52 +336,6 @@
         },
         {
           "type": "titled_thematic_break",
-          "named": true
-        }
-      ]
-    }
-  },
-  {
-    "type": "document_element",
-    "named": true,
-    "fields": {
-      "name": {
-        "multiple": false,
-        "required": true,
-        "types": [
-          {
-            "type": "identifier",
-            "named": true
-          }
-        ]
-      }
-    },
-    "children": {
-      "multiple": true,
-      "required": false,
-      "types": [
-        {
-          "type": "args_group",
-          "named": true
-        },
-        {
-          "type": "connect",
-          "named": true
-        },
-        {
-          "type": "content_group",
-          "named": true
-        },
-        {
-          "type": "id_group",
-          "named": true
-        },
-        {
-          "type": "marked_content",
-          "named": true
-        },
-        {
-          "type": "value_group",
           "named": true
         }
       ]
@@ -381,11 +381,11 @@
           "named": true
         },
         {
-          "type": "hole",
+          "type": "expression",
           "named": true
         },
         {
-          "type": "interpolation",
+          "type": "hole",
           "named": true
         },
         {
@@ -405,7 +405,846 @@
           "named": true
         },
         {
-          "type": "type_seat",
+          "type": "type_slot",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "entries",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": true,
+      "required": true,
+      "types": [
+        {
+          "type": "pair",
+          "named": true
+        },
+        {
+          "type": "scope",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "expr_binary",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": true,
+      "required": true,
+      "types": [
+        {
+          "type": "expr_addr",
+          "named": true
+        },
+        {
+          "type": "expr_binary",
+          "named": true
+        },
+        {
+          "type": "expr_call",
+          "named": true
+        },
+        {
+          "type": "expr_connect",
+          "named": true
+        },
+        {
+          "type": "expr_connect_call",
+          "named": true
+        },
+        {
+          "type": "expr_group",
+          "named": true
+        },
+        {
+          "type": "expr_hash",
+          "named": true
+        },
+        {
+          "type": "expr_hash_call",
+          "named": true
+        },
+        {
+          "type": "expr_lambda",
+          "named": true
+        },
+        {
+          "type": "expr_member",
+          "named": true
+        },
+        {
+          "type": "identifier",
+          "named": true
+        },
+        {
+          "type": "number",
+          "named": true
+        },
+        {
+          "type": "string",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "expr_call",
+    "named": true,
+    "fields": {
+      "member": {
+        "multiple": true,
+        "required": false,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      },
+      "name": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "expr_call",
+            "named": true
+          },
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      }
+    },
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "expr_addr",
+          "named": true
+        },
+        {
+          "type": "expr_binary",
+          "named": true
+        },
+        {
+          "type": "expr_call",
+          "named": true
+        },
+        {
+          "type": "expr_connect",
+          "named": true
+        },
+        {
+          "type": "expr_connect_call",
+          "named": true
+        },
+        {
+          "type": "expr_group",
+          "named": true
+        },
+        {
+          "type": "expr_hash",
+          "named": true
+        },
+        {
+          "type": "expr_hash_call",
+          "named": true
+        },
+        {
+          "type": "expr_lambda",
+          "named": true
+        },
+        {
+          "type": "expr_member",
+          "named": true
+        },
+        {
+          "type": "expr_named_arg",
+          "named": true
+        },
+        {
+          "type": "identifier",
+          "named": true
+        },
+        {
+          "type": "number",
+          "named": true
+        },
+        {
+          "type": "string",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "expr_connect",
+    "named": true,
+    "fields": {
+      "member": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      },
+      "object": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "expr_addr",
+            "named": true
+          },
+          {
+            "type": "expr_call",
+            "named": true
+          },
+          {
+            "type": "expr_connect",
+            "named": true
+          },
+          {
+            "type": "expr_connect_call",
+            "named": true
+          },
+          {
+            "type": "expr_group",
+            "named": true
+          },
+          {
+            "type": "expr_hash",
+            "named": true
+          },
+          {
+            "type": "expr_hash_call",
+            "named": true
+          },
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "expr_connect_call",
+    "named": true,
+    "fields": {
+      "member": {
+        "multiple": true,
+        "required": false,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      },
+      "name": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "expr_connect",
+            "named": true
+          },
+          {
+            "type": "expr_connect_call",
+            "named": true
+          }
+        ]
+      }
+    },
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "expr_addr",
+          "named": true
+        },
+        {
+          "type": "expr_binary",
+          "named": true
+        },
+        {
+          "type": "expr_call",
+          "named": true
+        },
+        {
+          "type": "expr_connect",
+          "named": true
+        },
+        {
+          "type": "expr_connect_call",
+          "named": true
+        },
+        {
+          "type": "expr_group",
+          "named": true
+        },
+        {
+          "type": "expr_hash",
+          "named": true
+        },
+        {
+          "type": "expr_hash_call",
+          "named": true
+        },
+        {
+          "type": "expr_lambda",
+          "named": true
+        },
+        {
+          "type": "expr_member",
+          "named": true
+        },
+        {
+          "type": "expr_named_arg",
+          "named": true
+        },
+        {
+          "type": "identifier",
+          "named": true
+        },
+        {
+          "type": "number",
+          "named": true
+        },
+        {
+          "type": "string",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "expr_dollar_call",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": true,
+      "required": true,
+      "types": [
+        {
+          "type": "expr_addr",
+          "named": true
+        },
+        {
+          "type": "expr_binary",
+          "named": true
+        },
+        {
+          "type": "expr_call",
+          "named": true
+        },
+        {
+          "type": "expr_connect",
+          "named": true
+        },
+        {
+          "type": "expr_connect_call",
+          "named": true
+        },
+        {
+          "type": "expr_dollar_head",
+          "named": true
+        },
+        {
+          "type": "expr_group",
+          "named": true
+        },
+        {
+          "type": "expr_hash",
+          "named": true
+        },
+        {
+          "type": "expr_hash_call",
+          "named": true
+        },
+        {
+          "type": "expr_lambda",
+          "named": true
+        },
+        {
+          "type": "expr_member",
+          "named": true
+        },
+        {
+          "type": "expr_named_arg",
+          "named": true
+        },
+        {
+          "type": "identifier",
+          "named": true
+        },
+        {
+          "type": "number",
+          "named": true
+        },
+        {
+          "type": "string",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "expr_group",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "expr_addr",
+          "named": true
+        },
+        {
+          "type": "expr_binary",
+          "named": true
+        },
+        {
+          "type": "expr_call",
+          "named": true
+        },
+        {
+          "type": "expr_connect",
+          "named": true
+        },
+        {
+          "type": "expr_connect_call",
+          "named": true
+        },
+        {
+          "type": "expr_group",
+          "named": true
+        },
+        {
+          "type": "expr_hash",
+          "named": true
+        },
+        {
+          "type": "expr_hash_call",
+          "named": true
+        },
+        {
+          "type": "expr_lambda",
+          "named": true
+        },
+        {
+          "type": "expr_member",
+          "named": true
+        },
+        {
+          "type": "identifier",
+          "named": true
+        },
+        {
+          "type": "number",
+          "named": true
+        },
+        {
+          "type": "string",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "expr_hash",
+    "named": true,
+    "fields": {
+      "doc": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "expr_call",
+            "named": true
+          },
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      }
+    },
+    "children": {
+      "multiple": false,
+      "required": true,
+      "types": [
+        {
+          "type": "identifier",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "expr_hash_call",
+    "named": true,
+    "fields": {
+      "name": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "expr_hash",
+            "named": true
+          }
+        ]
+      }
+    },
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "expr_addr",
+          "named": true
+        },
+        {
+          "type": "expr_binary",
+          "named": true
+        },
+        {
+          "type": "expr_call",
+          "named": true
+        },
+        {
+          "type": "expr_connect",
+          "named": true
+        },
+        {
+          "type": "expr_connect_call",
+          "named": true
+        },
+        {
+          "type": "expr_group",
+          "named": true
+        },
+        {
+          "type": "expr_hash",
+          "named": true
+        },
+        {
+          "type": "expr_hash_call",
+          "named": true
+        },
+        {
+          "type": "expr_lambda",
+          "named": true
+        },
+        {
+          "type": "expr_member",
+          "named": true
+        },
+        {
+          "type": "expr_named_arg",
+          "named": true
+        },
+        {
+          "type": "identifier",
+          "named": true
+        },
+        {
+          "type": "number",
+          "named": true
+        },
+        {
+          "type": "string",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "expr_lambda",
+    "named": true,
+    "fields": {
+      "params": {
+        "multiple": true,
+        "required": true,
+        "types": [
+          {
+            "type": "(",
+            "named": false
+          },
+          {
+            "type": ")",
+            "named": false
+          },
+          {
+            "type": ",",
+            "named": false
+          },
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      }
+    },
+    "children": {
+      "multiple": false,
+      "required": true,
+      "types": [
+        {
+          "type": "expr_addr",
+          "named": true
+        },
+        {
+          "type": "expr_binary",
+          "named": true
+        },
+        {
+          "type": "expr_call",
+          "named": true
+        },
+        {
+          "type": "expr_connect",
+          "named": true
+        },
+        {
+          "type": "expr_connect_call",
+          "named": true
+        },
+        {
+          "type": "expr_group",
+          "named": true
+        },
+        {
+          "type": "expr_hash",
+          "named": true
+        },
+        {
+          "type": "expr_hash_call",
+          "named": true
+        },
+        {
+          "type": "expr_lambda",
+          "named": true
+        },
+        {
+          "type": "expr_member",
+          "named": true
+        },
+        {
+          "type": "identifier",
+          "named": true
+        },
+        {
+          "type": "number",
+          "named": true
+        },
+        {
+          "type": "string",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "expr_member",
+    "named": true,
+    "fields": {
+      "member": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      },
+      "object": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "expr_addr",
+            "named": true
+          },
+          {
+            "type": "expr_call",
+            "named": true
+          },
+          {
+            "type": "expr_connect",
+            "named": true
+          },
+          {
+            "type": "expr_connect_call",
+            "named": true
+          },
+          {
+            "type": "expr_group",
+            "named": true
+          },
+          {
+            "type": "expr_hash",
+            "named": true
+          },
+          {
+            "type": "expr_hash_call",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "expr_named_arg",
+    "named": true,
+    "fields": {
+      "name": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      }
+    },
+    "children": {
+      "multiple": false,
+      "required": true,
+      "types": [
+        {
+          "type": "expr_addr",
+          "named": true
+        },
+        {
+          "type": "expr_binary",
+          "named": true
+        },
+        {
+          "type": "expr_call",
+          "named": true
+        },
+        {
+          "type": "expr_connect",
+          "named": true
+        },
+        {
+          "type": "expr_connect_call",
+          "named": true
+        },
+        {
+          "type": "expr_group",
+          "named": true
+        },
+        {
+          "type": "expr_hash",
+          "named": true
+        },
+        {
+          "type": "expr_hash_call",
+          "named": true
+        },
+        {
+          "type": "expr_lambda",
+          "named": true
+        },
+        {
+          "type": "expr_member",
+          "named": true
+        },
+        {
+          "type": "identifier",
+          "named": true
+        },
+        {
+          "type": "number",
+          "named": true
+        },
+        {
+          "type": "string",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "expression",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": false,
+      "required": true,
+      "types": [
+        {
+          "type": "expr_addr",
+          "named": true
+        },
+        {
+          "type": "expr_binary",
+          "named": true
+        },
+        {
+          "type": "expr_call",
+          "named": true
+        },
+        {
+          "type": "expr_connect",
+          "named": true
+        },
+        {
+          "type": "expr_connect_call",
+          "named": true
+        },
+        {
+          "type": "expr_dollar_call",
+          "named": true
+        },
+        {
+          "type": "expr_group",
+          "named": true
+        },
+        {
+          "type": "expr_hash",
+          "named": true
+        },
+        {
+          "type": "expr_hash_call",
+          "named": true
+        },
+        {
+          "type": "expr_lambda",
+          "named": true
+        },
+        {
+          "type": "expr_member",
+          "named": true
+        },
+        {
+          "type": "identifier",
+          "named": true
+        },
+        {
+          "type": "number",
+          "named": true
+        },
+        {
+          "type": "string",
           "named": true
         }
       ]
@@ -484,7 +1323,7 @@
           "named": true
         },
         {
-          "type": "value_group",
+          "type": "meta_group",
           "named": true
         }
       ]
@@ -541,831 +1380,11 @@
           "named": true
         },
         {
-          "type": "marked_content",
+          "type": "meta_group",
           "named": true
         },
         {
-          "type": "value_group",
-          "named": true
-        }
-      ]
-    }
-  },
-  {
-    "type": "interp_binary",
-    "named": true,
-    "fields": {},
-    "children": {
-      "multiple": true,
-      "required": true,
-      "types": [
-        {
-          "type": "identifier",
-          "named": true
-        },
-        {
-          "type": "interp_addr",
-          "named": true
-        },
-        {
-          "type": "interp_binary",
-          "named": true
-        },
-        {
-          "type": "interp_call",
-          "named": true
-        },
-        {
-          "type": "interp_connect",
-          "named": true
-        },
-        {
-          "type": "interp_connect_call",
-          "named": true
-        },
-        {
-          "type": "interp_group",
-          "named": true
-        },
-        {
-          "type": "interp_hash",
-          "named": true
-        },
-        {
-          "type": "interp_hash_call",
-          "named": true
-        },
-        {
-          "type": "interp_lambda",
-          "named": true
-        },
-        {
-          "type": "interp_member",
-          "named": true
-        },
-        {
-          "type": "number",
-          "named": true
-        },
-        {
-          "type": "string",
-          "named": true
-        }
-      ]
-    }
-  },
-  {
-    "type": "interp_call",
-    "named": true,
-    "fields": {
-      "member": {
-        "multiple": true,
-        "required": false,
-        "types": [
-          {
-            "type": "identifier",
-            "named": true
-          }
-        ]
-      },
-      "name": {
-        "multiple": false,
-        "required": true,
-        "types": [
-          {
-            "type": "identifier",
-            "named": true
-          },
-          {
-            "type": "interp_call",
-            "named": true
-          }
-        ]
-      }
-    },
-    "children": {
-      "multiple": true,
-      "required": false,
-      "types": [
-        {
-          "type": "identifier",
-          "named": true
-        },
-        {
-          "type": "interp_addr",
-          "named": true
-        },
-        {
-          "type": "interp_binary",
-          "named": true
-        },
-        {
-          "type": "interp_call",
-          "named": true
-        },
-        {
-          "type": "interp_connect",
-          "named": true
-        },
-        {
-          "type": "interp_connect_call",
-          "named": true
-        },
-        {
-          "type": "interp_group",
-          "named": true
-        },
-        {
-          "type": "interp_hash",
-          "named": true
-        },
-        {
-          "type": "interp_hash_call",
-          "named": true
-        },
-        {
-          "type": "interp_lambda",
-          "named": true
-        },
-        {
-          "type": "interp_member",
-          "named": true
-        },
-        {
-          "type": "interp_named_arg",
-          "named": true
-        },
-        {
-          "type": "number",
-          "named": true
-        },
-        {
-          "type": "string",
-          "named": true
-        }
-      ]
-    }
-  },
-  {
-    "type": "interp_connect",
-    "named": true,
-    "fields": {
-      "member": {
-        "multiple": false,
-        "required": true,
-        "types": [
-          {
-            "type": "identifier",
-            "named": true
-          }
-        ]
-      },
-      "object": {
-        "multiple": false,
-        "required": true,
-        "types": [
-          {
-            "type": "identifier",
-            "named": true
-          },
-          {
-            "type": "interp_addr",
-            "named": true
-          },
-          {
-            "type": "interp_call",
-            "named": true
-          },
-          {
-            "type": "interp_connect",
-            "named": true
-          },
-          {
-            "type": "interp_connect_call",
-            "named": true
-          },
-          {
-            "type": "interp_group",
-            "named": true
-          },
-          {
-            "type": "interp_hash",
-            "named": true
-          },
-          {
-            "type": "interp_hash_call",
-            "named": true
-          }
-        ]
-      }
-    }
-  },
-  {
-    "type": "interp_connect_call",
-    "named": true,
-    "fields": {
-      "member": {
-        "multiple": true,
-        "required": false,
-        "types": [
-          {
-            "type": "identifier",
-            "named": true
-          }
-        ]
-      },
-      "name": {
-        "multiple": false,
-        "required": true,
-        "types": [
-          {
-            "type": "interp_connect",
-            "named": true
-          },
-          {
-            "type": "interp_connect_call",
-            "named": true
-          }
-        ]
-      }
-    },
-    "children": {
-      "multiple": true,
-      "required": false,
-      "types": [
-        {
-          "type": "identifier",
-          "named": true
-        },
-        {
-          "type": "interp_addr",
-          "named": true
-        },
-        {
-          "type": "interp_binary",
-          "named": true
-        },
-        {
-          "type": "interp_call",
-          "named": true
-        },
-        {
-          "type": "interp_connect",
-          "named": true
-        },
-        {
-          "type": "interp_connect_call",
-          "named": true
-        },
-        {
-          "type": "interp_group",
-          "named": true
-        },
-        {
-          "type": "interp_hash",
-          "named": true
-        },
-        {
-          "type": "interp_hash_call",
-          "named": true
-        },
-        {
-          "type": "interp_lambda",
-          "named": true
-        },
-        {
-          "type": "interp_member",
-          "named": true
-        },
-        {
-          "type": "interp_named_arg",
-          "named": true
-        },
-        {
-          "type": "number",
-          "named": true
-        },
-        {
-          "type": "string",
-          "named": true
-        }
-      ]
-    }
-  },
-  {
-    "type": "interp_dollar_call",
-    "named": true,
-    "fields": {},
-    "children": {
-      "multiple": true,
-      "required": true,
-      "types": [
-        {
-          "type": "identifier",
-          "named": true
-        },
-        {
-          "type": "interp_addr",
-          "named": true
-        },
-        {
-          "type": "interp_binary",
-          "named": true
-        },
-        {
-          "type": "interp_call",
-          "named": true
-        },
-        {
-          "type": "interp_connect",
-          "named": true
-        },
-        {
-          "type": "interp_connect_call",
-          "named": true
-        },
-        {
-          "type": "interp_dollar_head",
-          "named": true
-        },
-        {
-          "type": "interp_group",
-          "named": true
-        },
-        {
-          "type": "interp_hash",
-          "named": true
-        },
-        {
-          "type": "interp_hash_call",
-          "named": true
-        },
-        {
-          "type": "interp_lambda",
-          "named": true
-        },
-        {
-          "type": "interp_member",
-          "named": true
-        },
-        {
-          "type": "interp_named_arg",
-          "named": true
-        },
-        {
-          "type": "number",
-          "named": true
-        },
-        {
-          "type": "string",
-          "named": true
-        }
-      ]
-    }
-  },
-  {
-    "type": "interp_group",
-    "named": true,
-    "fields": {},
-    "children": {
-      "multiple": true,
-      "required": false,
-      "types": [
-        {
-          "type": "identifier",
-          "named": true
-        },
-        {
-          "type": "interp_addr",
-          "named": true
-        },
-        {
-          "type": "interp_binary",
-          "named": true
-        },
-        {
-          "type": "interp_call",
-          "named": true
-        },
-        {
-          "type": "interp_connect",
-          "named": true
-        },
-        {
-          "type": "interp_connect_call",
-          "named": true
-        },
-        {
-          "type": "interp_group",
-          "named": true
-        },
-        {
-          "type": "interp_hash",
-          "named": true
-        },
-        {
-          "type": "interp_hash_call",
-          "named": true
-        },
-        {
-          "type": "interp_lambda",
-          "named": true
-        },
-        {
-          "type": "interp_member",
-          "named": true
-        },
-        {
-          "type": "number",
-          "named": true
-        },
-        {
-          "type": "string",
-          "named": true
-        }
-      ]
-    }
-  },
-  {
-    "type": "interp_hash",
-    "named": true,
-    "fields": {
-      "doc": {
-        "multiple": false,
-        "required": false,
-        "types": [
-          {
-            "type": "identifier",
-            "named": true
-          },
-          {
-            "type": "interp_call",
-            "named": true
-          }
-        ]
-      }
-    },
-    "children": {
-      "multiple": false,
-      "required": true,
-      "types": [
-        {
-          "type": "identifier",
-          "named": true
-        }
-      ]
-    }
-  },
-  {
-    "type": "interp_hash_call",
-    "named": true,
-    "fields": {
-      "name": {
-        "multiple": false,
-        "required": true,
-        "types": [
-          {
-            "type": "interp_hash",
-            "named": true
-          }
-        ]
-      }
-    },
-    "children": {
-      "multiple": true,
-      "required": false,
-      "types": [
-        {
-          "type": "identifier",
-          "named": true
-        },
-        {
-          "type": "interp_addr",
-          "named": true
-        },
-        {
-          "type": "interp_binary",
-          "named": true
-        },
-        {
-          "type": "interp_call",
-          "named": true
-        },
-        {
-          "type": "interp_connect",
-          "named": true
-        },
-        {
-          "type": "interp_connect_call",
-          "named": true
-        },
-        {
-          "type": "interp_group",
-          "named": true
-        },
-        {
-          "type": "interp_hash",
-          "named": true
-        },
-        {
-          "type": "interp_hash_call",
-          "named": true
-        },
-        {
-          "type": "interp_lambda",
-          "named": true
-        },
-        {
-          "type": "interp_member",
-          "named": true
-        },
-        {
-          "type": "interp_named_arg",
-          "named": true
-        },
-        {
-          "type": "number",
-          "named": true
-        },
-        {
-          "type": "string",
-          "named": true
-        }
-      ]
-    }
-  },
-  {
-    "type": "interp_lambda",
-    "named": true,
-    "fields": {
-      "params": {
-        "multiple": true,
-        "required": true,
-        "types": [
-          {
-            "type": "(",
-            "named": false
-          },
-          {
-            "type": ")",
-            "named": false
-          },
-          {
-            "type": ",",
-            "named": false
-          },
-          {
-            "type": "identifier",
-            "named": true
-          }
-        ]
-      }
-    },
-    "children": {
-      "multiple": false,
-      "required": true,
-      "types": [
-        {
-          "type": "identifier",
-          "named": true
-        },
-        {
-          "type": "interp_addr",
-          "named": true
-        },
-        {
-          "type": "interp_binary",
-          "named": true
-        },
-        {
-          "type": "interp_call",
-          "named": true
-        },
-        {
-          "type": "interp_connect",
-          "named": true
-        },
-        {
-          "type": "interp_connect_call",
-          "named": true
-        },
-        {
-          "type": "interp_group",
-          "named": true
-        },
-        {
-          "type": "interp_hash",
-          "named": true
-        },
-        {
-          "type": "interp_hash_call",
-          "named": true
-        },
-        {
-          "type": "interp_lambda",
-          "named": true
-        },
-        {
-          "type": "interp_member",
-          "named": true
-        },
-        {
-          "type": "number",
-          "named": true
-        },
-        {
-          "type": "string",
-          "named": true
-        }
-      ]
-    }
-  },
-  {
-    "type": "interp_member",
-    "named": true,
-    "fields": {
-      "member": {
-        "multiple": false,
-        "required": true,
-        "types": [
-          {
-            "type": "identifier",
-            "named": true
-          }
-        ]
-      },
-      "object": {
-        "multiple": false,
-        "required": true,
-        "types": [
-          {
-            "type": "interp_addr",
-            "named": true
-          },
-          {
-            "type": "interp_call",
-            "named": true
-          },
-          {
-            "type": "interp_connect",
-            "named": true
-          },
-          {
-            "type": "interp_connect_call",
-            "named": true
-          },
-          {
-            "type": "interp_group",
-            "named": true
-          },
-          {
-            "type": "interp_hash",
-            "named": true
-          },
-          {
-            "type": "interp_hash_call",
-            "named": true
-          }
-        ]
-      }
-    }
-  },
-  {
-    "type": "interp_named_arg",
-    "named": true,
-    "fields": {
-      "name": {
-        "multiple": false,
-        "required": true,
-        "types": [
-          {
-            "type": "identifier",
-            "named": true
-          }
-        ]
-      }
-    },
-    "children": {
-      "multiple": false,
-      "required": true,
-      "types": [
-        {
-          "type": "identifier",
-          "named": true
-        },
-        {
-          "type": "interp_addr",
-          "named": true
-        },
-        {
-          "type": "interp_binary",
-          "named": true
-        },
-        {
-          "type": "interp_call",
-          "named": true
-        },
-        {
-          "type": "interp_connect",
-          "named": true
-        },
-        {
-          "type": "interp_connect_call",
-          "named": true
-        },
-        {
-          "type": "interp_group",
-          "named": true
-        },
-        {
-          "type": "interp_hash",
-          "named": true
-        },
-        {
-          "type": "interp_hash_call",
-          "named": true
-        },
-        {
-          "type": "interp_lambda",
-          "named": true
-        },
-        {
-          "type": "interp_member",
-          "named": true
-        },
-        {
-          "type": "number",
-          "named": true
-        },
-        {
-          "type": "string",
-          "named": true
-        }
-      ]
-    }
-  },
-  {
-    "type": "interpolation",
-    "named": true,
-    "fields": {},
-    "children": {
-      "multiple": false,
-      "required": true,
-      "types": [
-        {
-          "type": "identifier",
-          "named": true
-        },
-        {
-          "type": "interp_addr",
-          "named": true
-        },
-        {
-          "type": "interp_binary",
-          "named": true
-        },
-        {
-          "type": "interp_call",
-          "named": true
-        },
-        {
-          "type": "interp_connect",
-          "named": true
-        },
-        {
-          "type": "interp_connect_call",
-          "named": true
-        },
-        {
-          "type": "interp_dollar_call",
-          "named": true
-        },
-        {
-          "type": "interp_group",
-          "named": true
-        },
-        {
-          "type": "interp_hash",
-          "named": true
-        },
-        {
-          "type": "interp_hash_call",
-          "named": true
-        },
-        {
-          "type": "interp_lambda",
-          "named": true
-        },
-        {
-          "type": "interp_member",
-          "named": true
-        },
-        {
-          "type": "number",
-          "named": true
-        },
-        {
-          "type": "string",
+          "type": "pipe_content",
           "named": true
         }
       ]
@@ -1401,132 +1420,19 @@
     "fields": {}
   },
   {
-    "type": "map",
+    "type": "meta_group",
     "named": true,
     "fields": {},
     "children": {
-      "multiple": true,
-      "required": true,
-      "types": [
-        {
-          "type": "map_entry",
-          "named": true
-        },
-        {
-          "type": "scope",
-          "named": true
-        }
-      ]
-    }
-  },
-  {
-    "type": "map_entry",
-    "named": true,
-    "fields": {
-      "key": {
-        "multiple": false,
-        "required": true,
-        "types": [
-          {
-            "type": "identifier",
-            "named": true
-          },
-          {
-            "type": "string",
-            "named": true
-          }
-        ]
-      },
-      "value": {
-        "multiple": false,
-        "required": false,
-        "types": [
-          {
-            "type": "call",
-            "named": true
-          },
-          {
-            "type": "interpolation",
-            "named": true
-          },
-          {
-            "type": "scalar",
-            "named": true
-          },
-          {
-            "type": "string",
-            "named": true
-          },
-          {
-            "type": "tuple",
-            "named": true
-          },
-          {
-            "type": "type_seat",
-            "named": true
-          }
-        ]
-      }
-    }
-  },
-  {
-    "type": "marked_content",
-    "named": true,
-    "fields": {},
-    "children": {
-      "multiple": true,
+      "multiple": false,
       "required": false,
       "types": [
         {
-          "type": "block_comment",
+          "type": "children",
           "named": true
         },
         {
-          "type": "code_span",
-          "named": true
-        },
-        {
-          "type": "element",
-          "named": true
-        },
-        {
-          "type": "emphasis",
-          "named": true
-        },
-        {
-          "type": "escape",
-          "named": true
-        },
-        {
-          "type": "hole",
-          "named": true
-        },
-        {
-          "type": "interpolation",
-          "named": true
-        },
-        {
-          "type": "label",
-          "named": true
-        },
-        {
-          "type": "punctuation",
-          "named": true
-        },
-        {
-          "type": "strikeout",
-          "named": true
-        },
-        {
-          "type": "strong",
-          "named": true
-        },
-        {
-          "type": "text",
-          "named": true
-        },
-        {
-          "type": "type_seat",
+          "type": "value",
           "named": true
         }
       ]
@@ -1551,16 +1457,6 @@
     "type": "ordered_list_item",
     "named": true,
     "fields": {
-      "attrs": {
-        "multiple": false,
-        "required": false,
-        "types": [
-          {
-            "type": "value_group",
-            "named": true
-          }
-        ]
-      },
       "content": {
         "multiple": false,
         "required": false,
@@ -1570,7 +1466,7 @@
             "named": true
           },
           {
-            "type": "marked_content",
+            "type": "pipe_content",
             "named": true
           }
         ]
@@ -1581,6 +1477,16 @@
         "types": [
           {
             "type": "list_marker",
+            "named": true
+          }
+        ]
+      },
+      "meta": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "meta_group",
             "named": true
           }
         ]
@@ -1611,11 +1517,11 @@
           "named": true
         },
         {
-          "type": "hole",
+          "type": "expression",
           "named": true
         },
         {
-          "type": "interpolation",
+          "type": "hole",
           "named": true
         },
         {
@@ -1639,10 +1545,60 @@
           "named": true
         },
         {
-          "type": "type_seat",
+          "type": "type_slot",
           "named": true
         }
       ]
+    }
+  },
+  {
+    "type": "pair",
+    "named": true,
+    "fields": {
+      "key": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          },
+          {
+            "type": "string",
+            "named": true
+          }
+        ]
+      },
+      "value": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "constructor",
+            "named": true
+          },
+          {
+            "type": "expression",
+            "named": true
+          },
+          {
+            "type": "scalar",
+            "named": true
+          },
+          {
+            "type": "string",
+            "named": true
+          },
+          {
+            "type": "tuple",
+            "named": true
+          },
+          {
+            "type": "type_slot",
+            "named": true
+          }
+        ]
+      }
     }
   },
   {
@@ -1674,11 +1630,11 @@
           "named": true
         },
         {
-          "type": "hole",
+          "type": "expression",
           "named": true
         },
         {
-          "type": "interpolation",
+          "type": "hole",
           "named": true
         },
         {
@@ -1702,7 +1658,70 @@
           "named": true
         },
         {
-          "type": "type_seat",
+          "type": "type_slot",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "pipe_content",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "block_comment",
+          "named": true
+        },
+        {
+          "type": "code_span",
+          "named": true
+        },
+        {
+          "type": "element",
+          "named": true
+        },
+        {
+          "type": "emphasis",
+          "named": true
+        },
+        {
+          "type": "escape",
+          "named": true
+        },
+        {
+          "type": "expression",
+          "named": true
+        },
+        {
+          "type": "hole",
+          "named": true
+        },
+        {
+          "type": "label",
+          "named": true
+        },
+        {
+          "type": "punctuation",
+          "named": true
+        },
+        {
+          "type": "strikeout",
+          "named": true
+        },
+        {
+          "type": "strong",
+          "named": true
+        },
+        {
+          "type": "text",
+          "named": true
+        },
+        {
+          "type": "type_slot",
           "named": true
         }
       ]
@@ -1742,7 +1761,7 @@
       "required": false,
       "types": [
         {
-          "type": "map_entry",
+          "type": "pair",
           "named": true
         },
         {
@@ -1762,16 +1781,6 @@
         "types": [
           {
             "type": "args_group",
-            "named": true
-          }
-        ]
-      },
-      "attrs": {
-        "multiple": false,
-        "required": false,
-        "types": [
-          {
-            "type": "value_group",
             "named": true
           }
         ]
@@ -1811,11 +1820,11 @@
             "named": true
           },
           {
-            "type": "hole",
+            "type": "expression",
             "named": true
           },
           {
-            "type": "interpolation",
+            "type": "hole",
             "named": true
           },
           {
@@ -1823,7 +1832,7 @@
             "named": true
           },
           {
-            "type": "marked_content",
+            "type": "pipe_content",
             "named": true
           },
           {
@@ -1843,7 +1852,7 @@
             "named": true
           },
           {
-            "type": "type_seat",
+            "type": "type_slot",
             "named": true
           }
         ]
@@ -1864,6 +1873,16 @@
         "types": [
           {
             "type": "section_marker",
+            "named": true
+          }
+        ]
+      },
+      "meta": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "meta_group",
             "named": true
           }
         ]
@@ -1914,11 +1933,11 @@
           "named": true
         },
         {
-          "type": "hole",
+          "type": "expression",
           "named": true
         },
         {
-          "type": "interpolation",
+          "type": "hole",
           "named": true
         },
         {
@@ -1938,7 +1957,7 @@
           "named": true
         },
         {
-          "type": "type_seat",
+          "type": "type_slot",
           "named": true
         }
       ]
@@ -1974,11 +1993,11 @@
           "named": true
         },
         {
-          "type": "hole",
+          "type": "expression",
           "named": true
         },
         {
-          "type": "interpolation",
+          "type": "hole",
           "named": true
         },
         {
@@ -1998,7 +2017,7 @@
           "named": true
         },
         {
-          "type": "type_seat",
+          "type": "type_slot",
           "named": true
         }
       ]
@@ -2048,11 +2067,11 @@
             "named": true
           },
           {
-            "type": "hole",
+            "type": "expression",
             "named": true
           },
           {
-            "type": "interpolation",
+            "type": "hole",
             "named": true
           },
           {
@@ -2060,7 +2079,7 @@
             "named": true
           },
           {
-            "type": "marked_content",
+            "type": "pipe_content",
             "named": true
           },
           {
@@ -2080,7 +2099,7 @@
             "named": true
           },
           {
-            "type": "type_seat",
+            "type": "type_slot",
             "named": true
           }
         ]
@@ -2106,15 +2125,15 @@
       "required": false,
       "types": [
         {
-          "type": "call",
+          "type": "constructor",
           "named": true
         },
         {
-          "type": "interpolation",
+          "type": "expression",
           "named": true
         },
         {
-          "type": "map_entry",
+          "type": "pair",
           "named": true
         },
         {
@@ -2134,14 +2153,14 @@
           "named": true
         },
         {
-          "type": "type_seat",
+          "type": "type_slot",
           "named": true
         }
       ]
     }
   },
   {
-    "type": "type_seat",
+    "type": "type_slot",
     "named": true,
     "fields": {},
     "children": {
@@ -2149,51 +2168,51 @@
       "required": true,
       "types": [
         {
+          "type": "expr_addr",
+          "named": true
+        },
+        {
+          "type": "expr_binary",
+          "named": true
+        },
+        {
+          "type": "expr_call",
+          "named": true
+        },
+        {
+          "type": "expr_connect",
+          "named": true
+        },
+        {
+          "type": "expr_connect_call",
+          "named": true
+        },
+        {
+          "type": "expr_group",
+          "named": true
+        },
+        {
+          "type": "expr_hash",
+          "named": true
+        },
+        {
+          "type": "expr_hash_call",
+          "named": true
+        },
+        {
+          "type": "expr_lambda",
+          "named": true
+        },
+        {
+          "type": "expr_member",
+          "named": true
+        },
+        {
+          "type": "expr_named_arg",
+          "named": true
+        },
+        {
           "type": "identifier",
-          "named": true
-        },
-        {
-          "type": "interp_addr",
-          "named": true
-        },
-        {
-          "type": "interp_binary",
-          "named": true
-        },
-        {
-          "type": "interp_call",
-          "named": true
-        },
-        {
-          "type": "interp_connect",
-          "named": true
-        },
-        {
-          "type": "interp_connect_call",
-          "named": true
-        },
-        {
-          "type": "interp_group",
-          "named": true
-        },
-        {
-          "type": "interp_hash",
-          "named": true
-        },
-        {
-          "type": "interp_hash_call",
-          "named": true
-        },
-        {
-          "type": "interp_lambda",
-          "named": true
-        },
-        {
-          "type": "interp_member",
-          "named": true
-        },
-        {
-          "type": "interp_named_arg",
           "named": true
         },
         {
@@ -2205,11 +2224,11 @@
           "named": true
         },
         {
-          "type": "type_seat_close",
+          "type": "type_slot_close",
           "named": true
         },
         {
-          "type": "type_seat_open",
+          "type": "type_slot_open",
           "named": true
         }
       ]
@@ -2234,16 +2253,6 @@
     "type": "unordered_list_item",
     "named": true,
     "fields": {
-      "attrs": {
-        "multiple": false,
-        "required": false,
-        "types": [
-          {
-            "type": "value_group",
-            "named": true
-          }
-        ]
-      },
       "content": {
         "multiple": false,
         "required": false,
@@ -2253,7 +2262,7 @@
             "named": true
           },
           {
-            "type": "marked_content",
+            "type": "pipe_content",
             "named": true
           }
         ]
@@ -2264,6 +2273,16 @@
         "types": [
           {
             "type": "list_marker",
+            "named": true
+          }
+        ]
+      },
+      "meta": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "meta_group",
             "named": true
           }
         ]
@@ -2294,11 +2313,11 @@
           "named": true
         },
         {
-          "type": "hole",
+          "type": "expression",
           "named": true
         },
         {
-          "type": "interpolation",
+          "type": "hole",
           "named": true
         },
         {
@@ -2322,7 +2341,7 @@
           "named": true
         },
         {
-          "type": "type_seat",
+          "type": "type_slot",
           "named": true
         }
       ]
@@ -2337,11 +2356,11 @@
       "required": true,
       "types": [
         {
-          "type": "interpolation",
+          "type": "entries",
           "named": true
         },
         {
-          "type": "map",
+          "type": "expression",
           "named": true
         },
         {
@@ -2353,26 +2372,7 @@
           "named": true
         },
         {
-          "type": "type_seat",
-          "named": true
-        }
-      ]
-    }
-  },
-  {
-    "type": "value_group",
-    "named": true,
-    "fields": {},
-    "children": {
-      "multiple": false,
-      "required": false,
-      "types": [
-        {
-          "type": "children",
-          "named": true
-        },
-        {
-          "type": "value",
+          "type": "type_slot",
           "named": true
         }
       ]
@@ -2515,6 +2515,14 @@
     "named": true
   },
   {
+    "type": "expr_addr",
+    "named": true
+  },
+  {
+    "type": "expr_dollar_head",
+    "named": true
+  },
+  {
     "type": "fence_marker",
     "named": true
   },
@@ -2528,14 +2536,6 @@
   },
   {
     "type": "identifier",
-    "named": true
-  },
-  {
-    "type": "interp_addr",
-    "named": true
-  },
-  {
-    "type": "interp_dollar_head",
     "named": true
   },
   {
@@ -2567,11 +2567,11 @@
     "named": true
   },
   {
-    "type": "type_seat_close",
+    "type": "type_slot_close",
     "named": true
   },
   {
-    "type": "type_seat_open",
+    "type": "type_slot_open",
     "named": true
   },
   {

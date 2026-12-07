@@ -3,7 +3,7 @@
 [
   (fenced_code_block)
   (block_comment)
-  (value_group)
+  (meta_group)
   (scope)
   (content_group)
 ] @fold

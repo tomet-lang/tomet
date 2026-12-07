@@ -3,24 +3,24 @@
 // see `src/lib.rs` for what it simplifies and `tests/src/cotomet.rs` (in the
 // `tomet-tests` package) for how drift from the parser is caught.
 //
-// A standalone cotomet file (`.ctmt`) is colon-less `name { ... }` scopes and
+// A standalone cotomet document (`.ctmt`) is colon-less `name { ... }` scopes and
 // `key: value` lines. Entries end at a newline or a `,`; a value is a quoted
-// string, a `(...)` tuple, a `name(...)` call (`list(string)` among them), a
-// `<$type(...)>` type seat (used in `.blueprint.ctmt` schemas, in both key and
+// string, a `(...)` tuple, a `name(...)` constructor (`list(string)` among them), a
+// `<$type(...)>` type slot (used in `.blueprint.ctmt` schemas, in both key and
 // value positions), or a bare scalar, which may hold spaces (`hello world`) and
 // stops at a `,` `)` `}` or a `//` comment. Anonymous `{ ... }` is never a
 // value, while named `name { ... }` scopes may appear wherever named entries
 // can appear (top level, inside another scope, and inside `(...)` / `{ ... }`
 // containers).
 //
-// A file may open with declarations about itself: `::name`, then `(args)`
-// and optionally a `{map}`, on one line (`::kind(catalog, 2)`,
+// A document may open with attributes about itself: `::name`, then `(args)`
+// and optionally a `{meta}`, on one line (`::kind(catalog, 2)`,
 // `::meta(title: "x")`). The `(args)` are required, even when empty
 // (`::meta()`). The parser wants them before the first entry; the grammar
 // accepts one wherever a top-level entry may stand.
 //
 // A key and the first word of a bare scalar are the same token (`word`), and
-// the token after it says which it was: `:` makes it a key, `(` a callee, `{`
+// the token after it says which it was: `:` makes it a key, `(` a constructor, `{`
 // a scope. That is a one-token decision for the parser, so the grammar needs
 // no external scanner. The same goes for a quoted string, which is a key when
 // a `:` follows it and a scope name when a `{` follows it.
@@ -30,7 +30,7 @@
 
 // A character a word may hold. `:` is left out so a key ends before its
 // colon, except in `://` (`https://example.com`), as the parser does.
-// `>` is left out so `<$name>` type seats end before their closing `>`.
+// `>` is left out so `<$name>` type slots end before their closing `>`.
 const WORD_CHAR = String.raw`(?:[^\s,(){}\[\]":>]|:\/\/)`;
 // A word does not start with `//` (a comment); a single `/` is fine (`/usr`).
 const WORD_START = String.raw`(?:[^\s,(){}\[\]":>\/]|\/[^\s,(){}\[\]":>\/])`;
@@ -42,9 +42,9 @@ module.exports = grammar({
   extras: ($) => [/[ \t\r]+/, $.comment],
 
   rules: {
-    source_file: ($) => repeat($._root_item),
+    document: ($) => repeat($._root_item),
 
-    _root_item: ($) => choice($.declaration, $._value_item),
+    _root_item: ($) => choice($.attribute, $._value_item),
 
     _value_item: ($) => choice($.scope, $.pair, $._bare_value, ",", $._newline),
 
@@ -64,23 +64,23 @@ module.exports = grammar({
 
     _scope_item: ($) => choice($.pair, $.scope, ",", $._newline),
 
-    // `::name(args){data}`. The `::` is its own token: where an entry may
+    // `::name(args){meta}`. The `::` is its own token: where an entry may
     // start it is read as the sigil, and after a key it is two `:` as before.
-    // The `(args)` make the declaration (the primary group); the `{data}` after
+    // The `(args)` make the attribute (the primary group); the `{meta}` after
     // them is optional and only a secondary group, so it cannot stand alone.
-    // `prec.right`: a `{` right after a declaration is its data, not the
+    // `prec.right`: a `{` right after an attribute is its meta group, not the
     // start of the next entry.
-    declaration: ($) =>
+    attribute: ($) =>
       prec.right(
         seq(
           "::",
           field("name", alias($.word, $.name)),
           field("arguments", $.arguments),
-          optional(field("data", $.map)),
+          optional(field("meta", $.meta_group)),
         ),
       ),
 
-    // The `(...)` of a declaration, the `(` right after the name. Its entries
+    // The `(...)` of an attribute, the `(` right after the name. Its entries
     // are read as a tuple's are: `key: value` pairs and bare values, as in
     // `::meta(title: "x")` and `::kind(catalog, 2)`.
     arguments: ($) => seq(token.immediate("("), repeat($._value_item), ")"),
@@ -97,7 +97,7 @@ module.exports = grammar({
           choice(
             alias($.word, $.key),
             alias($.string, $.quoted_key),
-            $.type_seat,
+            $.type_slot,
           ),
         ),
         ":",
@@ -107,30 +107,30 @@ module.exports = grammar({
 
     // A value after a `:`: its scalar may
     // hold a `:` of its own (`note: see: this`, as the parser reads it).
-    _value: ($) => choice($.string, $.tuple, $.call, $.type_seat, $.scalar),
+    _value: ($) => choice($.string, $.tuple, $.constructor, $.type_slot, $.scalar),
 
-    // A value where an entry could start instead, in a file or inside a tuple.
+    // A value where an entry could start instead, in a document or inside a tuple.
     // There the first word and the `:` after it make a key, so a bare
     // scalar holds no `:` of its own.
     _bare_value: ($) =>
       choice(
         $.string,
         $.tuple,
-        $.call,
-        $.type_seat,
+        $.constructor,
+        $.type_slot,
         alias($._bare_scalar, $.scalar),
       ),
 
-    // A type seat (`<$string>`, `<$enum(...)>`, `<$string(optional: true)>`):
+    // A type slot (`<$string>`, `<$enum(...)>`, `<$string(optional: true)>`):
     // tight `<$name` head, optional immediate `(args)`, and immediate `>`.
-    type_seat: ($) =>
+    type_slot: ($) =>
       seq(
-        $.type_seat_open,
+        $.type_slot_open,
         optional(seq(token.immediate("("), repeat($._value_item), ")")),
-        $.type_seat_close,
+        $.type_slot_close,
       ),
 
-    type_seat_open: (_) =>
+    type_slot_open: (_) =>
       token(
         prec(
           2,
@@ -138,19 +138,20 @@ module.exports = grammar({
         ),
       ),
 
-    type_seat_close: (_) => token.immediate(">"),
+    type_slot_close: (_) => token.immediate(">"),
 
     // `(a, b)` / `(k: v)` / `(name { ... })`: a tuple, the one value container of
     // the language. Holds named entries, named scopes, and unnamed entries.
     tuple: ($) => seq("(", repeat($._value_item), ")"),
 
-    map: ($) => seq("{", repeat($._value_item), "}"),
+    // `{ ... }`: optional meta group attached after an attribute's `(args)`.
+    meta_group: ($) => seq("{", repeat($._value_item), "}"),
 
     // `name(arg, ...)`, the `(` right after the name. Arguments may
     // run over several lines and hold named and unnamed entries.
-    call: ($) =>
+    constructor: ($) =>
       seq(
-        field("function", alias($.word, $.name)),
+        field("name", alias($.word, $.name)),
         token.immediate("("),
         repeat($._value_item),
         ")",

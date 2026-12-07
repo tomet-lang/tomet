@@ -13,7 +13,7 @@
 ; keeps the query working for both Zed and standard-capture editors.
 
 ; The `[`/`]` wrapping a heading's content have no node of their own in
-; the grammar (unlike `args_group`/`content_group`/`value_group`'s
+; the grammar (unlike `args_group`/`content_group`/`meta_group`'s
 ; delimiters below), so without an explicit capture here they'd just
 ; inherit `heading`'s own `@title` below -- same color as the content,
 ; not as `heading_marker`. Capturing them to match `heading_marker`
@@ -73,31 +73,31 @@
 (inline_element "@" @tag)
 (inline_element name: (identifier) @tag)
 
-; A `::name` declaration about the document: the same colours as an element,
+; A `::name` attribute about the document: the same colours as an element,
 ; since it is one -- its sigil says where it belongs, not what it looks like.
-(document_element "::" @tag)
-(document_element name: (identifier) @tag)
+(attribute "::" @tag)
+(attribute name: (identifier) @tag)
 
-; `{$ ... }` / `$(...)` / `$call(...)` interpolation
-(interpolation "{$" @punctuation.special)
-(interpolation "$(" @punctuation.special)
-(interpolation "}" @punctuation.special)
-(interpolation ")" @punctuation.special)
-(interp_dollar_head) @function
-(interp_dollar_call ")" @function)
-(interp_call name: (identifier) @function)
-(interp_call member: (identifier) @function)
-(interp_call "(" @function)
-(interp_call ")" @function)
+; `{$ ... }` / `$(...)` / `$call(...)` expression
+(expression "{$" @punctuation.special)
+(expression "$(" @punctuation.special)
+(expression "}" @punctuation.special)
+(expression ")" @punctuation.special)
+(expr_dollar_head) @function
+(expr_dollar_call ")" @function)
+(expr_call name: (identifier) @function)
+(expr_call member: (identifier) @function)
+(expr_call "(" @function)
+(expr_call ")" @function)
 
-; Call syntax in values (`list(string)`, `enum(...)`): callee and delimiters share @function
-(call name: (identifier) @function)
-(call "(" @function)
-(call ")" @function)
+; Constructor syntax in values (`list(string)`, `enum(...)`): name and delimiters share @function
+(constructor name: (identifier) @function)
+(constructor "(" @function)
+(constructor ")" @function)
 
 (number) @number
 
-; `(args)`/`[content]`/`{value}` group delimiters.
+; `(args)`/`[content]`/`{meta}` group delimiters.
 (args_group "(" @punctuation.bracket)
 (args_group ")" @punctuation.bracket)
 (tuple "(" @punctuation.bracket)
@@ -105,9 +105,9 @@
 (content_group "[" @punctuation.bracket)
 (content_group "]" @punctuation.bracket)
 (content_group) @variable.parameter @variable.other
-(marked_content "|" @punctuation.special @keyword.control)
-(value_group "{" @punctuation.bracket)
-(value_group "}" @punctuation.bracket)
+(pipe_content "|" @punctuation.special @keyword.control)
+(meta_group "{" @punctuation.bracket)
+(meta_group "}" @punctuation.bracket)
 
 ; Element framing: element delimiters share @tag with the sigil and name,
 ; keeping the element shell visually unified while content/args keep their own colors.
@@ -115,14 +115,14 @@
 (inline_element (args_group ")" @tag))
 (inline_element (content_group "[" @tag))
 (inline_element (content_group "]" @tag))
-(inline_element (value_group "{" @tag))
-(inline_element (value_group "}" @tag))
-(document_element (args_group "(" @tag))
-(document_element (args_group ")" @tag))
-(document_element (content_group "[" @tag))
-(document_element (content_group "]" @tag))
-(document_element (value_group "{" @tag))
-(document_element (value_group "}" @tag))
+(inline_element (meta_group "{" @tag))
+(inline_element (meta_group "}" @tag))
+(attribute (args_group "(" @tag))
+(attribute (args_group ")" @tag))
+(attribute (content_group "[" @tag))
+(attribute (content_group "]" @tag))
+(attribute (meta_group "{" @tag))
+(attribute (meta_group "}" @tag))
 
 ; Connect framing: named connects (::rule()) use subdued punctuation gray
 (connect "::" @punctuation.special)
@@ -131,8 +131,8 @@
 (connect (args_group ")" @punctuation.special))
 (connect (content_group "[" @punctuation.special))
 (connect (content_group "]" @punctuation.special))
-(connect (value_group "{" @punctuation.special))
-(connect (value_group "}" @punctuation.special))
+(connect (meta_group "{" @punctuation.special))
+(connect (meta_group "}" @punctuation.special))
 
 ; Id framing: #(foobar) on an element or a connect -- same subdued
 ; punctuation color as a connect, not @tag, since it's a slot, not a
@@ -141,32 +141,32 @@
 (id_group "(" @punctuation.special)
 (id_group ")" @punctuation.special)
 
-; `<...>` boxes. A name tag (`<PATH>`) is a label for the reader that tomet gives no
+; `<...>` slots. A label (`<PATH>`) is a label for the reader that tomet gives no
 ; meaning. A hole (`<?int(n)>[...]`) is drawn by its head and its closing `>`, so the
-; whole box reads as one range; the groups inside keep the colours of any group.
+; whole slot reads as one range; the groups inside keep the colours of any group.
 (label) @string.special
 (hole_open) @keyword.operator @keyword
 (hole_close) @keyword.operator @keyword
 
-; A type seat (`<$uuid(default: auto)>`) is a place for a value of that type, so it is
+; A type slot (`<$uuid(default: auto)>`) is a place for a value of that type, so it is
 ; drawn as a type: the `<$` with the type's name, and the closing `>`. The arguments
 ; between them keep the colours of an expression.
-(type_seat_open) @type
-(type_seat_close) @type
-(type_seat "(" @punctuation.bracket)
-(type_seat ")" @punctuation.bracket)
+(type_slot_open) @type
+(type_slot_close) @type
+(type_slot "(" @punctuation.bracket)
+(type_slot ")" @punctuation.bracket)
 
 ; Bare double colons on inline elements and sections (::(), ::{}) use distinct keyword color.
-; A declaration's own `::` is its sigil, coloured as a tag above, and it takes no connect.
+; An attribute's own `::` is its sigil, coloured as a tag above, and it takes no connect.
 (inline_element "::" @keyword.control)
 (section "::" @keyword.control)
 
 ; well-known `@(url:..)`/`@(file:..)`/`@(ref:..)` link-shaped elements
 ; render as links even though the grammar doesn't special-case them
 ; structurally (that inference is `tomet-html`'s job, not the
-; grammar's) -- highlighting the `map_entry` key is close enough here.
-(map_entry key: (identifier) @property)
-(map_entry key: (string) @property)
+; grammar's) -- highlighting the `pair` key is close enough here.
+(pair key: (identifier) @property)
+(pair key: (string) @property)
 (scope name: (identifier) @type)
 (scope name: (string) @type)
 (scope "{" @punctuation.bracket)
@@ -178,13 +178,13 @@
 (punctuation) @punctuation.delimiter
 
 ; Expressions: operators, lambdas, `doc#id`, `addr(...)`, named arguments
-(interp_binary ["||" "&&" "==" "!=" "<=" ">=" "<" ">" "+" "-"] @punctuation.special)
-(interp_lambda "=>" @punctuation.special)
-(interp_lambda params: (identifier) @variable.parameter)
-(interp_hash "#" @punctuation.special)
-(interp_addr) @string.special
-(interp_named_arg name: (identifier) @property)
-(interp_member member: (identifier) @function)
-(interp_group "(" @punctuation.bracket)
-(interp_group ")" @punctuation.bracket)
-(interp_group "," @punctuation.delimiter)
+(expr_binary ["||" "&&" "==" "!=" "<=" ">=" "<" ">" "+" "-"] @punctuation.special)
+(expr_lambda "=>" @punctuation.special)
+(expr_lambda params: (identifier) @variable.parameter)
+(expr_hash "#" @punctuation.special)
+(expr_addr) @string.special
+(expr_named_arg name: (identifier) @property)
+(expr_member member: (identifier) @function)
+(expr_group "(" @punctuation.bracket)
+(expr_group ")" @punctuation.bracket)
+(expr_group "," @punctuation.delimiter)

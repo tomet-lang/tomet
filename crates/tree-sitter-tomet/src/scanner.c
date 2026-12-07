@@ -2,10 +2,10 @@
 // `grammar.js`'s `scalar` rule). Originally `scalar` was a plain internal
 // regex token; that couldn't disambiguate a bare, colon-less,
 // identifier-shaped scalar directly inside `(...)`/`{...}` (e.g.
-// `@meta(yaml)`'s `yaml`, or `{required}`'s `required`) from `map_entry`'s
+// `@meta(yaml)`'s `yaml`, or `{required}`'s `required`) from `pair`'s
 // key token -- both are equal-length matches at that position, and
 // tree-sitter's lexer only uses declared precedence to break *equal-length*
-// ties, so it always picked `map_entry`'s key (which then fails to find the
+// ties, so it always picked `pair`'s key (which then fails to find the
 // `:` a key must be followed by) regardless of whether a `:` actually
 // followed.
 //
@@ -13,7 +13,7 @@
 // internal regex (rather than replacing it) was tried first and rejected:
 // with both present, tree-sitter's generated lexer state for that position
 // stops being able to prove the internal regex's match is always at least
-// as long as `map_entry`'s key token, so it falls back to always preferring
+// as long as `pair`'s key token, so it falls back to always preferring
 // the key token there -- reintroducing the same bug for *any* multi-word
 // bare scalar (`{hello world}`), not just the identifier-shaped-tie case
 // this scanner exists to fix. Replacing the regex outright avoids that: this
@@ -47,13 +47,13 @@
 // markers (`- (T)`, `- ("?")`, ...) are the real-world case that matters,
 // per `docs/cheatsheet.tmt`.
 //
-// `TYPE_SEAT_OPEN` is the head of a type seat (`<$uuid>`, `<$list(string, length: 6)>`):
-// the `<$` and its name. Whether that is a seat at all is not decided by the head --
+// `TYPE_SLOT_OPEN` is the head of a type slot (`<$uuid>`, `<$list(string, length: 6)>`):
+// the `<$` and its name. Whether that is a slot at all is not decided by the head --
 // `<$x >` and `<$x(a>` are text -- but by what follows it: the `>` right after the name, or
 // one `(args)` group and then the `>` right after it. No regex can say that (the group has
 // nesting and strings), and a plain token for the head would make `a <$x >` an `ERROR`
 // the moment `<$x` was taken, since a token cannot be taken back. So the scanner reads
-// ahead past the head, marks the token's end after the name, and emits it only when the seat
+// ahead past the head, marks the token's end after the name, and emits it only when the slot
 // closes; otherwise it declines and the `<` is read as it always was. It is the one token
 // that is also tried where a value stands (`key: <$string>`, `@x(<$int>)`): there it must
 // win over `scalar`, which would take `<$string>` whole (and `<$uuid` up to its `(`).
@@ -63,7 +63,7 @@ enum TokenType {
   SCALAR,
   LIST_MARKER_TOKEN,
   LIST_MARKER_GAP,
-  TYPE_SEAT_OPEN,
+  TYPE_SLOT_OPEN,
 };
 
 void *tree_sitter_tomet_external_scanner_create(void) { return NULL; }
@@ -109,20 +109,20 @@ static bool is_scalar_terminator(int32_t c) {
 
 // A type's name: an ASCII letter or `_` first, then letters, digits, `_` and `-`. Unlike an
 // element's name it has no `.`.
-static bool is_seat_name_continue(int32_t c) {
+static bool is_slot_name_continue(int32_t c) {
   return is_ident_start(c) || (c >= '0' && c <= '9') || c == '-';
 }
 
-// What `scan_type_seat` found.
-enum SeatProbe {
-  // A seat: `result_symbol` is set and the token ends after the name.
-  SEAT,
-  // Not a seat. The lexer stands inside what a scalar would read, so a scalar may go on from
+// What `scan_type_slot` found.
+enum SlotProbe {
+  // A slot: `result_symbol` is set and the token ends after the name.
+  SLOT,
+  // Not a slot. The lexer stands inside what a scalar would read, so a scalar may go on from
   // there.
-  NOT_A_SEAT,
-  // Not a seat, and the lexer has gone past where a scalar would stop (the `(` after the
+  NOT_A_SLOT,
+  // Not a slot, and the lexer has gone past where a scalar would stop (the `(` after the
   // name): the token's end is marked after `<$name` and a scalar is that much.
-  NOT_A_SEAT_MARKED,
+  NOT_A_SLOT_MARKED,
 };
 
 // Reads the `(args)` group the lexer stands at, to just after its `)`: `(`/`)` nest, a
@@ -168,29 +168,29 @@ static bool skip_args_group(TSLexer *lexer) {
   return false;
 }
 
-// `TYPE_SEAT_OPEN`: the lexer stands at a `<`. See this file's module doc.
-static enum SeatProbe scan_type_seat(TSLexer *lexer) {
+// `TYPE_SLOT_OPEN`: the lexer stands at a `<`. See this file's module doc.
+static enum SlotProbe scan_type_slot(TSLexer *lexer) {
   lexer->advance(lexer, false); // '<'
   if (lexer->lookahead != '$') {
-    return NOT_A_SEAT;
+    return NOT_A_SLOT;
   }
   lexer->advance(lexer, false);
   if (!is_ident_start(lexer->lookahead)) {
-    return NOT_A_SEAT;
+    return NOT_A_SLOT;
   }
-  while (is_seat_name_continue(lexer->lookahead)) {
+  while (is_slot_name_continue(lexer->lookahead)) {
     lexer->advance(lexer, false);
   }
   lexer->mark_end(lexer);
   if (lexer->lookahead == '(') {
     if (!skip_args_group(lexer) || lexer->lookahead != '>') {
-      return NOT_A_SEAT_MARKED;
+      return NOT_A_SLOT_MARKED;
     }
   } else if (lexer->lookahead != '>') {
-    return NOT_A_SEAT;
+    return NOT_A_SLOT;
   }
-  lexer->result_symbol = TYPE_SEAT_OPEN;
-  return SEAT;
+  lexer->result_symbol = TYPE_SLOT_OPEN;
+  return SLOT;
 }
 
 // Handles both `LIST_MARKER_TOKEN` and `LIST_MARKER_GAP` in one pass --
@@ -249,8 +249,8 @@ bool tree_sitter_tomet_external_scanner_scan(void *payload, TSLexer *lexer,
     return scan_list_marker_gap(lexer, valid_symbols);
   }
 
-  bool want_seat = valid_symbols[TYPE_SEAT_OPEN];
-  if (!valid_symbols[SCALAR] && !want_seat) {
+  bool want_slot = valid_symbols[TYPE_SLOT_OPEN];
+  if (!valid_symbols[SCALAR] && !want_slot) {
     return false;
   }
 
@@ -258,7 +258,7 @@ bool tree_sitter_tomet_external_scanner_scan(void *payload, TSLexer *lexer,
   // skipping (`extras: ($) => [/[ \t]/]` in `grammar.js`), so leading
   // inline whitespace has to be consumed here too -- e.g. `{ id:header1 }`
   // needs this scanner to see past the leading space to notice "id:" is a
-  // map key and decline, not swallow " id" itself as a bogus scalar before
+  // pair key and decline, not swallow " id" itself as a bogus scalar before
   // ever finding the `:`. `advance(lexer, true)` marks the skipped
   // characters as whitespace/extra, same as the automatic skip would have.
   // Newlines are *not* included: unlike inline whitespace, they're
@@ -267,17 +267,17 @@ bool tree_sitter_tomet_external_scanner_scan(void *payload, TSLexer *lexer,
     lexer->advance(lexer, true);
   }
 
-  if (want_seat && lexer->lookahead == '<') {
-    switch (scan_type_seat(lexer)) {
-      case SEAT:
+  if (want_slot && lexer->lookahead == '<') {
+    switch (scan_type_slot(lexer)) {
+      case SLOT:
         return true;
-      case NOT_A_SEAT_MARKED:
+      case NOT_A_SLOT_MARKED:
         if (!valid_symbols[SCALAR]) {
           return false;
         }
         lexer->result_symbol = SCALAR;
         return true;
-      case NOT_A_SEAT:
+      case NOT_A_SLOT:
         if (!valid_symbols[SCALAR]) {
           return false;
         }
@@ -302,8 +302,8 @@ bool tree_sitter_tomet_external_scanner_scan(void *payload, TSLexer *lexer,
     return false;
   }
 
-  // `$(ref)` and `$name(args)` are interpolations, not scalars that end at their
-  // `(`: left to the grammar's own `interpolation` rule, which is valid wherever
+  // `$(ref)` and `$name(args)` are expressions, not scalars that end at their
+  // `(`: left to the grammar's own `expression` rule, which is valid wherever
   // a value is. Without this the `$` or `$name` alone would be taken as the
   // scalar and the `(...)` after it read as a group. (`{$ expr }` starts with
   // the `{`, which is a scalar terminator already.)
@@ -316,16 +316,16 @@ bool tree_sitter_tomet_external_scanner_scan(void *payload, TSLexer *lexer,
 
   // If this starts with an identifier-shaped run, check what follows it
   // *before* committing to a scalar: a `:` right after means this is
-  // actually a `map_entry` key, not a bare scalar, no matter what the rest
+  // actually a `pair` key, not a bare scalar, no matter what the rest
   // of the line looks like -- decline outright so the internal `identifier`
-  // token (and `map_entry`) wins instead, exactly as it already does today
+  // token (and `pair`) wins instead, exactly as it already does today
   // whenever the value position is unambiguous (e.g. `key: value`, handled
   // by `_value_scalar`, is untouched by this scanner).
   if (is_ident_start(lexer->lookahead)) {
     while (is_ident_continue(lexer->lookahead)) {
       lexer->advance(lexer, false);
     }
-    // `name(` is a call, `name:` is a map entry key, and `name {` (except `name {$ ... }`)
+    // `name(` is a constructor, `name:` is a pair key, and `name {` (except `name {$ ... }`)
     // is a scope head: decline so the grammar's internal `identifier` wins instead of `scalar`.
     if (lexer->lookahead == '(' || lexer->lookahead == ':') {
       return false;

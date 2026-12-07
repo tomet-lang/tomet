@@ -1,14 +1,14 @@
-; Indent hints for cotomet: a `{...}` scope or map, and a `(...)` tuple or a
-; `name(...)` call that runs over several lines.
+; Indent hints for cotomet: a `{...}` scope or meta group, and a `(...)` tuple or a
+; `name(...)` constructor that runs over several lines.
 
 (scope
   "}" @end) @indent
 
-(map
+(meta_group
   "}" @end) @indent
 
 (tuple
   ")" @end) @indent
 
-(call
+(constructor
   ")" @end) @indent

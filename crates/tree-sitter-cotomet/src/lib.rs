@@ -19,28 +19,28 @@
 //! -| **A bare scalar is not typed here.** `none`, `auto`, `true`, `false` and a
 //!  | number are the highlight query's business, decided from the node's
 //!  | text, so the tree has one `scalar` node for all of them.
-//! -| **A top-level bare value is accepted.** A `.ctmt` file is `name { ... }`
-//!  | scopes and `key: value` entries (`cotomet::parse_file`); the grammar reads a stray
+//! -| **A top-level bare value is accepted.** A `.ctmt` document is `name { ... }`
+//!  | scopes and `key: value` entries (`cotomet::parse_document`); the grammar reads a stray
 //!  | value at top level as the value it is, while refusing bare values inside a `scope`.
-//! -| **A declaration may stand anywhere an entry may.** The parser reads
-//!  | `::name(args){data}` only before the first entry; the grammar has no
-//!  | notion of "before", so one after an entry is read as a declaration too.
+//! -| **An attribute may stand anywhere an entry may.** The parser reads
+//!  | `::name(args){meta}` only before the first entry; the grammar has no
+//!  | notion of "before", so one after an entry is read as an attribute too.
 //! -| **No block comments.** cotomet has `//` only; `/* */` is a tomet
 //!  | document construct.
 //!
-//! A declaration is `::name(args)`, with an optional `{data}` after the
+//! An attribute is `::name(args)`, with an optional `{meta}` after the
 //! `(args)`. The `(args)` are the primary group and are required, even empty
 //! (`::meta()`); `::meta{ a: 1 }` and a bare `::meta` are errors in the parser
 //! and in the grammar alike.
 //!
 //! A scope is `name { ... }` (colon-less, where `name` is bare/dotted or
 //! quoted), allowed wherever named entries may appear (at top level, inside
-//! another scope, and inside `(...)` tuples, calls, or declaration groups),
+//! another scope, and inside `(...)` tuples, constructors, or attribute groups),
 //! holding `key: value` pairs and inner scopes (empty `{}` is allowed).
 //! Anonymous `{ ... }` is not a value container, so `name: { ... }`,
-//! `({ ... })`, `call({ ... })`, and `::meta({ ... })` are syntax errors.
+//! `({ ... })`, `ctor({ ... })`, and `::meta({ ... })` are syntax errors.
 //!
-//! A type seat is `<$name>` or `<$name(args)>`, accepted in both pair-key and
+//! A type slot is `<$name>` or `<$name(args)>`, accepted in both pair-key and
 //! value positions (for `.blueprint.ctmt` schema files).
 
 use tree_sitter_language::LanguageFn;
@@ -133,44 +133,44 @@ mod tests {
     }
 
     #[test]
-    fn a_key_a_value_and_a_callee_are_told_apart_by_what_follows() {
+    fn a_key_a_value_and_a_constructor_are_told_apart_by_what_follows() {
         assert_eq!(
             sexp("a: 1\n"),
-            "(source_file (pair key: (key) value: (scalar (word))))"
+            "(document (pair key: (key) value: (scalar (word))))"
         );
         assert_eq!(
             sexp("\"k\": v\n"),
-            "(source_file (pair key: (quoted_key) value: (scalar (word))))"
+            "(document (pair key: (quoted_key) value: (scalar (word))))"
         );
         assert_eq!(
             sexp("a: hello world\n"),
-            "(source_file (pair key: (key) value: (scalar (word) (word))))"
+            "(document (pair key: (key) value: (scalar (word) (word))))"
         );
         assert_eq!(
             sexp("l: list(a)\n"),
-            "(source_file (pair key: (key) value: (call function: (name) (scalar (word)))))"
+            "(document (pair key: (key) value: (constructor name: (name) (scalar (word)))))"
         );
         assert_eq!(
             sexp("l: (a)\n"),
-            "(source_file (pair key: (key) value: (tuple (scalar (word)))))"
+            "(document (pair key: (key) value: (tuple (scalar (word)))))"
         );
         assert_eq!(
             sexp("l: ()\n"),
-            "(source_file (pair key: (key) value: (tuple)))"
+            "(document (pair key: (key) value: (tuple)))"
         );
         assert_eq!(
             sexp("l: (a: 1, b)\n"),
-            "(source_file (pair key: (key) value: (tuple (pair key: (key) value: (scalar (word))) (scalar (word)))))"
+            "(document (pair key: (key) value: (tuple (pair key: (key) value: (scalar (word))) (scalar (word)))))"
         );
         // a word with nothing after it is a value, not a key
-        assert_eq!(sexp("x\n"), "(source_file (scalar (word)))");
+        assert_eq!(sexp("x\n"), "(document (scalar (word)))");
     }
 
     #[test]
     fn a_scheme_colon_does_not_make_a_key() {
         assert_eq!(
             sexp("u: https://example.com\n"),
-            "(source_file (pair key: (key) value: (scalar (word))))"
+            "(document (pair key: (key) value: (scalar (word))))"
         );
     }
 
@@ -178,12 +178,12 @@ mod tests {
     fn a_colon_that_runs_on_belongs_to_the_scalar() {
         assert_eq!(
             sexp("host: localhost:8080\n"),
-            "(source_file (pair key: (key) value: (scalar (word))))"
+            "(document (pair key: (key) value: (scalar (word))))"
         );
         // and a `: ` still ends the key
         assert_eq!(
             sexp("a: b\n"),
-            "(source_file (pair key: (key) value: (scalar (word))))"
+            "(document (pair key: (key) value: (scalar (word))))"
         );
     }
 
@@ -191,11 +191,11 @@ mod tests {
     fn a_colon_and_space_inside_a_value_is_text() {
         assert_eq!(
             sexp("note: see: this one\n"),
-            "(source_file (pair key: (key) value: (scalar (word) (word) (word))))"
+            "(document (pair key: (key) value: (scalar (word) (word) (word))))"
         );
         assert_eq!(
             sexp("sep: 1 b: 2\n"),
-            "(source_file (pair key: (key) value: (scalar (word) (word) (word))))"
+            "(document (pair key: (key) value: (scalar (word) (word) (word))))"
         );
     }
 
@@ -203,7 +203,7 @@ mod tests {
     fn a_comment_ends_a_scalar() {
         assert_eq!(
             sexp("a: hello world // note\n"),
-            "(source_file (pair key: (key) value: (scalar (word) (word))) (comment))"
+            "(document (pair key: (key) value: (scalar (word) (word))) (comment))"
         );
     }
 
@@ -239,7 +239,7 @@ mod tests {
     }
 
     #[test]
-    fn a_declaration_needs_its_parenthesised_arguments() {
+    fn an_attribute_needs_its_parenthesised_arguments() {
         for src in [
             "::kind(catalog, 2)\n",
             "::meta()\n",
@@ -263,6 +263,10 @@ mod tests {
                 tree.root_node().to_sexp()
             );
         }
+        assert_eq!(
+            sexp("::config(format: json){ strict: true }\n"),
+            "(document (attribute name: (name) arguments: (arguments (pair key: (key) value: (scalar (word)))) meta: (meta_group (pair key: (key) value: (scalar (word))))))"
+        );
     }
 
     #[test]
@@ -299,24 +303,24 @@ mod tests {
     fn a_scope_accepts_pairs_nested_scopes_and_empty_blocks() {
         assert_eq!(
             sexp("book {\n  title: \"x\"\n}\n"),
-            "(source_file (scope name: (name) (pair key: (key) value: (string))))"
+            "(document (scope name: (name) (pair key: (key) value: (string))))"
         );
         assert_eq!(
             sexp("ui.markers {\n  enable: true\n}\n"),
-            "(source_file (scope name: (name) (pair key: (key) value: (scalar (word)))))"
+            "(document (scope name: (name) (pair key: (key) value: (scalar (word)))))"
         );
         assert_eq!(
             sexp("\"a/b\" { c: 1 }\n"),
-            "(source_file (scope name: (quoted_name) (pair key: (key) value: (scalar (word)))))"
+            "(document (scope name: (quoted_name) (pair key: (key) value: (scalar (word)))))"
         );
-        assert_eq!(sexp("empty {}\n"), "(source_file (scope name: (name)))");
+        assert_eq!(sexp("empty {}\n"), "(document (scope name: (name)))");
         assert_eq!(
             sexp("notes {\n  // only a comment\n}\n"),
-            "(source_file (scope name: (name) (comment)))"
+            "(document (scope name: (name) (comment)))"
         );
         assert_eq!(
             sexp("ui {\n  markers {\n    enable: true\n  }\n}\n"),
-            "(source_file (scope name: (name) (scope name: (name) (pair key: (key) value: (scalar (word))))))"
+            "(document (scope name: (name) (scope name: (name) (pair key: (key) value: (scalar (word))))))"
         );
 
         let shelf = r##"book {
@@ -407,7 +411,7 @@ ui.hero_chips: (
     }
 
     #[test]
-    fn type_seats_parse_and_highlight_in_keys_values_and_blueprint_scopes() {
+    fn type_slots_parse_and_highlight_in_keys_values_and_blueprint_scopes() {
         for good in [
             "name: <$string>\n",
             "mode: <$enum(a, b, optional: true)>\n",
@@ -419,12 +423,12 @@ ui.hero_chips: (
             let tree = parse(good);
             assert!(
                 !tree.root_node().has_error(),
-                "expected valid type_seat parse for {good:?} -> {}",
+                "expected valid type_slot parse for {good:?} -> {}",
                 tree.root_node().to_sexp()
             );
             assert!(
-                tree.root_node().to_sexp().contains("(type_seat"),
-                "expected type_seat node in {good:?} -> {}",
+                tree.root_node().to_sexp().contains("(type_slot"),
+                "expected type_slot node in {good:?} -> {}",
                 tree.root_node().to_sexp()
             );
         }
@@ -433,7 +437,7 @@ ui.hero_chips: (
             let tree = parse(bad);
             assert!(
                 tree.root_node().has_error(),
-                "expected syntax error for unclosed type seat {bad:?} -> {}",
+                "expected syntax error for unclosed type slot {bad:?} -> {}",
                 tree.root_node().to_sexp()
             );
         }
@@ -447,7 +451,7 @@ ui.hero_chips: (
     }
 
     #[test]
-    fn blueprint_ctmt_with_scopes_and_type_seats_parses_cleanly() {
+    fn blueprint_ctmt_with_scopes_and_type_slots_parses_cleanly() {
         let catasto_blueprint =
             include_str!("../../../tmtroot/schema/catasto@0.1.0.blueprint.ctmt");
         let catasto_tree = parse(catasto_blueprint);
@@ -479,6 +483,6 @@ ui.markers {
         let sexp = tree.root_node().to_sexp();
         assert!(!tree.root_node().has_error(), "scoped blueprint -> {sexp}");
         assert!(sexp.contains("(scope"));
-        assert!(sexp.contains("(type_seat"));
+        assert!(sexp.contains("(type_slot"));
     }
 }

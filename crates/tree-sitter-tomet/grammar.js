@@ -17,7 +17,7 @@ module.exports = grammar({
   // `scanner.c` rather than an internal regex -- see that file's module
   // doc for why a plain regex (with or without an extra external
   // alternative next to it) can't resolve `@meta(yaml)`'s `yaml`/
-  // `{required}`'s `required` against `map_entry`'s key token.
+  // `{required}`'s `required` against `pair`'s key token.
   //
   // `_list_marker_token`/`_list_marker_gap` (see `list_marker`'s own
   // comment below) are external for the same class of reason: deciding
@@ -27,22 +27,22 @@ module.exports = grammar({
   // can't backtrack out of once `extras`/precedence has already
   // committed to one interpretation.
   //
-  // `type_seat_open` (see `type_seat`'s comment below) is external because a
-  // seat is only a seat if it closes: the scanner reads ahead past `<$name`
+  // `type_slot_open` (see `type_slot`'s comment below) is external because a
+  // slot is only a slot if it closes: the scanner reads ahead past `<$name`
   // and emits the token only when the `>` (or the `(args)` and then the `>`)
   // is there, which no regex can say and no token can be taken back from.
   externals: ($) => [
     $._scalar_token,
     $._list_marker_token,
     $._list_marker_gap,
-    $.type_seat_open,
+    $.type_slot_open,
   ],
 
-  // `heading`'s optional `{attrs}` can follow `]` either on the same
+  // `section`'s optional `{meta}` can follow `]` either on the same
   // line or after exactly one newline (see the real fixture examples in
   // `fixtures/readme.tmt`) -- with only one token of lookahead, a lone
   // newline right after `]` is genuinely ambiguous between "start of the
-  // attrs gap" and "the heading's own trailing newline, no attrs here",
+  // meta gap" and "the section's own trailing newline, no meta here",
   // so this needs GLR resolution rather than a lookahead-free CFG
   // rewrite (there isn't one: the ambiguity is in the language, not the
   // grammar's phrasing).
@@ -55,11 +55,11 @@ module.exports = grammar({
     [$._entry_sep, $._tuple_items],
     [$._scope_items],
     [$._entry_sep, $._scope_items],
-    [$.map],
+    [$.entries],
     [$.children],
     // `(a)` is a group or the start of `(a) => ...`; only the `=>` after the
     // `)` decides, which a lookahead of one token cannot see.
-    [$._interp_operand, $.interp_lambda],
+    [$._expr_operand, $.expr_lambda],
     [$.thematic_break, $.titled_thematic_break],
   ],
 
@@ -90,7 +90,7 @@ module.exports = grammar({
         $.fenced_code_block,
         $.line_raw,
         $.list,
-        $.document_element,
+        $.attribute,
         $.semi_break,
         $.paragraph,
         $.line_comment,
@@ -117,8 +117,8 @@ module.exports = grammar({
 
     // ---- sections ----------------------------------------------------
     // `=` is a sigil for sections: it takes `(args)`, `[content]` and
-    // `{value}`. The bracket-less sugar (`= title`) needs whitespace after
-    // the run. Heading-less sections (`=`, `==` with optional args/attrs)
+    // `{meta}`. The bracket-less sugar (`= title`) needs whitespace after
+    // the run. Heading-less sections (`=`, `==` with optional args/meta)
     // are also supported.
     section: ($) =>
       seq(
@@ -133,7 +133,7 @@ module.exports = grammar({
           ),
           seq(
             optional(field("args", $.args_group)),
-            field("content", $.marked_content),
+            field("content", $.pipe_content),
           ),
           field("content", repeat1($._line_item)),
           optional(field("args", $.args_group)),
@@ -147,7 +147,7 @@ module.exports = grammar({
               choice(
                 seq(
                   optional(token(prec(1, "::"))),
-                  field("attrs", $.value_group),
+                  field("meta", $.meta_group),
                 ),
                 repeat1($.connect),
               ),
@@ -181,7 +181,7 @@ module.exports = grammar({
     // marker.
     //
     // The title may also be `|` lines starting on the line right after the
-    // opening run (`marked_content`, the same `[content]`-without-brackets
+    // opening run (`pipe_content`, the same `[content]`-without-brackets
     // group an element takes). The closing run is required there too: it
     // is the `]---` the `|` form has no `]` to carry. `thematic_break` is
     // the same dash run followed by a newline, so the two share a prefix;
@@ -194,7 +194,7 @@ module.exports = grammar({
           field("open", alias($._dash_run, $.thematic_break_marker)),
           choice(
             seq("[", field("content", repeat($._bracket_item)), "]"),
-            seq($._newline, field("content", $.marked_content)),
+            seq($._newline, field("content", $.pipe_content)),
           ),
           field("close", alias($._dash_run, $.thematic_break_marker)),
           $._newline,
@@ -288,7 +288,7 @@ module.exports = grammar({
     list_marker: ($) => $._list_marker_token,
 
     // A list item is an element: it takes the same `(args)`,
-    // `[content]` and `{value}` groups `@name` does. The bracketed
+    // `[content]` and `{meta}` groups `@name` does. The bracketed
     // form needs no gap after the marker (`- ()[ x ]`) and may span
     // lines, since `content_group` admits `_newline` through
     // `_bracket_item`. The bracket-less sugar keeps its mandatory gap
@@ -306,16 +306,16 @@ module.exports = grammar({
         choice(
           seq(
             field("content", $.content_group),
-            optional(field("attrs", $.value_group)),
+            optional(field("meta", $.meta_group)),
             repeat($._line_item),
           ),
-          field("content", $.marked_content),
-          seq(repeat($._line_item), optional(field("attrs", $.value_group))),
+          field("content", $.pipe_content),
+          seq(repeat($._line_item), optional(field("meta", $.meta_group))),
         ),
         $._newline,
       ),
     // A list item is an element: it takes the same `(args)`,
-    // `[content]` and `{value}` groups `@name` does. The bracketed
+    // `[content]` and `{meta}` groups `@name` does. The bracketed
     // form needs no gap after the marker (`- ()[ x ]`) and may span
     // lines, since `content_group` admits `_newline` through
     // `_bracket_item`. The bracket-less sugar keeps its mandatory gap
@@ -333,11 +333,11 @@ module.exports = grammar({
         choice(
           seq(
             field("content", $.content_group),
-            optional(field("attrs", $.value_group)),
+            optional(field("meta", $.meta_group)),
             repeat($._line_item),
           ),
-          field("content", $.marked_content),
-          seq(repeat($._line_item), optional(field("attrs", $.value_group))),
+          field("content", $.pipe_content),
+          seq(repeat($._line_item), optional(field("meta", $.meta_group))),
         ),
         $._newline,
       ),
@@ -364,8 +364,8 @@ module.exports = grammar({
         $.element,
         $.label,
         $.hole,
-        $.type_seat,
-        $.interpolation,
+        $.type_slot,
+        $.expression,
         $.punctuation,
       ),
     // What may open a line of a paragraph: anything but a `;`, which breaks the block.
@@ -381,8 +381,8 @@ module.exports = grammar({
         $.element,
         $.label,
         $.hole,
-        $.type_seat,
-        $.interpolation,
+        $.type_slot,
+        $.expression,
         alias($._punctuation_not_semi, $.punctuation),
       ),
     _bracket_item: ($) => choice($._line_item, $._newline),
@@ -434,12 +434,12 @@ module.exports = grammar({
     // a bare `::{`/`::(` right after certain groups) was ever reachable.
     // A bare `:` with nothing to attach to falls back to `punctuation`,
     // same as the other excluded characters.
-    // `<` is excluded for the same longest-match reason: a box (`label`, `hole`) opens with it
+    // `<` is excluded for the same longest-match reason: a slot (`label`, `hole`) opens with it
     // and must win over a `text` run that would swallow `<PATH>` whole.
     //
-    // `$` and `<?` are excluded from that run, so they open an interpolation or a hole -- but a
+    // `$` and `<?` are excluded from that run, so they open an expression or a hole -- but a
     // name is ASCII, and `$a-é(1)` or `<?aé>` is text in `tomet-parser`. Tree-sitter cannot take
-    // back an interpolation or a hole it has begun, so these two prefixes, each through the first
+    // back an expression or a hole it has begun, so these two prefixes, each through the first
     // letter outside ASCII, are a `text` token of their own: longer than the `$` or the `<?name`
     // it would otherwise open with, so it wins.
     text: (_$) =>
@@ -478,8 +478,8 @@ module.exports = grammar({
         $.element,
         $.label,
         $.hole,
-        $.type_seat,
-        $.interpolation,
+        $.type_slot,
+        $.expression,
         $._newline,
         $.punctuation,
         alias(/[^\n\\`*=~<@$()\[{\]/|]+/, $.text),
@@ -493,8 +493,8 @@ module.exports = grammar({
         $.element,
         $.label,
         $.hole,
-        $.type_seat,
-        $.interpolation,
+        $.type_slot,
+        $.expression,
         $._newline,
         $.punctuation,
         alias(/[^\n\\`_=~<@$()\[{\]/|]+/, $.text),
@@ -509,16 +509,16 @@ module.exports = grammar({
         $.element,
         $.label,
         $.hole,
-        $.type_seat,
-        $.interpolation,
+        $.type_slot,
+        $.expression,
         $._newline,
         $.punctuation,
         alias(/[^\n\\`*_=~<@$()\[{\]/|]+/, $.text),
       ),
 
-    // ---- `$` interpolation: `{$ expr }`, `$(ref)`, `$name(args)` -------
+    // ---- `$` expressions: `{$ expr }`, `$(ref)`, `$name(args)` ---------
     // Grammar-only recognition of the three spellings `tomet-syntax-lowering`'s
-    // `parse_interpolation` reads. `{$ expr }` takes the whole expression
+    // expression parser reads. `{$ expr }` takes the whole expression
     // language, `$(...)` one reference and `$name(...)` one call; here `$(...)`
     // reads the whole expression language too, since telling a reference from
     // another expression is the real parser's check (it refuses the others).
@@ -526,86 +526,78 @@ module.exports = grammar({
     // opaque span rather than exposing dot-separated segments -- this
     // grammar is highlighting-only and doesn't need a structured `Path`
     // AST, just to recognize the whole span and not fall into `ERROR`.
-    interpolation: ($) =>
+    expression: ($) =>
       choice(
-        seq(token(prec(1, "{$")), $._interp_expr, "}"),
-        seq(token(prec(1, "$(")), $._interp_expr, ")"),
-        $.interp_dollar_call,
+        seq(token(prec(1, "{$")), $._expr, "}"),
+        seq(token(prec(1, "$(")), $._expr, ")"),
+        $.expr_dollar_call,
         // `$addr(text)`: raw text up to the `)`, as `addr(...)` is inside an expression.
-        alias(token(prec(3, seq("$addr(", /[^)\n]*/, ")"))), $.interp_addr),
+        alias(token(prec(3, seq("$addr(", /[^)\n]*/, ")"))), $.expr_addr),
       ),
     // `$name(args)`. Its head is one token, `$name(`, so that it is longer than the
     // scalar a value position would read `$name` as, and wins.
-    interp_dollar_call: ($) =>
-      seq($.interp_dollar_head, optional($._interp_args), ")"),
-    interp_dollar_head: (_$) =>
+    expr_dollar_call: ($) =>
+      seq($.expr_dollar_head, optional($._expr_args), ")"),
+    expr_dollar_head: (_$) =>
       token(prec(1, /\$[A-Za-z_][A-Za-z0-9_-]*(\.[A-Za-z_][A-Za-z0-9_-]*)*\(/)),
     // The expression language, as far as highlighting needs it: operators
     // (`+` `-` `==` `!=` `<` `<=` `>` `>=` `&&` `||`), `( expr )`, lambdas
     // (`x => body`, `(a, b) => body`), `doc#id`, and `addr(...)`. See
     // `tmtroot/spec/expressions/`. Precedence is only here to keep the tree
-    // unambiguous; the real parser (`tomet-parser/src/interp.rs`) is the
-    // authority. `true` / `false` / `none` / `auto` read as plain identifiers.
-    _interp_expr: ($) =>
-      choice($.interp_binary, $.interp_lambda, $._interp_operand),
-    _interp_operand: ($) =>
+    // unambiguous; the real parser is the authority. `true` / `false` / `none` /
+    // `auto` read as plain identifiers.
+    _expr: ($) => choice($.expr_binary, $.expr_lambda, $._expr_operand),
+    _expr_operand: ($) =>
       choice(
-        $.interp_call,
-        $.interp_hash_call,
-        $.interp_connect_call,
-        $.interp_connect,
-        $.interp_member,
-        $.interp_hash,
-        $.interp_group,
-        $.interp_addr,
+        $.expr_call,
+        $.expr_hash_call,
+        $.expr_connect_call,
+        $.expr_connect,
+        $.expr_member,
+        $.expr_hash,
+        $.expr_group,
+        $.expr_addr,
         $.identifier,
         $.number,
         $.string,
       ),
-    interp_binary: ($) =>
+    expr_binary: ($) =>
       choice(
-        prec.left(1, seq($._interp_expr, "||", $._interp_expr)),
-        prec.left(2, seq($._interp_expr, "&&", $._interp_expr)),
+        prec.left(1, seq($._expr, "||", $._expr)),
+        prec.left(2, seq($._expr, "&&", $._expr)),
         prec.left(
           3,
-          seq(
-            $._interp_expr,
-            choice("==", "!=", "<=", ">=", "<", ">"),
-            $._interp_expr,
-          ),
+          seq($._expr, choice("==", "!=", "<=", ">=", "<", ">"), $._expr),
         ),
         // `+` and `-` need white space on both sides in the real parser (`a-b` is a name);
         // here the spaces are `extras`, and the identifier token already takes `a-b` whole.
-        prec.left(4, seq($._interp_expr, choice("+", "-"), $._interp_expr)),
+        prec.left(4, seq($._expr, choice("+", "-"), $._expr)),
       ),
-    interp_group: ($) =>
+    expr_group: ($) =>
       seq(
         "(",
-        optional(
-          seq($._interp_expr, repeat(seq(",", $._interp_expr)), optional(",")),
-        ),
+        optional(seq($._expr, repeat(seq(",", $._expr)), optional(","))),
         ")",
       ),
     // A call's arguments: expressions, or `name: expr`.
-    _interp_args: ($) => seq($._interp_arg, repeat(seq(",", $._interp_arg))),
-    _interp_arg: ($) => choice($.interp_named_arg, $._interp_expr),
-    interp_named_arg: ($) =>
-      seq(field("name", $.identifier), ":", $._interp_expr),
+    _expr_args: ($) => seq($._expr_arg, repeat(seq(",", $._expr_arg))),
+    _expr_arg: ($) => choice($.expr_named_arg, $._expr),
+    expr_named_arg: ($) => seq(field("name", $.identifier), ":", $._expr),
     // `.name` after something that is not a bare name: `addr(...)::docs.item(0)`,
     // `x.addr().title`, `doc#(id).title`.
-    interp_member: ($) =>
+    expr_member: ($) =>
       prec.left(
         seq(
           field(
             "object",
             choice(
-              $.interp_call,
-              $.interp_hash_call,
-              $.interp_connect_call,
-              $.interp_connect,
-              $.interp_hash,
-              $.interp_group,
-              $.interp_addr,
+              $.expr_call,
+              $.expr_hash_call,
+              $.expr_connect_call,
+              $.expr_connect,
+              $.expr_hash,
+              $.expr_group,
+              $.expr_addr,
             ),
           ),
           ".",
@@ -616,27 +608,27 @@ module.exports = grammar({
     // `addr(dir:docs)::docs`). The dot reads data inside a node; the `::` goes from
     // node to node. The member is an `identifier`, which already spans the
     // `.key.key` that may follow it (`self::meta.tags`).
-    interp_connect: ($) =>
+    expr_connect: ($) =>
       prec.left(
         seq(
           field(
             "object",
             choice(
               $.identifier,
-              $.interp_call,
-              $.interp_hash_call,
-              $.interp_connect_call,
-              $.interp_connect,
-              $.interp_hash,
-              $.interp_group,
-              $.interp_addr,
+              $.expr_call,
+              $.expr_hash_call,
+              $.expr_connect_call,
+              $.expr_connect,
+              $.expr_hash,
+              $.expr_group,
+              $.expr_addr,
             ),
           ),
           "::",
           field("member", $.identifier),
         ),
       ),
-    interp_lambda: ($) =>
+    expr_lambda: ($) =>
       prec.right(
         0,
         seq(
@@ -648,52 +640,52 @@ module.exports = grammar({
             ),
           ),
           "=>",
-          $._interp_expr,
+          $._expr,
         ),
       ),
     // `#id`, `#(id)`, and `doc#id`. The document on the left is any call or
     // name; the id's own `.steps` are part of the `identifier` token.
-    interp_hash: ($) =>
+    expr_hash: ($) =>
       seq(
-        optional(field("doc", choice($.interp_call, $.identifier))),
+        optional(field("doc", choice($.expr_call, $.identifier))),
         "#",
         choice($.identifier, seq("(", $.identifier, ")")),
       ),
     // A call whose callee is a `::` member: `self::meta.tags.join(", ")`. Kept apart
-    // from `interp_call` for the same reason as `interp_hash_call`: `$name(...)` can
+    // from `expr_call` for the same reason as `expr_hash_call`: `$name(...)` can
     // never start with a `::` path.
-    // Like `interp_call`, its callee may be an earlier such call followed by `.name`:
+    // Like `expr_call`, its callee may be an earlier such call followed by `.name`:
     // `vault::docs.filter(f).map(g)`.
-    interp_connect_call: ($) =>
+    expr_connect_call: ($) =>
       prec.left(
         seq(
-          field("name", choice($.interp_connect, $.interp_connect_call)),
+          field("name", choice($.expr_connect, $.expr_connect_call)),
           repeat(seq(".", field("member", $.identifier))),
           "(",
-          optional($._interp_args),
+          optional($._expr_args),
           ")",
         ),
       ),
     // A call whose callee is a `#` address: `#item(0)`, `doc#id.item(2)`.
-    // Kept apart from `interp_call` so that `$name(...)` can never start
+    // Kept apart from `expr_call` so that `$name(...)` can never start
     // with `#`.
-    interp_hash_call: ($) =>
+    expr_hash_call: ($) =>
       prec.left(
-        seq(field("name", $.interp_hash), "(", optional($._interp_args), ")"),
+        seq(field("name", $.expr_hash), "(", optional($._expr_args), ")"),
       ),
     // `addr(` reads raw text up to the first `)`. The real parser also
     // balances nested parentheses; this approximation does not.
-    interp_addr: (_$) => token(prec(3, seq("addr(", /[^)\n]*/, ")"))),
+    expr_addr: (_$) => token(prec(3, seq("addr(", /[^)\n]*/, ")"))),
     // A call's callee may itself be a call followed by `.name`, which
     // is how `{$ ref(id(x).contents(y)) }` reads: member access binds to
     // whatever precedes it, then takes its own argument list.
-    interp_call: ($) =>
+    expr_call: ($) =>
       prec.left(
         seq(
-          field("name", choice($.identifier, $.interp_call)),
+          field("name", choice($.identifier, $.expr_call)),
           repeat(seq(".", field("member", $.identifier))),
           "(",
-          optional($._interp_args),
+          optional($._expr_args),
           ")",
         ),
       ),
@@ -712,15 +704,15 @@ module.exports = grammar({
     // for `tomet-parser`, not for syntax highlighting -- so this
     // grammar has one element rule.
     element: ($) => $.inline_element,
-    // ---- `<...>` boxes ----------------------------------------------------
+    // ---- `<...>` slots ----------------------------------------------------
     //
-    // A name tag, `<PATH>`: a label for the reader that tomet gives no meaning, so the
+    // A label, `<PATH>`: a label for the reader that tomet gives no meaning, so the
     // real parser lowers it to text. One token, a letter first and no white space, which is
     // what keeps `a < b`, `x<=1`, `<->`, `</x>` and `<x/>` out of it.
     label: (_$) => token(prec(2, /<\p{L}[\p{L}\p{N}_.\-]*>/)),
-    // A hole, `<?matcher(args){data}>[content]#(id)`: the head is inside the box, the
+    // A hole, `<?matcher(args){meta}>[content]#(id)`: the head is inside the slot, the
     // content follows its `>`. Simplification: the real parser needs the head to be tight, and
-    // here white space (an `extras`) is allowed inside it; and a box in a value position
+    // here white space (an `extras`) is allowed inside it; and a slot in a value position
     // (`url: <?(u)>`) is left to `scalar`, so it is not a `hole` there.
     hole: ($) =>
       prec.right(
@@ -728,7 +720,7 @@ module.exports = grammar({
         seq(
           $.hole_open,
           optional($.args_group),
-          optional($.value_group),
+          optional($.meta_group),
           $.hole_close,
           optional($.content_group),
           optional($.id_group),
@@ -736,40 +728,40 @@ module.exports = grammar({
       ),
     hole_open: (_$) => token(prec(2, /<\?([A-Za-z_][A-Za-z0-9_.\-]*)?/)),
     hole_close: (_$) => token(prec(1, ">")),
-    // A type seat, `<$type(args)>`: a place that takes a value of that type. Unlike a hole
-    // it has no data and no content, and its `>` ends it. The head, `<$` and the name, is
-    // the external `type_seat_open` (see `scanner.c`): it is emitted only when the seat
+    // A type slot, `<$type(args)>`: a place that takes a value of that type. Unlike a hole
+    // it has no meta and no content, and its `>` ends it. The head, `<$` and the name, is
+    // the external `type_slot_open` (see `scanner.c`): it is emitted only when the slot
     // really closes -- the `>` right after the name or after the `(args)`, so no white space
     // stands before it -- and `<$x >`, `<$5>` and `<$x{a: 1}>` stay text, here as in
-    // `tomet-parser`. (A `(` that never closes, `<$x(a>`, is no seat either, but then `$x(`
-    // is an interpolation call head that never closes: an `ERROR` here, a parse error there.)
-    // A seat takes the place of a value as well as of running text (`::id(<$uuid>)`,
+    // `tomet-parser`. (A `(` that never closes, `<$x(a>`, is no slot either, but then `$x(`
+    // is an expression call head that never closes: an `ERROR` here, a parse error there.)
+    // A slot takes the place of a value as well as of running text (`::id(<$uuid>)`,
     // `key: <$string>`), which is why the scanner also tries it before `scalar`. The
     // arguments are the expression language's (`list(string, length: 6)`, `default: auto`,
     // strings), where a `>` is an operator and closes nothing.
-    type_seat: ($) =>
+    type_slot: ($) =>
       seq(
-        $.type_seat_open,
-        optional(seq("(", choice($._blank_gap, optional($._seat_args)), ")")),
-        alias($.hole_close, $.type_seat_close),
+        $.type_slot_open,
+        optional(seq("(", choice($._blank_gap, optional($._slot_args)), ")")),
+        alias($.hole_close, $.type_slot_close),
       ),
     // The arguments may run over lines, as the real parser's do: a line break goes around
     // each argument, where the comma is.
-    _seat_args: ($) => seq($._seat_arg, repeat(seq(",", $._seat_arg))),
-    _seat_arg: ($) =>
-      seq(optional($._blank_gap), $._interp_arg, optional($._blank_gap)),
-    // ---- `::name` declarations ------------------------------------------
+    _slot_args: ($) => seq($._slot_arg, repeat(seq(",", $._slot_arg))),
+    _slot_arg: ($) =>
+      seq(optional($._blank_gap), $._expr_arg, optional($._blank_gap)),
+    // ---- `::name` attributes --------------------------------------------
     //
-    // A declaration about the document, not content in it. It is only
+    // An attribute about the document, not content in it. It is only
     // ever a *block*: `::` has to open a line, which this grammar
     // expresses by listing the rule among `_block`s, so a `::` in the
     // middle of a line (`std::vec`) is lexed as the two `:` it is. The
     // real parser reads what follows the name exactly as it does after
     // an `@`, and so does this: a nexus needs a primary group, so
-    // `::meta(a: 1)` is a declaration and `::meta{ a: 1 }` is an error
+    // `::meta(a: 1)` is an attribute and `::meta{ a: 1 }` is an error
     // (see `_nexus_groups`). `::vocabulary(ns){ ... }` keeps its `{...}`
     // body as a secondary group after its `(ns)`.
-    document_element: ($) =>
+    attribute: ($) =>
       prec.right(
         3,
         seq(
@@ -787,7 +779,7 @@ module.exports = grammar({
     // last element. The real parser (`document.rs::parse_element`)
     // always lets an open element claim an adjacent `{` as its own
     // value before ever considering the list item's own attrs, so
-    // this rule-level precedence (higher than `value_group`'s own
+    // this rule-level precedence (higher than `meta_group`'s own
     // `token(prec(1, "{"))`) statically resolves the shift/reduce
     // conflict in that same direction, without needing GLR.
     inline_element: ($) =>
@@ -825,7 +817,7 @@ module.exports = grammar({
       prec.right(
         3,
         seq(
-          repeat(choice($.value_group, $.id_group)),
+          repeat(choice($.meta_group, $.id_group)),
           $._primary_group,
           repeat(choice($._element_group, $.connect, $.id_group)),
         ),
@@ -834,7 +826,7 @@ module.exports = grammar({
     // that stands for a `[content]` without its brackets (`@table` then `|`
     // rows on the next lines).
     _primary_group: ($) =>
-      choice($.args_group, $.content_group, $.marked_content),
+      choice($.args_group, $.content_group, $.pipe_content),
     // Two adjacent `optional($._blank_gap)` around an optional middle
     // piece is ambiguous (nothing forces how a run of blank lines splits
     // between "leading" and "trailing" when the middle is absent), so
@@ -862,7 +854,7 @@ module.exports = grammar({
     content_group: ($) =>
       seq(token(prec(1, "[")), repeat($._bracket_item), "]"),
     // `|content` is `[content]` without the brackets: the same group,
-    // closed by the end of the marked run rather than by `]`.
+    // closed by the end of the pipe run rather than by `]`.
     //
     // Simplification: `tomet-parser` also requires every marker in one
     // run to stand in the same column, and rejects a run whose markers
@@ -870,7 +862,7 @@ module.exports = grammar({
     // without an external scanner, and a highlighter does not need it,
     // so any indentation is accepted here -- one more entry in the list
     // of approximations in `src/lib.rs`.
-    marked_content: ($) =>
+    pipe_content: ($) =>
       prec.right(
         repeat1(
           prec.right(
@@ -882,14 +874,14 @@ module.exports = grammar({
           ),
         ),
       ),
-    // `{...}` is always data. Entries are read uniformly, each a
+    // `{...}` is always meta data. Entries are read uniformly, each a
     // `key: value` pair, a bare `(marker)[content]` entry, or a named
     // element, in source order -- nothing here consults the enclosing
     // element's name. `@links(){ (1)[a] note: x (2)[b] }` and
-    // `@element(c){ display: block @args(){ @param(id){} } }` are the two
+    // `@element(c){ placement: block @args(){ @param(id){} } }` are the two
     // shapes that needs.
     //
-    value_group: ($) =>
+    meta_group: ($) =>
       seq(
         token(prec(1, "{")),
         // `$.children` isn't wrapped in a leading `_blank_gap` here like
@@ -907,14 +899,14 @@ module.exports = grammar({
     //
     // Pairs and elements in the *same* group are a shape the real
     // parser takes and this rule does not -- see `KNOWN_TS_ERRORS`.
-    // Splicing `map_entry` into this list was tried and reverted: it
+    // Splicing `pair` into this list was tried and reverted: it
     // makes `id: review` ambiguous with `id:` followed by an entry
     // keyed `review`, and the lexer prefers `identifier` over a scalar.
     children: ($) =>
       repeat1(
         seq(optional($._blank_gap), choice($.bare_element, $.inline_element)),
       ),
-    // Simplification: unlike `args_group`/`value_group`'s own internal
+    // Simplification: unlike `args_group`/`meta_group`'s own internal
     // gaps, `content_group` here must immediately follow (inline whitespace
     // only, no blank-line tolerance) -- avoids an LR conflict where a
     // lone newline can't be told apart from "no content_group at all" with
@@ -929,7 +921,7 @@ module.exports = grammar({
     // bare merge included, not just the named-connect check inside
     // it).
     _plain_group: ($) =>
-      choice($.args_group, $.content_group, $.marked_content, $.value_group),
+      choice($.args_group, $.content_group, $.pipe_content, $.meta_group),
     // The original, unchanged bare-merge/plain-group form -- kept
     // exactly as it was (a flat `seq`, not nested inside a further
     // `choice`) because `inline_element`'s own `prec.right(3, ...)`
@@ -950,12 +942,12 @@ module.exports = grammar({
     _element_group: ($) =>
       seq(
         optional(token(prec(1, "::"))),
-        choice($.args_group, $.content_group, $.marked_content, $.value_group),
+        choice($.args_group, $.content_group, $.pipe_content, $.meta_group),
       ),
     // `::name(...)` -- one member of a closed family attached after an
     // element (`@x(...)::as(y)::rule(...)`), e.g. `::rule(allow:(card))`.
     // Structurally an element in its own right (its own `args`/
-    // `content`/`value`), just introduced by `:` instead of `@` --
+    // `content`/`meta`), just introduced by `::` instead of `@` --
     // mirrors `tomet-parser::element::parse_groups`'s named-connect
     // branch, which reuses its own recursive call for exactly this
     // reason.
@@ -978,7 +970,7 @@ module.exports = grammar({
     // *outer* element's repeat happens to also accept" (both are
     // valid parses of the same text, differing only in which node
     // owns it), the same shift/reduce shape `inline_element`'s own
-    // comment already describes for a trailing value group. The real
+    // comment already describes for a trailing meta group. The real
     // parser has no such ambiguity -- `parse_groups`'s recursive call
     // for a connect greedily consumes every immediately-adjacent
     // group before returning control -- so the higher precedence
@@ -990,7 +982,7 @@ module.exports = grammar({
         seq(
           token(prec(1, "::")),
           field("name", $._element_name),
-          repeat(choice($.value_group, $.id_group)),
+          repeat(choice($.meta_group, $.id_group)),
           $._primary_group,
           repeat(choice($._plain_group, $.id_group)),
         ),
@@ -1009,7 +1001,7 @@ module.exports = grammar({
     // in `@meta(...)`, equal length since both stop at `(`, and
     // tree-sitter only consults token precedence to break length ties)
     // -- but *not* applied to `identifier` generally, since that would
-    // also make it win over `map_entry`'s already-lost tie-break against
+    // also make it win over `pair`'s already-lost tie-break against
     // `scalar` in a way that breaks rather than fixes things (see
     // `_entry_value`/`scalar`'s comment). Aliased back to `identifier`
     // (referencing the rule, not a bare string) so it still shows up as
@@ -1028,21 +1020,21 @@ module.exports = grammar({
     // Newlines aren't in `extras` (they're structurally significant at
     // the block level), so groups that tolerate embedded blank lines
     //
-    // No `$.call` alternative here (see this crate's module doc for
+    // No `$.constructor` alternative here (see this crate's module doc for
     // why `@id(list(a, b))`/`::meta(list(a, b))` -- a bare `list(...)`
-    // occupying the *whole* `(args)`/`{value}` -- still errors,
+    // occupying the *whole* `(args)`/`{meta}` -- still errors,
     // unlike `a: list(...)` under a named key).
     value: ($) =>
-      choice($.map, $.string, $.type_seat, $.interpolation, $.scalar),
+      choice($.entries, $.string, $.type_slot, $.expression, $.scalar),
     // Entries are separated by a comma, one-or-more newlines, or both --
-    // but never consumed by `map_entry` itself (unlike a trailing comma
+    // but never consumed by `pair` itself (unlike a trailing comma
     // after the *last* entry, which belongs to whatever encloses the
-    // map and is genuinely ambiguous to attribute here with only one
+    // group and is genuinely ambiguous to attribute here with only one
     // token of lookahead).
-    map: ($) => seq($._map_item, repeat(seq($._entry_sep, $._map_item))),
-    _map_item: ($) => choice($.map_entry, $.scope),
+    entries: ($) => seq($._entry_item, repeat(seq($._entry_sep, $._entry_item))),
+    _entry_item: ($) => choice($.pair, $.scope),
     // `name { ... }` / `"a/b" { ... }`: a colon-less namespace scope holding
-    // `map_entry` pairs and nested scopes inside `(...)` and `{...}` groups.
+    // `pair` entries and nested scopes inside `(...)` and `{...}` groups.
     scope: ($) =>
       seq(
         field("name", choice($.identifier, $.string)),
@@ -1054,8 +1046,8 @@ module.exports = grammar({
     _scope_items: ($) =>
       seq(
         optional($._blank_gap),
-        $._map_item,
-        repeat(seq($._entry_sep, $._map_item)),
+        $._entry_item,
+        repeat(seq($._entry_sep, $._entry_item)),
         optional(","),
       ),
     _entry_sep: ($) => choice($._blank_gap, seq(",", optional($._blank_gap))),
@@ -1076,29 +1068,29 @@ module.exports = grammar({
     // this rule flatly fails to match at all there -- unlike every
     // other "known gap" in this grammar's module doc, that one
     // derails into an `ERROR` that swallows the rest of the
-    // enclosing block (and beyond: without a closing `value_group`,
+    // enclosing block (and beyond: without a closing `meta_group`,
     // later `{`/`}`/`@name` tokens keep getting reinterpreted from a
     // completely wrong parser state), not just a narrow shape
     // mismatch local to the one entry. The real native
-    // (non-`format:`) map grammar (`value.rs::parse_entry_value`)
+    // (non-`format:`) tuple grammar (`value.rs::parse_entry_value`)
     // does *not* accept an empty value the same way -- this is a
     // deliberate over-acceptance for a highlighting-only grammar:
     // `apps/lsp` (backed by the real parser) is what surfaces actual
     // `.tmt` mistakes, so silently tolerating a shape only valid in
     // embedded YAML costs nothing here, whereas erroring on valid
     // YAML costs the entire surrounding block's highlighting.
-    map_entry: ($) =>
+    pair: ($) =>
       seq(
         field("key", choice($.identifier, $.string)),
         ":",
         optional(field("value", $._entry_value)),
       ),
-    // `name(arg, ...)`: the callee is the ordinary `identifier` token. It
+    // `name(arg, ...)`: the constructor name is the ordinary `identifier` token. It
     // is not taken for a scalar because the external `SCALAR` token
     // (`scanner.c`) declines an identifier-shaped run that `(` follows
     // directly, and one that `:` follows (a key), so both reach the
     // grammar's own rules instead.
-    call: ($) =>
+    constructor: ($) =>
       seq(
         field("name", $.identifier),
         "(",
@@ -1108,7 +1100,7 @@ module.exports = grammar({
       ),
     // `(a, b)` / `(k: v)` / `(a, k: v)` -- a tuple, the one container
     // of the language (`tomet_ast::Value::Tuple`). `()` is empty and
-    // `(x)` has one entry. Holds named entries (`map_entry`) and unnamed
+    // `(x)` has one entry. Holds named entries (`pair`) and unnamed
     // values uniformly.
     tuple: ($) =>
       seq("(", optional($._tuple_items), optional($._blank_gap), ")"),
@@ -1119,16 +1111,23 @@ module.exports = grammar({
         repeat(seq($._entry_sep, $._tuple_entry)),
         optional(seq(",", optional($._blank_gap))),
       ),
-    _tuple_entry: ($) => choice($.map_entry, $.scope, $._unnamed_entry),
+    _tuple_entry: ($) => choice($.pair, $.scope, $._unnamed_entry),
     _unnamed_entry: ($) =>
-      choice($.call, $.tuple, $.string, $.type_seat, $.interpolation, $.scalar),
-    _entry_value: ($) =>
       choice(
-        $.call,
+        $.constructor,
         $.tuple,
         $.string,
-        $.type_seat,
-        $.interpolation,
+        $.type_slot,
+        $.expression,
+        $.scalar,
+      ),
+    _entry_value: ($) =>
+      choice(
+        $.constructor,
+        $.tuple,
+        $.string,
+        $.type_slot,
+        $.expression,
         $._value_scalar,
         alias($.identifier, $.scalar),
       ),
@@ -1178,19 +1177,19 @@ module.exports = grammar({
     // section 5's "Group B"): the real parser's `value.rs` now
     // special-cases `identifier://...` to read as one bare scalar
     // (`@(https://example.com)` is valid `.tmt` today), but this
-    // grammar still has no equivalent disambiguation -- `map_entry`'s
+    // grammar still has no equivalent disambiguation -- `pair`'s
     // `identifier` key token happily matches `https` + `:` here before
     // `scalar` ever gets a chance, so this still (mis)highlights as
-    // `map_entry(key: "https", value: "//example.com")`. Not yet fixed
+    // `pair(key: "https", value: "//example.com")`. Not yet fixed
     // here because it would need the same kind of lookahead-driven
-    // exception `map_entry`'s key token can't express in plain regex
+    // exception `pair`'s key token can't express in plain regex
     // (a job for the external scanner, like `_scalar_token` already
     // is) -- left as a follow-up since this only affects editor syntax
     // highlighting, not `.tmt` semantics.
     //
     // Produced entirely by `scanner.c` (see its module doc): the old
     // plain-regex version of this rule had an exact length-tie against
-    // `map_entry`'s key token whenever the whole bare scalar happened
+    // `pair`'s key token whenever the whole bare scalar happened
     // to be identifier-shaped end to end (e.g. `@meta(yaml)`'s `yaml`,
     // `{required}`'s `required`), which `token(prec(1, ...))` on that
     // key token would always win regardless of whether a `:` actually

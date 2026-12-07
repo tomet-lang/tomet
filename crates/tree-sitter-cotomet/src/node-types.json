@@ -8,7 +8,7 @@
       "required": false,
       "types": [
         {
-          "type": "call",
+          "type": "constructor",
           "named": true
         },
         {
@@ -32,64 +32,14 @@
           "named": true
         },
         {
-          "type": "type_seat",
+          "type": "type_slot",
           "named": true
         }
       ]
     }
   },
   {
-    "type": "call",
-    "named": true,
-    "fields": {
-      "function": {
-        "multiple": false,
-        "required": true,
-        "types": [
-          {
-            "type": "name",
-            "named": true
-          }
-        ]
-      }
-    },
-    "children": {
-      "multiple": true,
-      "required": false,
-      "types": [
-        {
-          "type": "call",
-          "named": true
-        },
-        {
-          "type": "pair",
-          "named": true
-        },
-        {
-          "type": "scalar",
-          "named": true
-        },
-        {
-          "type": "scope",
-          "named": true
-        },
-        {
-          "type": "string",
-          "named": true
-        },
-        {
-          "type": "tuple",
-          "named": true
-        },
-        {
-          "type": "type_seat",
-          "named": true
-        }
-      ]
-    }
-  },
-  {
-    "type": "declaration",
+    "type": "attribute",
     "named": true,
     "fields": {
       "arguments": {
@@ -102,12 +52,12 @@
           }
         ]
       },
-      "data": {
+      "meta": {
         "multiple": false,
         "required": false,
         "types": [
           {
-            "type": "map",
+            "type": "meta_group",
             "named": true
           }
         ]
@@ -125,15 +75,26 @@
     }
   },
   {
-    "type": "map",
+    "type": "constructor",
     "named": true,
-    "fields": {},
+    "fields": {
+      "name": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "name",
+            "named": true
+          }
+        ]
+      }
+    },
     "children": {
       "multiple": true,
       "required": false,
       "types": [
         {
-          "type": "call",
+          "type": "constructor",
           "named": true
         },
         {
@@ -157,7 +118,90 @@
           "named": true
         },
         {
-          "type": "type_seat",
+          "type": "type_slot",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "document",
+    "named": true,
+    "root": true,
+    "fields": {},
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "attribute",
+          "named": true
+        },
+        {
+          "type": "constructor",
+          "named": true
+        },
+        {
+          "type": "pair",
+          "named": true
+        },
+        {
+          "type": "scalar",
+          "named": true
+        },
+        {
+          "type": "scope",
+          "named": true
+        },
+        {
+          "type": "string",
+          "named": true
+        },
+        {
+          "type": "tuple",
+          "named": true
+        },
+        {
+          "type": "type_slot",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "meta_group",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "constructor",
+          "named": true
+        },
+        {
+          "type": "pair",
+          "named": true
+        },
+        {
+          "type": "scalar",
+          "named": true
+        },
+        {
+          "type": "scope",
+          "named": true
+        },
+        {
+          "type": "string",
+          "named": true
+        },
+        {
+          "type": "tuple",
+          "named": true
+        },
+        {
+          "type": "type_slot",
           "named": true
         }
       ]
@@ -180,7 +224,7 @@
             "named": true
           },
           {
-            "type": "type_seat",
+            "type": "type_slot",
             "named": true
           }
         ]
@@ -190,7 +234,7 @@
         "required": true,
         "types": [
           {
-            "type": "call",
+            "type": "constructor",
             "named": true
           },
           {
@@ -206,7 +250,7 @@
             "named": true
           },
           {
-            "type": "type_seat",
+            "type": "type_slot",
             "named": true
           }
         ]
@@ -293,50 +337,6 @@
     }
   },
   {
-    "type": "source_file",
-    "named": true,
-    "root": true,
-    "fields": {},
-    "children": {
-      "multiple": true,
-      "required": false,
-      "types": [
-        {
-          "type": "call",
-          "named": true
-        },
-        {
-          "type": "declaration",
-          "named": true
-        },
-        {
-          "type": "pair",
-          "named": true
-        },
-        {
-          "type": "scalar",
-          "named": true
-        },
-        {
-          "type": "scope",
-          "named": true
-        },
-        {
-          "type": "string",
-          "named": true
-        },
-        {
-          "type": "tuple",
-          "named": true
-        },
-        {
-          "type": "type_seat",
-          "named": true
-        }
-      ]
-    }
-  },
-  {
     "type": "string",
     "named": true,
     "fields": {},
@@ -360,7 +360,7 @@
       "required": false,
       "types": [
         {
-          "type": "call",
+          "type": "constructor",
           "named": true
         },
         {
@@ -384,14 +384,14 @@
           "named": true
         },
         {
-          "type": "type_seat",
+          "type": "type_slot",
           "named": true
         }
       ]
     }
   },
   {
-    "type": "type_seat",
+    "type": "type_slot",
     "named": true,
     "fields": {},
     "children": {
@@ -399,7 +399,7 @@
       "required": true,
       "types": [
         {
-          "type": "call",
+          "type": "constructor",
           "named": true
         },
         {
@@ -423,15 +423,15 @@
           "named": true
         },
         {
-          "type": "type_seat",
+          "type": "type_slot",
           "named": true
         },
         {
-          "type": "type_seat_close",
+          "type": "type_slot_close",
           "named": true
         },
         {
-          "type": "type_seat_open",
+          "type": "type_slot_open",
           "named": true
         }
       ]
@@ -483,11 +483,11 @@
     "named": true
   },
   {
-    "type": "type_seat_close",
+    "type": "type_slot_close",
     "named": true
   },
   {
-    "type": "type_seat_open",
+    "type": "type_slot_open",
     "named": true
   },
   {

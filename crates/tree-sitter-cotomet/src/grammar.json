@@ -2,7 +2,7 @@
   "$schema": "https://tree-sitter.github.io/tree-sitter/assets/schemas/grammar.schema.json",
   "name": "cotomet",
   "rules": {
-    "source_file": {
+    "document": {
       "type": "REPEAT",
       "content": {
         "type": "SYMBOL",
@@ -14,7 +14,7 @@
       "members": [
         {
           "type": "SYMBOL",
-          "name": "declaration"
+          "name": "attribute"
         },
         {
           "type": "SYMBOL",
@@ -115,7 +115,7 @@
         }
       ]
     },
-    "declaration": {
+    "attribute": {
       "type": "PREC_RIGHT",
       "value": 0,
       "content": {
@@ -151,10 +151,10 @@
             "members": [
               {
                 "type": "FIELD",
-                "name": "data",
+                "name": "meta",
                 "content": {
                   "type": "SYMBOL",
-                  "name": "map"
+                  "name": "meta_group"
                 }
               },
               {
@@ -237,7 +237,7 @@
               },
               {
                 "type": "SYMBOL",
-                "name": "type_seat"
+                "name": "type_slot"
               }
             ]
           }
@@ -276,11 +276,11 @@
         },
         {
           "type": "SYMBOL",
-          "name": "call"
+          "name": "constructor"
         },
         {
           "type": "SYMBOL",
-          "name": "type_seat"
+          "name": "type_slot"
         },
         {
           "type": "SYMBOL",
@@ -301,11 +301,11 @@
         },
         {
           "type": "SYMBOL",
-          "name": "call"
+          "name": "constructor"
         },
         {
           "type": "SYMBOL",
-          "name": "type_seat"
+          "name": "type_slot"
         },
         {
           "type": "ALIAS",
@@ -318,12 +318,12 @@
         }
       ]
     },
-    "type_seat": {
+    "type_slot": {
       "type": "SEQ",
       "members": [
         {
           "type": "SYMBOL",
-          "name": "type_seat_open"
+          "name": "type_slot_open"
         },
         {
           "type": "CHOICE",
@@ -358,11 +358,11 @@
         },
         {
           "type": "SYMBOL",
-          "name": "type_seat_close"
+          "name": "type_slot_close"
         }
       ]
     },
-    "type_seat_open": {
+    "type_slot_open": {
       "type": "TOKEN",
       "content": {
         "type": "PREC",
@@ -373,7 +373,7 @@
         }
       }
     },
-    "type_seat_close": {
+    "type_slot_close": {
       "type": "IMMEDIATE_TOKEN",
       "content": {
         "type": "STRING",
@@ -400,7 +400,7 @@
         }
       ]
     },
-    "map": {
+    "meta_group": {
       "type": "SEQ",
       "members": [
         {
@@ -420,12 +420,12 @@
         }
       ]
     },
-    "call": {
+    "constructor": {
       "type": "SEQ",
       "members": [
         {
           "type": "FIELD",
-          "name": "function",
+          "name": "name",
           "content": {
             "type": "ALIAS",
             "content": {
