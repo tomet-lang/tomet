@@ -117,7 +117,7 @@ fn eval_type_arg(expr: &Expr, cx: &EvalContext, env: &Env) -> Result<EvalValue, 
             }
             ExprKind::Identifier(name) if super::is_function(name) => {
                 Err(EvalError::message(format!(
-                    "a type seat holds a type, and `{expr}` is a call to `{name}`"
+                    "a type slot holds a type, and `{expr}` is a call to `{name}`"
                 )))
             }
             ExprKind::Identifier(name) => Err(EvalError::UnknownFunction(name.clone())),
@@ -228,7 +228,7 @@ pub fn evaluate_type_with(
     match value {
         EvalValue::Type(ty) => Ok(ty),
         other => Err(EvalError::message(format!(
-            "a type seat holds a type, and `{expr}` is a {}",
+            "a type slot holds a type, and `{expr}` is a {}",
             other.type_name()
         ))),
     }

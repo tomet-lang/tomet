@@ -2,7 +2,7 @@
 ::vocabulary(node-graph, version: "0.1.0")
 ::element(
   node: (
-    display: block
+    placement: block
     about: | グラフのノードひとつ。`{x, y}` が座標、`[content]` が中身。
            | @file(docs/examples/node_graph.tmt) が使い方の見本。
     args: (

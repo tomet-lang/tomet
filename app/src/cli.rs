@@ -120,7 +120,7 @@ pub enum Command {
     /// A directory formats every `.tmt` and `.ctmt` file found under it (same
     /// file discovery as `check`: honors `.gitignore` and the project config's
     /// `workspace.ignore` / `workspace.unswept`). Inside a `.ctmt`, configured
-    /// `::meta` layout, `map.multiline_comma`, and `map.align_values` apply
+    /// `::meta` layout, `tuple.multiline_comma`, and `tuple.align_values` apply
     /// across root entries, tuples, and scopes while comments and quoted
     /// strings are left as written; a `.ctmt` that does not parse is left
     /// alone. A file named explicitly is held to the same rule: one

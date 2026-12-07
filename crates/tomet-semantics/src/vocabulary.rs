@@ -36,16 +36,16 @@
 use std::collections::BTreeMap;
 use std::sync::LazyLock;
 
-use tomet_ast::{Document, Name, Value};
+use tomet_ast::{Document, Name, Placement, Value};
 use tomet_tree::ValueExt;
 use tomet_type::{Type, TypeError};
 
 use tomet_semantics_core::{TupleView, admits, is_placeholder, parse_type_spec};
 
-use tomet_declaration::{DeclKind, Scope};
+use tomet_attribute::{AttributeKind, Scope};
 
-use crate::kind::{ElementKind, Shape, UnknownName, body_kind, classify_declaration_lenient};
-use crate::positional::declaration_args_view;
+use crate::kind::{ElementKind, UnknownName, body_kind, classify_attribute_lenient};
+use crate::positional::attribute_args_view;
 
 /// One parameter, as an entry of an element's `args:` map declares it.
 ///
@@ -79,7 +79,7 @@ pub struct ParamDecl {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct ElementDecl {
     /// The shape this element may take, or `None` for either.
-    pub display: Option<Shape>,
+    pub placement: Option<Placement>,
     /// `singleton: true`: at most one in a document.
     pub singleton: bool,
     /// `(args)`, in declaration order.
@@ -129,7 +129,7 @@ pub struct ConstructorDecl {
 }
 
 /// The keys an `::element` entry may have.
-pub const ELEMENT_KEYS: [&str; 5] = ["about", "display", "singleton", "args", "content"];
+pub const ELEMENT_KEYS: [&str; 5] = ["about", "placement", "singleton", "args", "content"];
 
 /// The keys an `::attribute` entry may have.
 pub const ATTRIBUTE_KEYS: [&str; 4] = ["about", "args", "singleton", "host"];
@@ -143,12 +143,12 @@ pub const PARAM_KEYS: [&str; 5] = ["type", "positional", "required", "default", 
 /// The values `host:` of an `::attribute` entry may take.
 pub const HOST_VALUES: [&str; 3] = ["tmt", "ctmt", "both"];
 
-/// The tables a vocabulary declares its names in: [`DeclKind::Element`], [`DeclKind::Attribute`]
-/// and [`DeclKind::Constructor`].
-pub const TABLES: [DeclKind; 3] = [
-    DeclKind::Element,
-    DeclKind::Attribute,
-    DeclKind::Constructor,
+/// The tables a vocabulary declares its names in: [`AttributeKind::Element`], [`AttributeKind::Attribute`]
+/// and [`AttributeKind::Constructor`].
+pub const TABLES: [AttributeKind; 3] = [
+    AttributeKind::Element,
+    AttributeKind::Attribute,
+    AttributeKind::Constructor,
 ];
 
 /// Something wrong with how an entry of one of a vocabulary's [`TABLES`] is declared: a field the
@@ -160,17 +160,17 @@ pub const TABLES: [DeclKind; 3] = [
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EntryProblem {
     /// The table the entry is in.
-    pub table: DeclKind,
+    pub table: AttributeKind,
     /// The entry, or `entry.param` for one of its parameters.
     pub name: String,
     pub reason: String,
 }
 
 /// The keys an entry of `table` may have.
-fn table_keys(table: DeclKind) -> &'static [&'static str] {
+fn table_keys(table: AttributeKind) -> &'static [&'static str] {
     match table {
-        DeclKind::Element => &ELEMENT_KEYS,
-        DeclKind::Attribute => &ATTRIBUTE_KEYS,
+        AttributeKind::Element => &ELEMENT_KEYS,
+        AttributeKind::Attribute => &ATTRIBUTE_KEYS,
         _ => &CONSTRUCTOR_KEYS,
     }
 }
@@ -194,16 +194,16 @@ impl Constructed {
 
 /// Why a value could not be read as a constructor call of a vocabulary.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum CallError {
+pub enum ConstructorError {
     /// The value is not a namespaced `Value::Constructor` (`namespace.name(...)`).
-    NotACall,
+    NotAConstructor,
     /// The call's namespace is not the vocabulary's namespace.
     WrongNamespace {
         call: String,
         expected: String,
         found: String,
     },
-    /// The call's namespace is not in scope in the document ([`Bindings::read_call`]).
+    /// The call's namespace is not in scope in the document ([`Bindings::read_constructor`]).
     UnboundNamespace { call: String, namespace: String },
     /// The vocabulary declares no constructor of this name.
     UnknownConstructor {
@@ -233,11 +233,11 @@ pub enum CallError {
     },
 }
 
-impl std::fmt::Display for CallError {
+impl std::fmt::Display for ConstructorError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            CallError::NotACall => write!(f, "not a namespaced constructor call"),
-            CallError::WrongNamespace {
+            ConstructorError::NotAConstructor => write!(f, "not a namespaced constructor call"),
+            ConstructorError::WrongNamespace {
                 call,
                 expected,
                 found,
@@ -245,11 +245,11 @@ impl std::fmt::Display for CallError {
                 f,
                 "`{call}` is in the namespace `{found}`, not `{expected}`"
             ),
-            CallError::UnboundNamespace { call, namespace } => write!(
+            ConstructorError::UnboundNamespace { call, namespace } => write!(
                 f,
                 "`{call}`: the namespace `{namespace}` is not in scope -- write `::use({namespace})`"
             ),
-            CallError::UnknownConstructor {
+            ConstructorError::UnknownConstructor {
                 call,
                 namespace,
                 constructor,
@@ -270,11 +270,11 @@ impl std::fmt::Display for CallError {
                     )
                 }
             }
-            CallError::DuplicateArgument { call, argument } => write!(
+            ConstructorError::DuplicateArgument { call, argument } => write!(
                 f,
                 "`{call}`: the argument `{argument}` is written both by position and by name"
             ),
-            CallError::TooManyPositionalArguments { call, slots, given } => {
+            ConstructorError::TooManyPositionalArguments { call, slots, given } => {
                 if slots.is_empty() {
                     write!(f, "`{call}` takes no positional arguments, found {given}")
                 } else if slots.len() == 1 {
@@ -293,15 +293,15 @@ impl std::fmt::Display for CallError {
                     )
                 }
             }
-            CallError::UnknownArgument { call, argument } => write!(
+            ConstructorError::UnknownArgument { call, argument } => write!(
                 f,
                 "`{call}` has no argument `{argument}`; its vocabulary \
                  declares the ones it takes under `args:`"
             ),
-            CallError::MissingRequiredArgument { call, argument } => {
+            ConstructorError::MissingRequiredArgument { call, argument } => {
                 write!(f, "`{call}` requires the argument `{argument}`")
             }
-            CallError::InvalidArgument {
+            ConstructorError::InvalidArgument {
                 call,
                 argument,
                 ty,
@@ -314,7 +314,7 @@ impl std::fmt::Display for CallError {
     }
 }
 
-impl std::error::Error for CallError {}
+impl std::error::Error for ConstructorError {}
 
 /// `content: ( allow: )`'s value -- what a vocabulary's own element may hold
 /// in `[content]`/`|content` (`Vec<Block>`, see `tmtroot/docs/spec/
@@ -469,7 +469,7 @@ pub fn builtin_doc_vocabularies() -> Vec<Vocabulary> {
             elements: BTreeMap::from([(
                 "icon".to_string(),
                 ElementDecl {
-                    display: Some(Shape::Inline),
+                    placement: Some(Placement::Inline),
                     singleton: false,
                     content_allow: None,
                     params: vec![
@@ -532,9 +532,9 @@ impl Vocabulary {
         };
 
         for declaration in &doc.header {
-            match classify_declaration_lenient(declaration) {
-                ElementKind::Declaration(DeclKind::Element) => {
-                    let Some(entries) = crate::data::declaration_entries(declaration) else {
+            match classify_attribute_lenient(declaration) {
+                ElementKind::Attribute(AttributeKind::Element) => {
+                    let Some(entries) = crate::data::attribute_entries(declaration) else {
                         continue;
                     };
                     if let Some(tuple) = entries.as_tuple() {
@@ -545,8 +545,8 @@ impl Vocabulary {
                         }
                     }
                 }
-                ElementKind::Declaration(DeclKind::Attribute) => {
-                    let Some(entries) = crate::data::declaration_entries(declaration) else {
+                ElementKind::Attribute(AttributeKind::Attribute) => {
+                    let Some(entries) = crate::data::attribute_entries(declaration) else {
                         continue;
                     };
                     if let Some(tuple) = entries.as_tuple() {
@@ -557,8 +557,8 @@ impl Vocabulary {
                         }
                     }
                 }
-                ElementKind::Declaration(DeclKind::Constructor) => {
-                    let Some(entries) = crate::data::declaration_entries(declaration) else {
+                ElementKind::Attribute(AttributeKind::Constructor) => {
+                    let Some(entries) = crate::data::attribute_entries(declaration) else {
                         continue;
                     };
                     if let Some(tuple) = entries.as_tuple() {
@@ -601,17 +601,17 @@ impl Vocabulary {
     /// and an attribute may not take the name of a standard declaration (`::kind`). Non-empty
     /// means the vocabulary is invalid. Reported here, once, rather than at every use site: `std`
     /// winning is what keeps a bare name unambiguous, so the shadowing itself is the error.
-    pub fn shadowed_builtins(&self) -> Vec<(DeclKind, &str)> {
+    pub fn shadowed_builtins(&self) -> Vec<(AttributeKind, &str)> {
         let elements = self
             .elements
             .keys()
             .filter(|name| is_body_kind_name(name) || is_reserved_element_name(name))
-            .map(|name| (DeclKind::Element, name.as_str()));
+            .map(|name| (AttributeKind::Element, name.as_str()));
         let attributes = self
             .attributes
             .keys()
-            .filter(|name| DeclKind::from_name(name).is_some())
-            .map(|name| (DeclKind::Attribute, name.as_str()));
+            .filter(|name| AttributeKind::from_name(name).is_some())
+            .map(|name| (AttributeKind::Attribute, name.as_str()));
         elements.chain(attributes).collect()
     }
 
@@ -642,7 +642,7 @@ impl Vocabulary {
     /// let vocab = Vocabulary::from_file(&vocab_doc).unwrap();
     /// let call = parse_value(r#"catasto.upstream(commonfiles, path: ".editorconfig")"#).unwrap();
     ///
-    /// let constructed = vocab.read_call(&call).unwrap();
+    /// let constructed = vocab.read_constructor(&call).unwrap();
     /// assert_eq!(constructed.name, "upstream");
     /// assert_eq!(
     ///     constructed.get("name"),
@@ -653,8 +653,8 @@ impl Vocabulary {
     ///     Some(&Value::Scalar(Scalar::Text(".editorconfig".into())))
     /// );
     /// ```
-    pub fn read_call(&self, value: &Value) -> Result<Constructed, CallError> {
-        read_call(value, self)
+    pub fn read_constructor(&self, value: &Value) -> Result<Constructed, ConstructorError> {
+        read_constructor(value, self)
     }
 }
 
@@ -662,16 +662,16 @@ impl Vocabulary {
 /// returning the constructor's name and its arguments by parameter name (with positional arguments
 /// mapped through [`TupleView`] and `default`s applied).
 ///
-/// See [`Vocabulary::read_call`] for an example.
-pub fn read_call(value: &Value, vocabulary: &Vocabulary) -> Result<Constructed, CallError> {
+/// See [`Vocabulary::read_constructor`] for an example.
+pub fn read_constructor(value: &Value, vocabulary: &Vocabulary) -> Result<Constructed, ConstructorError> {
     let Value::Constructor(head, args) = value else {
-        return Err(CallError::NotACall);
+        return Err(ConstructorError::NotAConstructor);
     };
     let Some((namespace, constructor)) = head.split_once('.') else {
-        return Err(CallError::NotACall);
+        return Err(ConstructorError::NotAConstructor);
     };
     if namespace != vocabulary.namespace {
-        return Err(CallError::WrongNamespace {
+        return Err(ConstructorError::WrongNamespace {
             call: head.clone(),
             expected: vocabulary.namespace.clone(),
             found: namespace.to_string(),
@@ -688,10 +688,10 @@ fn construct(
     constructor: &str,
     args: &tomet_ast::Tuple,
     vocabulary: &Vocabulary,
-) -> Result<Constructed, CallError> {
+) -> Result<Constructed, ConstructorError> {
     let Some(decl) = vocabulary.constructors.get(constructor) else {
         let known = vocabulary.constructors.keys().cloned().collect();
-        return Err(CallError::UnknownConstructor {
+        return Err(ConstructorError::UnknownConstructor {
             call: head.to_string(),
             namespace: namespace.to_string(),
             constructor: constructor.to_string(),
@@ -699,7 +699,7 @@ fn construct(
         });
     };
     let view = crate::positional::constructor_args_view(args, decl);
-    if let Some(err) = check_call_params(head, &decl.params, Some(&view))
+    if let Some(err) = check_constructor_params(head, &decl.params, Some(&view))
         .into_iter()
         .next()
     {
@@ -717,7 +717,7 @@ fn construct(
                 && !is_placeholder(&val)
                 && let Err(mismatch) = admits(&ty, &val)
             {
-                return Err(CallError::InvalidArgument {
+                return Err(ConstructorError::InvalidArgument {
                     call: head.to_string(),
                     argument: param.name.clone(),
                     ty: ty.to_string(),
@@ -737,15 +737,15 @@ fn construct(
 /// Checks `view` against `params`, returning every argument problem found.
 ///
 /// Shared between element/declaration argument validation and constructor call checking/reading.
-pub fn check_call_params(
+pub fn check_constructor_params(
     call: &str,
     params: &[ParamDecl],
     view: Option<&TupleView<'_, '_>>,
-) -> Vec<CallError> {
+) -> Vec<ConstructorError> {
     let mut errors = Vec::new();
     let Some(view) = view else {
         for param in params.iter().filter(|p| p.required) {
-            errors.push(CallError::MissingRequiredArgument {
+            errors.push(ConstructorError::MissingRequiredArgument {
                 call: call.to_string(),
                 argument: param.name.clone(),
             });
@@ -762,7 +762,7 @@ pub fn check_call_params(
             && tuple.entries().any(|e| e.name() == Some(slot))
         {
             has_duplicate_positional = true;
-            errors.push(CallError::DuplicateArgument {
+            errors.push(ConstructorError::DuplicateArgument {
                 call: call.to_string(),
                 argument: slot.to_string(),
             });
@@ -772,7 +772,7 @@ pub fn check_call_params(
         let slot_names = (0..slots.len())
             .filter_map(|i| slots.get(i).map(str::to_string))
             .collect();
-        errors.push(CallError::TooManyPositionalArguments {
+        errors.push(ConstructorError::TooManyPositionalArguments {
             call: call.to_string(),
             slots: slot_names,
             given: unnamed_count,
@@ -781,7 +781,7 @@ pub fn check_call_params(
 
     for (key, _) in tuple.named() {
         if !key.is_empty() && !params.iter().any(|p| p.name == key) {
-            errors.push(CallError::UnknownArgument {
+            errors.push(ConstructorError::UnknownArgument {
                 call: call.to_string(),
                 argument: key.to_string(),
             });
@@ -808,7 +808,7 @@ pub fn check_call_params(
                 && !is_placeholder(value)
                 && let Err(mismatch) = admits(&ty, value)
             {
-                errors.push(CallError::InvalidArgument {
+                errors.push(ConstructorError::InvalidArgument {
                     call: call.to_string(),
                     argument: param.name.clone(),
                     ty: ty.to_string(),
@@ -816,7 +816,7 @@ pub fn check_call_params(
                 });
             }
         } else if param.required {
-            errors.push(CallError::MissingRequiredArgument {
+            errors.push(ConstructorError::MissingRequiredArgument {
                 call: call.to_string(),
                 argument: param.name.clone(),
             });
@@ -1089,14 +1089,14 @@ impl Bindings {
             .iter()
             .enumerate()
             .find(|(_, d)| {
-                classify_declaration_lenient(d) == ElementKind::Declaration(DeclKind::Kind)
+                classify_attribute_lenient(d) == ElementKind::Attribute(AttributeKind::Kind)
             })
             .and_then(|(idx, d)| {
-                tomet_declaration::Declaration::from_ast(d).map(|decl| (idx, decl))
+                tomet_attribute::Attribute::from_ast(d).map(|decl| (idx, decl))
             })
-            && let Some(kind_name) = tomet_declaration::kind_name(&decl)
+            && let Some(kind_name) = tomet_attribute::kind_name(&decl)
         {
-            let requested = tomet_declaration::kind_version(&decl);
+            let requested = tomet_attribute::kind_version(&decl);
             if let Some(res) = select(&kind_name, requested.as_ref()) {
                 match res {
                     Ok(vocab) => kind = Some(vocab),
@@ -1113,7 +1113,7 @@ impl Bindings {
                     }
                 }
             } else if kind_name == "blueprint"
-                && let Some(target) = tomet_declaration::document_blueprint(doc)
+                && let Some(target) = tomet_attribute::document_blueprint(doc)
                 && let Some(Ok(vocab)) = select(&target, None)
             {
                 kind = Some(vocab);
@@ -1240,8 +1240,8 @@ impl Bindings {
         };
 
         let Some(namespace) = name.namespace.as_deref() else {
-            if let Some(kind) = DeclKind::from_name(&name.name) {
-                return Ok(ElementKind::Declaration(kind));
+            if let Some(kind) = AttributeKind::from_name(&name.name) {
+                return Ok(ElementKind::Attribute(kind));
             }
             return match self.kind.as_ref() {
                 Some(vocab) if has(vocab) => Ok(ElementKind::Custom(format!(
@@ -1253,8 +1253,8 @@ impl Bindings {
         };
 
         if namespace == "std" {
-            return DeclKind::from_name(&name.name)
-                .map(ElementKind::Declaration)
+            return AttributeKind::from_name(&name.name)
+                .map(ElementKind::Attribute)
                 .ok_or_else(unknown);
         }
         if namespace == "doc" {
@@ -1344,7 +1344,7 @@ impl Bindings {
     }
 
     /// The `::element` entry behind an element name (`@name`), when one is in scope.
-    pub fn declaration(&self, name: &Name) -> Option<&ElementDecl> {
+    pub fn element(&self, name: &Name) -> Option<&ElementDecl> {
         if is_reserved_element_name(&name.name) {
             return None;
         }
@@ -1362,16 +1362,16 @@ impl Bindings {
 
     /// Reads a constructor call (`ns.name(...)`) against the vocabulary in scope for the namespace
     /// it is written in: under `::use(catasto, as: c)`, `c.git(...)` is `catasto.git(...)`. The
-    /// counterpart of [`read_call`] for a call written in a document.
-    pub fn read_call(&self, value: &Value) -> Result<Constructed, CallError> {
+    /// counterpart of [`read_constructor`] for a call written in a document.
+    pub fn read_constructor(&self, value: &Value) -> Result<Constructed, ConstructorError> {
         let Value::Constructor(head, args) = value else {
-            return Err(CallError::NotACall);
+            return Err(ConstructorError::NotAConstructor);
         };
         let Some((namespace, constructor)) = head.split_once('.') else {
-            return Err(CallError::NotACall);
+            return Err(ConstructorError::NotAConstructor);
         };
         let Some(vocabulary) = self.vocabulary_in_scope(namespace) else {
-            return Err(CallError::UnboundNamespace {
+            return Err(ConstructorError::UnboundNamespace {
                 call: head.clone(),
                 namespace: namespace.to_string(),
             });
@@ -1440,10 +1440,10 @@ pub fn is_alias(text: &str) -> bool {
 /// bare name is no alias: the vocabulary is brought in under its own namespace, and
 /// [`use_problems`] reports the `as:`.
 fn use_of(declaration: &tomet_ast::Attribute) -> Option<Use> {
-    if classify_declaration_lenient(declaration) != ElementKind::Declaration(DeclKind::Use) {
+    if classify_attribute_lenient(declaration) != ElementKind::Attribute(AttributeKind::Use) {
         return None;
     }
-    let args = declaration_args_view(declaration)?;
+    let args = attribute_args_view(declaration)?;
     let namespace = args.get("target").and_then(|v| v.as_str())?.to_string();
     let version = args
         .get("version")
@@ -1535,10 +1535,10 @@ impl std::fmt::Display for UseProblem {
 /// vocabulary in under. A vocabulary is brought in once: by one `::use`, or by the `::kind`. Too many positional arguments, and a
 /// `version` that is not a version, are reported with the other standard declarations.
 pub fn use_problems(header: &[tomet_ast::Attribute]) -> Vec<(usize, UseProblem)> {
-    let kind = tomet_declaration::declarations_from_header(header)
+    let kind = tomet_attribute::attributes_from_header(header)
         .into_iter()
-        .find(|found| found.kind == DeclKind::Kind)
-        .and_then(|found| tomet_declaration::kind_name(&found.declaration));
+        .find(|found| found.kind == AttributeKind::Kind)
+        .and_then(|found| tomet_attribute::kind_name(&found.attribute));
     let written: Vec<(usize, Use)> = header
         .iter()
         .enumerate()
@@ -1547,7 +1547,7 @@ pub fn use_problems(header: &[tomet_ast::Attribute]) -> Vec<(usize, UseProblem)>
 
     let mut problems = Vec::new();
     for (idx, declaration) in header.iter().enumerate() {
-        if classify_declaration_lenient(declaration) != ElementKind::Declaration(DeclKind::Use) {
+        if classify_attribute_lenient(declaration) != ElementKind::Attribute(AttributeKind::Use) {
             continue;
         }
         let Some(args) = declaration.data.args.as_ref() else {
@@ -1622,12 +1622,12 @@ fn is_body_kind_name(name: &str) -> bool {
 /// which is not a vocabulary's header: its positional argument is an `@file(...)` element, not a namespace string.
 fn header<B>(doc: &Document<B>) -> Option<(String, Option<tomet_type::Version>, bool)> {
     for declaration in &doc.header {
-        if classify_declaration_lenient(declaration)
-            != ElementKind::Declaration(DeclKind::Vocabulary)
+        if classify_attribute_lenient(declaration)
+            != ElementKind::Attribute(AttributeKind::Vocabulary)
         {
             continue;
         }
-        let Some(args) = declaration_args_view(declaration) else {
+        let Some(args) = attribute_args_view(declaration) else {
             continue;
         };
         let Some(namespace) = args.get("namespace").and_then(|v| v.as_str()) else {
@@ -1651,9 +1651,9 @@ fn header<B>(doc: &Document<B>) -> Option<(String, Option<tomet_type::Version>, 
 /// needs it.
 fn decl_from_value(decl: &Value) -> ElementDecl {
     ElementDecl {
-        display: match decl.get("display").and_then(|v| v.as_str()) {
-            Some("block") => Some(Shape::Block),
-            Some("inline") => Some(Shape::Inline),
+        placement: match decl.get("placement").and_then(|v| v.as_str()) {
+            Some("block") => Some(Placement::Block),
+            Some("inline") => Some(Placement::Inline),
             _ => None,
         },
         singleton: decl
@@ -1705,14 +1705,14 @@ pub fn entry_problems_in<B>(doc: &Document<B>) -> Vec<(tomet_span::Span, EntryPr
     let mut seen = std::collections::HashSet::new();
 
     for declaration in &doc.header {
-        let ElementKind::Declaration(table) = classify_declaration_lenient(declaration) else {
+        let ElementKind::Attribute(table) = classify_attribute_lenient(declaration) else {
             continue;
         };
         if !TABLES.contains(&table) {
             continue;
         }
         let span = declaration.span;
-        let Some(entries) = crate::data::declaration_entries(declaration) else {
+        let Some(entries) = crate::data::attribute_entries(declaration) else {
             continue;
         };
         let Some(tuple) = entries.as_tuple() else {
@@ -1787,9 +1787,9 @@ pub fn entry_problems_in<B>(doc: &Document<B>) -> Vec<(tomet_span::Span, EntryPr
 }
 
 /// `an element`, `an attribute`, `a constructor`: how a problem names an entry of `table`.
-fn article(table: DeclKind) -> String {
+fn article(table: AttributeKind) -> String {
     match table {
-        DeclKind::Constructor => format!("a {table}"),
+        AttributeKind::Constructor => format!("a {table}"),
         _ => format!("an {table}"),
     }
 }
@@ -1937,12 +1937,12 @@ mod tests {
 
 ::element(
   layers: (
-    display: block
+    placement: block
     singleton: true
     about: | Layers.
   )
   pure: (
-    display: block
+    placement: block
     about: | Purity.
   )
 )
@@ -1955,7 +1955,7 @@ mod tests {
         assert_eq!(v.elements.keys().collect::<Vec<_>>(), ["layers", "pure"]);
 
         let layers = &v.elements["layers"];
-        assert_eq!(layers.display, Some(Shape::Block));
+        assert_eq!(layers.placement, Some(Placement::Block));
         assert!(layers.singleton);
         assert!(!v.elements["pure"].singleton);
     }
@@ -1971,7 +1971,7 @@ mod tests {
 
 ::element(
   card: (
-    display: block
+    placement: block
     args: (
       id: (
         type: uint
@@ -2021,7 +2021,7 @@ mod tests {
 
 ::element(
   card: (
-    display: block
+    placement: block
     content: (allow: (link, em, ns.widget))
     about: | カード一枚。
   )
@@ -2072,7 +2072,7 @@ mod tests {
 
 ::element(
   plain: (
-    display: block
+    placement: block
     about: | 何も宣言しない。
   )
 )
@@ -2108,9 +2108,9 @@ mod tests {
         assert_eq!(
             v.shadowed_builtins(),
             [
-                (DeclKind::Element, "item"),
-                (DeclKind::Element, "link"),
-                (DeclKind::Attribute, "meta")
+                (AttributeKind::Element, "item"),
+                (AttributeKind::Element, "link"),
+                (AttributeKind::Attribute, "meta")
             ]
         );
         assert!(vocab(WRIT).shadowed_builtins().is_empty());
@@ -2128,7 +2128,7 @@ mod tests {
   note: ()
 )
 ::element(
-  upstream: (display: block)
+  upstream: (placement: block)
 )
 "#;
 
@@ -2143,7 +2143,7 @@ mod tests {
         assert!(!note.singleton);
         assert_eq!(note.host, Scope::Both);
         // the same name in the other table is another thing
-        assert_eq!(v.elements["upstream"].display, Some(Shape::Block));
+        assert_eq!(v.elements["upstream"].placement, Some(Placement::Block));
     }
 
     #[test]
@@ -2231,7 +2231,7 @@ mod tests {
         assert_eq!(b.classify_attribute_lenient(&name("ng.port")), attribute);
         assert_eq!(
             b.classify_attribute_lenient(&name("kind")),
-            ElementKind::Declaration(DeclKind::Kind)
+            ElementKind::Attribute(AttributeKind::Kind)
         );
     }
 
@@ -2249,10 +2249,10 @@ mod tests {
         let b = Bindings::default();
         assert_eq!(
             b.classify_attribute(&name("std.kind")),
-            Ok(ElementKind::Declaration(DeclKind::Kind))
+            Ok(ElementKind::Attribute(AttributeKind::Kind))
         );
         let written = doc("::std.kind(config, 2)\n");
-        let view = declaration_args_view(&written.header[0]).unwrap();
+        let view = attribute_args_view(&written.header[0]).unwrap();
         assert_eq!(view.get("kind").and_then(|v| v.as_str()), Some("config"));
     }
 
@@ -2263,13 +2263,13 @@ mod tests {
             [vocab(CATASTO_VOCAB)],
         );
         let call = tomet_ast_parser::parse_value(r#"c.git("https://x/y.git")"#).unwrap();
-        let read = b.read_call(&call).unwrap();
+        let read = b.read_constructor(&call).unwrap();
         assert_eq!(read.name, "git");
         assert_eq!(read.get("rev").and_then(|v| v.as_str()), Some("main"));
         let unaliased = tomet_ast_parser::parse_value(r#"catasto.git("https://x/y.git")"#).unwrap();
         assert_eq!(
-            b.read_call(&unaliased).unwrap_err(),
-            CallError::UnboundNamespace {
+            b.read_constructor(&unaliased).unwrap_err(),
+            ConstructorError::UnboundNamespace {
                 call: "catasto.git".to_string(),
                 namespace: "catasto".to_string(),
             }
@@ -2349,8 +2349,8 @@ mod tests {
     fn an_entry_with_a_field_its_table_does_not_have_is_a_problem() {
         let doc = tomet_ast_parser::parse_document(
             "::kind(vocabulary)\n::vocabulary(deck)\n\
-             ::element(card: (region: preamble, display: block))\n\
-             ::attribute(character: (display: block, host: page, singleton: yes))\n\
+             ::element(card: (region: preamble, placement: block))\n\
+             ::attribute(character: (placement: block, host: page, singleton: yes))\n\
              ::constructor(git: (singleton: true))\n",
         )
         .unwrap();
@@ -2360,16 +2360,16 @@ mod tests {
             .collect();
         assert_eq!(problems.len(), 5, "{problems:?}");
         assert!(
-            problems[0].0 == DeclKind::Element
+            problems[0].0 == AttributeKind::Element
                 && problems[0]
                     .2
                     .starts_with("unknown field `region`; an element has `about`"),
             "{problems:?}"
         );
         assert!(
-            problems[1].0 == DeclKind::Attribute
+            problems[1].0 == AttributeKind::Attribute
                 && problems[1].2.starts_with(
-                    "unknown field `display`; an attribute has `about`, `args`, `singleton`, `host`"
+                    "unknown field `placement`; an attribute has `about`, `args`, `singleton`, `host`"
                 ),
             "{problems:?}"
         );
@@ -2381,7 +2381,7 @@ mod tests {
         );
         assert!(problems[3].2.starts_with("`singleton`:"), "{problems:?}");
         assert!(
-            problems[4].0 == DeclKind::Constructor
+            problems[4].0 == AttributeKind::Constructor
                 && problems[4]
                     .2
                     .starts_with("unknown field `singleton`; a constructor has"),
@@ -2401,7 +2401,7 @@ mod tests {
         };
         assert!(b.classify(&name("item")).is_err());
         assert!(b.classify(&name("sketch.item")).is_err());
-        assert!(b.declaration(&name("item")).is_none());
+        assert!(b.element(&name("item")).is_none());
     }
 
     #[test]
@@ -2697,7 +2697,7 @@ mod tests {
         let b = Bindings::default();
         assert_eq!(
             b.classify_attribute(&name("meta")),
-            Ok(ElementKind::Declaration(DeclKind::Meta))
+            Ok(ElementKind::Attribute(AttributeKind::Meta))
         );
         assert_eq!(b.classify(&name("link")), Ok(ElementKind::Link));
         assert!(b.classify(&name("layers")).is_err());
@@ -2741,7 +2741,7 @@ mod tests {
             bindings.classify(&name("doc.icon")),
             Ok(ElementKind::Custom("doc.icon".to_string()))
         );
-        assert!(bindings.declaration(&name("doc.icon")).is_some());
+        assert!(bindings.element(&name("doc.icon")).is_some());
     }
 
     /// Unlike `deck` in
@@ -2781,7 +2781,7 @@ mod tests {
             tomet_ast_parser::parse_document("::kind(writ)\n\n@layers()\n").expect("document parses");
         let bound = Bindings::for_document(&doc, builtin_doc_vocabularies());
         let decl = bound
-            .declaration(&name("doc.icon"))
+            .element(&name("doc.icon"))
             .expect("doc.icon has a declaration");
         assert_eq!(decl.positional_keys(), vec!["name".to_string()]);
         assert!(decl.param("name").is_some_and(|p| p.required));
@@ -2925,7 +2925,7 @@ mod tests {
             r#"catasto.upstream(commonfiles, path: ".editorconfig")"#,
         )
         .unwrap();
-        let read = v.read_call(&call).unwrap();
+        let read = v.read_constructor(&call).unwrap();
         assert_eq!(read.name, "upstream");
         assert_eq!(read.get("name"), Some(&text("commonfiles")));
         assert_eq!(read.get("path"), Some(&text(".editorconfig")));
@@ -2942,7 +2942,7 @@ mod tests {
             r#"catasto.git("https://github.com/tomet-lang/commonfiles.git")"#,
         )
         .unwrap();
-        let git_read = read_call(&git_call, &v).unwrap();
+        let git_read = read_constructor(&git_call, &v).unwrap();
         assert_eq!(git_read.name, "git");
         assert_eq!(
             git_read.get("url"),
@@ -2956,7 +2956,7 @@ mod tests {
             r#"catasto.git("https://github.com/tomet-lang/commonfiles.git", rev: v1, root: base)"#,
         )
         .unwrap();
-        let git_full_read = v.read_call(&git_full).unwrap();
+        let git_full_read = v.read_constructor(&git_full).unwrap();
         assert_eq!(git_full_read.get("rev"), Some(&text("v1")));
         assert_eq!(git_full_read.get("root"), Some(&text("base")));
 
@@ -2993,7 +2993,7 @@ mod tests {
             ),
         ] {
             let val = tomet_ast_parser::parse_value(src).unwrap();
-            let err = v.read_call(&val).unwrap_err();
+            let err = v.read_constructor(&val).unwrap_err();
             assert_eq!(err.to_string(), expected, "{src}");
         }
     }

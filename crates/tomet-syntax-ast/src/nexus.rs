@@ -96,7 +96,7 @@ pub struct Id(pub String);
 ///
 /// This is placement, not shape. Which shape an element is *allowed* to
 /// take is a vocabulary question, answered by `tomet-semantics`'
-/// `required_shape` and checked against this field by `shape_mismatch`.
+/// `required_placement` and checked against this field by `placement_mismatch`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub enum Placement {
@@ -223,7 +223,7 @@ pub struct Data {
 /// carried by [`Name`]'s namespace. Two other axes would carry no
 /// information: `<T>` vs `@name` (official vs user-defined, but both
 /// classified through the same arm) and `#name` vs `@name` (shape, which
-/// `tomet-semantics`' `required_shape` already knew). `#(id)` is not a second
+/// `tomet-semantics`' `required_placement` already knew). `#(id)` is not a second
 /// sigil either: it is [`Element::id`], a slot in the element's own groups.
 ///
 /// A node that has no name of its own, a plain list item, is not an element at all.

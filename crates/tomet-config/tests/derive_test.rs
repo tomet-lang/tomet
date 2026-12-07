@@ -135,13 +135,13 @@ fn test_all_config_specs_coverage() {
         format_group
             .entries
             .iter()
-            .any(|e| e.key == "map.collapse_closing_parens")
+            .any(|e| e.key == "tuple.collapse_closing_parens")
     );
     assert!(
         format_group
             .entries
             .iter()
-            .any(|e| e.key == "map.multiline_comma")
+            .any(|e| e.key == "tuple.multiline_comma")
     );
 
     let meta_group = specs.iter().find(|g| g.name == "meta").unwrap();

@@ -46,8 +46,8 @@ fn pads(text: &str) -> Vec<usize> {
 
 fn aligned_config(max_key_width: usize) -> tomet_config::PrinterConfig {
     let mut config = tomet_config::PrinterConfig::default();
-    config.format.map_align_values = true;
-    config.format.map_max_key_width = Some(max_key_width);
+    config.format.tuple_align_values = true;
+    config.format.tuple_max_key_width = Some(max_key_width);
     config.meta.field_layout = Some(tomet_style::GroupLayout::OnePerLine);
     config
 }
@@ -60,7 +60,7 @@ fn the_printer_and_the_formatter_pad_the_same_keys_alike() {
         let config = aligned_config(max);
         for keys in KEY_LISTS {
             let body: String = keys.iter().map(|k| format!("  {k}: x\n")).collect();
-            let printed = tomet_printer::document_to_tm_with_config(
+            let printed = tomet_printer::document_to_tmt_with_config(
                 &file(&format!("::meta(\n{body})\n")),
                 &config,
             );
@@ -142,7 +142,7 @@ fn the_formatter_lays_content_out_as_the_printer_does() {
         config.format.callout_content_style = Some(layout);
         config.format.list_multiline_style_content = Some(layout);
         for src in sources {
-            let printed = tomet_printer::document_to_tm_with_config(&file(src), &config);
+            let printed = tomet_printer::document_to_tmt_with_config(&file(src), &config);
             let formatted = tomet_formatter::format_source_with_config(src, &config);
             assert_eq!(formatted, printed, "{layout:?}: {src:?}");
             // And what it wrote is stable.
@@ -168,7 +168,7 @@ fn the_formatter_spaces_a_section_as_the_printer_does() {
             tomet_style::BracketSpacing::Tight
         });
         for src in sources {
-            let printed = tomet_printer::document_to_tm_with_config(&file(src), &config);
+            let printed = tomet_printer::document_to_tmt_with_config(&file(src), &config);
             let formatted = tomet_formatter::format_source_with_config(src, &config);
             assert_eq!(formatted, printed, "padded {padded}: {src:?}");
             assert_eq!(
@@ -195,7 +195,7 @@ fn the_formatter_spaces_a_link_target_as_the_printer_does() {
             tomet_style::ColonSpacing::Spaced
         });
         for src in sources {
-            let printed = tomet_printer::document_to_tm_with_config(&file(src), &config);
+            let printed = tomet_printer::document_to_tmt_with_config(&file(src), &config);
             let formatted = tomet_formatter::format_source_with_config(src, &config);
             assert_eq!(formatted, printed, "tight {tight}: {src:?}");
             assert_eq!(
@@ -225,9 +225,9 @@ fn the_formatter_lays_the_fields_of_meta_out_as_the_printer_does() {
         for align in [false, true] {
             let mut config = tomet_config::PrinterConfig::default();
             config.meta.field_layout = Some(layout);
-            config.format.map_align_values = align;
+            config.format.tuple_align_values = align;
             for src in sources {
-                let printed = tomet_printer::document_to_tm_with_config(&file(src), &config);
+                let printed = tomet_printer::document_to_tmt_with_config(&file(src), &config);
                 let formatted = tomet_formatter::format_source_with_config(src, &config);
                 assert_eq!(formatted, printed, "{layout:?}, align {align}: {src:?}");
                 assert_eq!(

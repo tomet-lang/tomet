@@ -1,6 +1,6 @@
-//! Reading what the standard declarations say, from a [`Declaration`] or from a whole document.
+//! Reading what the standard attributes say, from a [`Attribute`] or from a whole document.
 //!
-//! One reader per thing a declaration states. The `document_*` functions are the same readers
+//! One reader per thing an attribute states. The `document_*` functions are the same readers
 //! applied to the first (or every) declaration of that name at the top of a [`Document`].
 
 use std::collections::BTreeMap;
@@ -8,22 +8,22 @@ use std::collections::BTreeMap;
 use tomet_ast::{Document, Tuple, Value};
 use tomet_tree::ValueExt;
 
-use crate::declaration::{Declaration, declarations};
-use crate::kind::DeclKind;
+use crate::attribute::{Attribute, attributes};
+use crate::kind::AttributeKind;
 use crate::profile::Profile;
 use crate::vars::{VarDecl, read_var_decls};
 
 /// The name of the kind a `::kind(...)` declares: `::kind(j.daily)` or `::kind(kind: j.daily)`.
 ///
 /// The second positional slot, the version of the kind's definition, is not part of the name.
-pub fn kind_name(declaration: &Declaration) -> Option<String> {
-    let args = declaration.args_view()?;
+pub fn kind_name(attribute: &Attribute) -> Option<String> {
+    let args = attribute.args_view()?;
     args.get("kind").and_then(text)
 }
 
 /// The version of the kind a `::kind(name, 0.1.0)` or `::kind(name, version: "0.1.0")` asks for.
-pub fn kind_version(declaration: &Declaration) -> Option<tomet_type::Version> {
-    let args = declaration.args_view()?;
+pub fn kind_version(attribute: &Attribute) -> Option<tomet_type::Version> {
+    let args = attribute.args_view()?;
     let raw = scalar_text_or_debug(args.get("version")?);
     tomet_type::Version::parse(&raw)
 }
@@ -31,36 +31,36 @@ pub fn kind_version(declaration: &Declaration) -> Option<tomet_type::Version> {
 /// The identity a `::id(...)` declares: `::id(std.config)` or `::id(id: std.config)`.
 ///
 /// `None` when it is not written as text, such as `::id($uuid())` before it is evaluated.
-pub fn id_name(declaration: &Declaration) -> Option<String> {
-    let args = declaration.args_view()?;
+pub fn id_name(attribute: &Attribute) -> Option<String> {
+    let args = attribute.args_view()?;
     args.get("id").and_then(text)
 }
 
 /// The kind of document a `::blueprint(X)` or `::blueprint(target: X)` is for.
-pub fn blueprint_target(declaration: &Declaration) -> Option<String> {
-    let args = declaration.args_view()?;
+pub fn blueprint_target(attribute: &Attribute) -> Option<String> {
+    let args = attribute.args_view()?;
     args.get("target").and_then(text)
 }
 
 /// The name a `::dictionary(tomet)` or `::dictionary(name: tomet)` gives its dictionary; a term is mentioned
 /// through it (`@term(tomet#vault-config)`).
-pub fn dictionary_name(declaration: &Declaration) -> Option<String> {
-    let args = declaration.args_view()?;
+pub fn dictionary_name(attribute: &Attribute) -> Option<String> {
+    let args = attribute.args_view()?;
     args.get("name").and_then(text)
 }
 
 /// The namespace a `::vocabulary(ns)` gives its vocabulary.
-pub fn vocabulary_namespace(declaration: &Declaration) -> Option<String> {
-    let args = declaration.args_view()?;
+pub fn vocabulary_namespace(attribute: &Attribute) -> Option<String> {
+    let args = attribute.args_view()?;
     args.get("namespace").and_then(text)
 }
 
 /// The version a vocabulary declares in its `::vocabulary(ns, version: "0.1.0")` header.
-pub fn vocabulary_version(declaration: &Declaration) -> Option<tomet_type::Version> {
-    if !declaration.is_own_header() {
+pub fn vocabulary_version(attribute: &Attribute) -> Option<tomet_type::Version> {
+    if !attribute.is_own_header() {
         return None;
     }
-    let args = declaration.args.as_ref()?;
+    let args = attribute.args.as_ref()?;
     let raw = scalar_text_or_debug(args.get("version")?);
     tomet_type::Version::parse(&raw)
 }
@@ -68,11 +68,11 @@ pub fn vocabulary_version(declaration: &Declaration) -> Option<tomet_type::Versi
 /// The `@file(...)` values a registration `::vocabulary(@file(...), ...)` holds, in the order written.
 ///
 /// Empty for a vocabulary document's own header (`::vocabulary(ns, version: "0.1.0")`).
-pub fn vocabulary_files(declaration: &Declaration) -> Vec<Value> {
-    if declaration.is_own_header() {
+pub fn vocabulary_files(attribute: &Attribute) -> Vec<Value> {
+    if attribute.is_own_header() {
         return Vec::new();
     }
-    match &declaration.args {
+    match &attribute.args {
         Some(tuple) => tuple.unnamed().cloned().collect(),
         None => Vec::new(),
     }
@@ -85,8 +85,8 @@ pub fn vocabulary_files(declaration: &Declaration) -> Vec<Value> {
 /// There is no slot to bind the arguments to, so they arrive as the reader left them: a tuple of unnamed
 /// entries (or one entry). An entry written `key: value` is not a bare name; its key
 /// is returned, so that it is reported like any other name that is not a profile.
-pub fn profile_names(declaration: &Declaration) -> Vec<String> {
-    match declaration.args_view() {
+pub fn profile_names(attribute: &Attribute) -> Vec<String> {
+    match attribute.args_view() {
         None => Vec::new(),
         Some(view) => view
             .entries()
@@ -102,16 +102,16 @@ pub fn profile_names(declaration: &Declaration) -> Vec<String> {
 }
 
 /// The version a `::version(...)` declares, as written: `::version(1.10)` is `"1.10"`, not `"1.1"`.
-pub fn version_string(declaration: &Declaration) -> Option<String> {
-    let args = declaration.args_view()?;
+pub fn version_string(attribute: &Attribute) -> Option<String> {
+    let args = attribute.args_view()?;
     args.get("version").map(scalar_text_or_debug)
 }
 
 /// What a `::meta(...)` states: the map of its fields. `::meta()` states none, and is an empty map
-/// rather than nothing. `None` when the declaration is not written as entries
-/// ([`check_declarations`](crate::check_declarations) says so).
-pub fn meta(declaration: &Declaration) -> Option<Value> {
-    declaration
+/// rather than nothing. `None` when the attribute is not written as entries
+/// ([`check_attributes`](crate::check_attributes) says so).
+pub fn meta(attribute: &Attribute) -> Option<Value> {
+    attribute
         .entries()
         .ok()
         .map(|entries| Value::Tuple(Tuple::from_named(entries)))
@@ -124,32 +124,32 @@ pub fn meta(declaration: &Declaration) -> Option<Value> {
 /// refusing it is `tomet check`'s business and not a reader's; whoever calls the macro finds out
 /// it cannot.
 /// `::macro(gh: "...")` defines one and `::macro(gh: "...", n: "...")` defines several (see
-/// [`Declaration::entries`]).
-pub fn macros(declaration: &Declaration) -> Vec<(String, Value)> {
-    entries(declaration)
+/// [`Attribute::entries`]).
+pub fn macros(attribute: &Attribute) -> Vec<(String, Value)> {
+    entries(attribute)
 }
 
-/// The `(name, value)` entries of a declaration, as [`Declaration::entries`] reads them. Empty for
-/// `::name()`, and for a declaration that is not written as entries.
-pub(crate) fn entries(declaration: &Declaration) -> Vec<(String, Value)> {
-    declaration.entries().unwrap_or_default()
+/// The `(name, value)` entries of an attribute, as [`Attribute::entries`] reads them. Empty for
+/// `::name()`, and for an attribute that is not written as entries.
+pub(crate) fn entries(attribute: &Attribute) -> Vec<(String, Value)> {
+    attribute.entries().unwrap_or_default()
 }
 
-fn first<B>(doc: &Document<B>, kind: DeclKind) -> Option<Declaration> {
-    declarations(doc)
+fn first<B>(doc: &Document<B>, kind: AttributeKind) -> Option<Attribute> {
+    attributes(doc)
         .into_iter()
         .find(|found| found.kind == kind)
-        .map(|found| found.declaration)
+        .map(|found| found.attribute)
 }
 
 /// The profiles this document promises with its first `::profile(...)`, each once, in the order written. A name
-/// that is not a profile is left out here and reported by [`check_declarations`](crate::check_declarations).
+/// that is not a profile is left out here and reported by [`check_attributes`](crate::check_attributes).
 pub fn document_profiles<B>(doc: &Document<B>) -> Vec<Profile> {
-    let Some(declaration) = first(doc, DeclKind::Profile) else {
+    let Some(attribute) = first(doc, AttributeKind::Profile) else {
         return Vec::new();
     };
     let mut profiles = Vec::new();
-    for name in profile_names(&declaration) {
+    for name in profile_names(&attribute) {
         if let Some(profile) = Profile::from_name(&name)
             && !profiles.contains(&profile)
         {
@@ -161,22 +161,22 @@ pub fn document_profiles<B>(doc: &Document<B>) -> Vec<Profile> {
 
 /// The kind this document declares with its first `::kind(...)`.
 pub fn document_kind<B>(doc: &Document<B>) -> Option<String> {
-    kind_name(&first(doc, DeclKind::Kind)?)
+    kind_name(&first(doc, AttributeKind::Kind)?)
 }
 
 /// The version of the kind this document asks for with its first `::kind(...)`.
 pub fn document_kind_version<B>(doc: &Document<B>) -> Option<tomet_type::Version> {
-    kind_version(&first(doc, DeclKind::Kind)?)
+    kind_version(&first(doc, AttributeKind::Kind)?)
 }
 
 /// The identity this document declares with its first `::id(...)`.
 pub fn document_id<B>(doc: &Document<B>) -> Option<String> {
-    id_name(&first(doc, DeclKind::Id)?)
+    id_name(&first(doc, AttributeKind::Id)?)
 }
 
 /// The kind a blueprint document is for; `None` for a document that is not a blueprint.
 pub fn document_blueprint<B>(doc: &Document<B>) -> Option<String> {
-    blueprint_target(&first(doc, DeclKind::Blueprint)?)
+    blueprint_target(&first(doc, AttributeKind::Blueprint)?)
 }
 
 /// Whether this document is a blueprint: it says so itself with `::kind(blueprint)`, or it is the
@@ -190,59 +190,59 @@ pub fn is_blueprint<B>(doc: &Document<B>) -> bool {
 /// document that is not one. A registration (`::dictionary(tomet: @file(...))`) does not make the
 /// document that writes it a dictionary.
 pub fn document_dictionary<B>(doc: &Document<B>) -> Option<String> {
-    let header = declarations(doc)
+    let header = attributes(doc)
         .into_iter()
-        .find(|found| found.kind == DeclKind::Dictionary && found.declaration.is_own_header())?;
-    dictionary_name(&header.declaration)
+        .find(|found| found.kind == AttributeKind::Dictionary && found.attribute.is_own_header())?;
+    dictionary_name(&header.attribute)
 }
 
 /// The namespace of the vocabulary a document is, from its `::vocabulary(ns)` header; `None` for a
 /// document that is not one. A registration (`::vocabulary(@file(...))`) does not make the
 /// document that writes it a vocabulary.
 pub fn document_vocabulary<B>(doc: &Document<B>) -> Option<String> {
-    let header = declarations(doc)
+    let header = attributes(doc)
         .into_iter()
-        .find(|found| found.kind == DeclKind::Vocabulary && found.declaration.is_own_header())?;
-    vocabulary_namespace(&header.declaration)
+        .find(|found| found.kind == AttributeKind::Vocabulary && found.attribute.is_own_header())?;
+    vocabulary_namespace(&header.attribute)
 }
 
 /// The version of the vocabulary a document is, from its `::vocabulary(ns, version: "0.1.0")` header;
 /// `None` when the document is not a vocabulary or does not declare a version.
 pub fn document_vocabulary_version<B>(doc: &Document<B>) -> Option<tomet_type::Version> {
-    let header = declarations(doc)
+    let header = attributes(doc)
         .into_iter()
-        .find(|found| found.kind == DeclKind::Vocabulary && found.declaration.is_own_header())?;
-    vocabulary_version(&header.declaration)
+        .find(|found| found.kind == AttributeKind::Vocabulary && found.attribute.is_own_header())?;
+    vocabulary_version(&header.attribute)
 }
 
-/// Every `@file(...)` entry from registration `::vocabulary(...)` declarations in the document,
+/// Every `@file(...)` entry from registration `::vocabulary(...)` attributes in the document,
 /// in the order written.
 pub fn document_vocabulary_entries<B>(doc: &Document<B>) -> Vec<Value> {
-    declarations(doc)
+    attributes(doc)
         .into_iter()
-        .filter(|found| found.kind == DeclKind::Vocabulary && !found.declaration.is_own_header())
-        .flat_map(|found| vocabulary_files(&found.declaration))
+        .filter(|found| found.kind == AttributeKind::Vocabulary && !found.attribute.is_own_header())
+        .flat_map(|found| vocabulary_files(&found.attribute))
         .collect()
 }
 
 /// The language version this document declares, as written.
 pub fn document_version<B>(doc: &Document<B>) -> Option<String> {
-    version_string(&first(doc, DeclKind::Version)?)
+    version_string(&first(doc, AttributeKind::Version)?)
 }
 
 /// The fields of the document's first `::meta(...)`: a map, empty for `::meta()`. Only the first is
 /// read: `::meta` is written once.
 pub fn document_meta<B>(doc: &Document<B>) -> Option<Value> {
-    meta(&first(doc, DeclKind::Meta)?)
+    meta(&first(doc, AttributeKind::Meta)?)
 }
 
-/// The `(name, value)` entries of every declaration of `kind` in the document, in the order first
+/// The `(name, value)` entries of every attribute of `kind` in the document, in the order first
 /// written (`::field(created: ...)`, `::blueprint(writ: ...)`). An entry written twice is the later one.
 /// Empty when the document does not write it.
-pub fn document_entries<B>(doc: &Document<B>, kind: DeclKind) -> Vec<(String, Value)> {
+pub fn document_entries<B>(doc: &Document<B>, kind: AttributeKind) -> Vec<(String, Value)> {
     let mut merged = Vec::new();
-    for found in declarations(doc).iter().filter(|found| found.kind == kind) {
-        merge_entries(&mut merged, entries(&found.declaration));
+    for found in attributes(doc).iter().filter(|found| found.kind == kind) {
+        merge_entries(&mut merged, entries(&found.attribute));
     }
     merged
 }
@@ -260,23 +260,23 @@ fn merge_entries(into: &mut Vec<(String, Value)>, more: Vec<(String, Value)>) {
 /// Every macro the document defines, in the order written; a name defined twice appears twice,
 /// and the later one is the one that stands.
 pub fn document_macros<B>(doc: &Document<B>) -> Vec<(String, Value)> {
-    declarations(doc)
+    attributes(doc)
         .iter()
-        .filter(|found| found.kind == DeclKind::Macro)
-        .flat_map(|found| macros(&found.declaration))
+        .filter(|found| found.kind == AttributeKind::Macro)
+        .flat_map(|found| macros(&found.attribute))
         .collect()
 }
 
 /// Every variable the document declares that can be read, by name. A name declared twice is the later
-/// declaration. An entry that is not a declaration is left out; `tomet check` says why.
+/// attribute. An entry that is not an attribute is left out; `tomet check` says why.
 pub fn document_vars<B>(doc: &Document<B>) -> Vec<(String, VarDecl)> {
     let mut vars: Vec<(String, VarDecl)> = Vec::new();
     let mut index: BTreeMap<String, usize> = BTreeMap::new();
-    for found in declarations(doc)
+    for found in attributes(doc)
         .iter()
-        .filter(|found| found.kind == DeclKind::Var)
+        .filter(|found| found.kind == AttributeKind::Var)
     {
-        for (name, decl) in read_var_decls(&found.declaration) {
+        for (name, decl) in read_var_decls(&found.attribute) {
             let Ok(decl) = decl else { continue };
             match index.get(&name) {
                 Some(&i) => vars[i].1 = decl,
@@ -346,8 +346,8 @@ mod tests {
     fn the_names_of_a_profile_declaration_come_back_as_written() {
         let names = |src: &str| {
             let doc = parse(src);
-            let found = declarations(&doc);
-            profile_names(&found[0].declaration)
+            let found = attributes(&doc);
+            profile_names(&found[0].attribute)
         };
         assert_eq!(names("::profile(oneline, pure)\n"), ["oneline", "pure"]);
         assert_eq!(names("::profile(7)\n"), ["7"]);
@@ -402,7 +402,7 @@ mod tests {
             Some("note")
         );
         assert_eq!(document_kind(&parse("::meta(id: x)\n")), None);
-        // written as an element it is not a declaration
+        // written as an element it is not an attribute
         assert_eq!(document_kind(&parse("@kind(config)\n")), None);
     }
 

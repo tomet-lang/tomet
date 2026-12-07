@@ -2,26 +2,26 @@
 //!
 //! Extracts structural schemas (required meta keys, required sections, and section-level
 //! `::rule` constraints) from `.tmt` blueprint documents (`::kind(blueprint)`), as well as
-//! [`CtmtBlueprintSchema`] schemas (header attributes, fixed/dynamic map keys, [`SeatSpec`]
+//! [`CtmtBlueprintSchema`] schemas (header attributes, fixed/dynamic map keys, [`SlotSpec`]
 //! type constraints, constructors, and `enum(...)` unions) from `.blueprint.ctmt` documents,
 //! and validates target documents for conformance.
 
 pub mod ctmt;
-pub mod seat;
+pub mod slot;
 
 pub use ctmt::{
     CtmtBlueprintSchema, HeaderAttrSchema, MapEntrySchema, MapSchema, TupleSchema, ValueSchema,
     extract_ctmt_blueprint_schema, validate_ctmt_against_blueprint, validate_ctmt_against_schema,
     validate_ctmt_blueprint,
 };
-pub use seat::{EnumVariant, SeatSpec, SeatType};
+pub use slot::{EnumVariant, SlotSpec, SlotType};
 
 use std::collections::HashMap;
 
 use tomet_ast::{Block, Connect, ElementView, Document, Inline, Section, Value};
 use tomet_scalar::Scalar;
-use tomet_semantics::DeclKind;
-use tomet_semantics::{Bindings, ElementKind, classify_declaration_lenient, classify_std_lenient};
+use tomet_semantics::AttributeKind;
+use tomet_semantics::{Bindings, ElementKind, classify_attribute_lenient, classify_std_lenient};
 use tomet_span::Span;
 use tomet_tree::{ValueExt, for_each_top_level_element};
 use tomet_type::Type;
@@ -55,14 +55,14 @@ pub struct RequiredSection {
     pub rules: Vec<RuleArgs>,
 }
 
-fn find_type_seat(val: &Value) -> Option<&tomet_ast::TypeSlot> {
+fn find_type_slot(val: &Value) -> Option<&tomet_ast::TypeSlot> {
     match val {
         Value::TypeSlot(seat) => Some(seat),
         _ => None,
     }
 }
 
-fn evaluate_type_seat(seat: &tomet_ast::TypeSlot) -> Option<Type> {
+fn evaluate_type_slot(seat: &tomet_ast::TypeSlot) -> Option<Type> {
     let cx = tomet_expr::EvalContext {
         resolver: &tomet_expr::NoResolver,
         self_doc: tomet_expr::DocRef(String::new()),
@@ -85,8 +85,8 @@ pub fn extract_blueprint_schema(blueprint: &Document) -> Option<BlueprintSchema>
 
     for declaration in &blueprint.header {
         let span = declaration.span;
-        match classify_declaration_lenient(declaration) {
-            ElementKind::Declaration(DeclKind::Blueprint) => {
+        match classify_attribute_lenient(declaration) {
+            ElementKind::Attribute(AttributeKind::Blueprint) => {
                 found_blueprint = true;
                 if let Some(args) = &declaration.data.args {
                     if let Some(target) = args
@@ -100,25 +100,25 @@ pub fn extract_blueprint_schema(blueprint: &Document) -> Option<BlueprintSchema>
                     }
                 }
             }
-            ElementKind::Declaration(DeclKind::Id) => {
-                let norm_args = tomet_semantics::declaration_args_view(declaration);
+            ElementKind::Attribute(AttributeKind::Id) => {
+                let norm_args = tomet_semantics::attribute_args_view(declaration);
                 let seat = norm_args
                     .as_ref()
                     .and_then(|args| args.get("id"))
-                    .and_then(find_type_seat);
-                let expected_type = seat.and_then(evaluate_type_seat);
+                    .and_then(find_type_slot);
+                let expected_type = seat.and_then(evaluate_type_slot);
                 required_meta_keys.push(RequiredMetaKey {
                     key: "id".to_string(),
                     span,
                     expected_type,
                 });
             }
-            ElementKind::Declaration(DeclKind::Meta) => {
+            ElementKind::Attribute(AttributeKind::Meta) => {
                 if let Some(Value::Tuple(entries)) =
-                    tomet_semantics::data::declaration_entries(declaration)
+                    tomet_semantics::data::attribute_entries(declaration)
                 {
                     for (k, v) in entries.named() {
-                        let expected_type = find_type_seat(v).and_then(evaluate_type_seat);
+                        let expected_type = find_type_slot(v).and_then(evaluate_type_slot);
                         required_meta_keys.push(RequiredMetaKey {
                             key: k.to_string(),
                             span,
@@ -191,16 +191,16 @@ pub fn validate_against_schema(
     let mut doc_meta_span = doc_span;
 
     for declaration in &doc.header {
-        match classify_declaration_lenient(declaration) {
-            ElementKind::Declaration(DeclKind::Id) => {
-                let norm_args = tomet_semantics::declaration_args_view(declaration);
+        match classify_attribute_lenient(declaration) {
+            ElementKind::Attribute(AttributeKind::Id) => {
+                let norm_args = tomet_semantics::attribute_args_view(declaration);
                 let val = norm_args.as_ref().and_then(|args| args.get("id")).cloned();
                 doc_fields.insert("id".to_string(), (val, declaration.span));
             }
-            ElementKind::Declaration(DeclKind::Meta) => {
+            ElementKind::Attribute(AttributeKind::Meta) => {
                 doc_meta_span = declaration.span;
                 if let Some(Value::Tuple(entries)) =
-                    tomet_semantics::data::declaration_entries(declaration)
+                    tomet_semantics::data::attribute_entries(declaration)
                 {
                     for (k, v) in entries.into_named() {
                         doc_fields.insert(k, (Some(v), declaration.span));
@@ -467,7 +467,7 @@ mod tests {
     }
 
     #[test]
-    fn schema_extracts_expected_types_from_type_seats() {
+    fn schema_extracts_expected_types_from_type_slots() {
         let blueprint = parse(
             "::blueprint(task)\n::id(<$uuid(default: auto)>)\n::meta(count: <$int>, tag: raw)\n\n=[ Body ]\n",
         );
@@ -533,7 +533,7 @@ mod tests {
     }
 
     #[test]
-    fn reports_missing_id_and_meta_key_with_type_seats() {
+    fn reports_missing_id_and_meta_key_with_type_slots() {
         let blueprint =
             parse("::blueprint(task)\n::id(<$uuid>)\n::meta(count: <$int>)\n\n=[ Body ]\n");
         let doc = parse("::kind(task)\n\n=[ Body ]\n");

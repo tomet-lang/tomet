@@ -2,8 +2,8 @@
 
 use tomet_ast::{Attribute, Document, Tuple, Value};
 use tomet_scalar::Scalar;
-use tomet_semantics::DeclKind;
-use tomet_semantics::{ElementKind, classify_declaration_lenient};
+use tomet_semantics::AttributeKind;
+use tomet_semantics::{ElementKind, classify_attribute_lenient};
 use tomet_tree::{DataExt, attribute_new, for_each_attribute_mut};
 
 /// Promotes a property `prop_key` from a declaration matching `source_filter` into a new top-level
@@ -80,7 +80,7 @@ pub fn promote_meta_id_to_id(doc: &mut Document) -> bool {
         .map_or(0, |index| index + 1);
     promote_prop_to_directive(
         doc,
-        |d| classify_declaration_lenient(d) == ElementKind::Declaration(DeclKind::Meta),
+        |d| classify_attribute_lenient(d) == ElementKind::Attribute(AttributeKind::Meta),
         "id",
         "id",
         Some(after_preamble),
@@ -91,7 +91,7 @@ pub fn promote_meta_id_to_id(doc: &mut Document) -> bool {
 pub fn promote_meta_type_to_kind(doc: &mut Document) -> bool {
     promote_prop_to_directive(
         doc,
-        |d| classify_declaration_lenient(d) == ElementKind::Declaration(DeclKind::Meta),
+        |d| classify_attribute_lenient(d) == ElementKind::Attribute(AttributeKind::Meta),
         "type",
         "kind",
         None,

@@ -8,7 +8,7 @@ mod links;
 mod preamble;
 mod rules;
 mod standalone;
-mod type_seats;
+mod type_slots;
 mod typed_arguments;
 mod versions;
 mod warnings;
@@ -25,7 +25,7 @@ fn parse(source: &str) -> Document {
 /// `validate_document`, so the assertions stay about `::rule` alone --
 /// nesting a block-shaped element (`@card`/`@heading`) inside another
 /// element's `[content]` also trips the unrelated, pre-existing
-/// `ShapeMismatch` check (inline position vs. block-required kind),
+/// `PlacementMismatch` check (inline position vs. block-required kind),
 /// which is real but has nothing to do with what these tests check.
 fn rule_errors(doc: &Document, bindings: &Bindings) -> Vec<Diagnostic> {
     let mut errors = Vec::new();

@@ -307,7 +307,7 @@ const CASES: &[Case] = &[
         None,
         "パーサーは種類を知らずに `\\` を解釈するので、既に解析済みの\
          どんな `Block::Element`（水平線など）も同じように畳み込める。\
-         ただし `hr` は `required_shape` が常に `Block` なので、\
+         ただし `hr` は `required_placement` が常に `Block` なので、\
          `tomet check` の `shape_mismatch` に引っかかる -- 稀にしか\
          起きない、明示的な誤用でしかない",
         "text\n\n---\n\\joined\n",
@@ -635,7 +635,7 @@ const CASES: &[Case] = &[
          ::format(table: (max_col_width: 50))\n::field(created: (type: datetime))\n\
          ::workspace(ignore: (\"a\"))\n::export(type: commonmark)\n::blueprint(b: \"b.tmt\")\n\
          ::vocabulary(@file(v.tmt))\n::dictionary(d: \"d.tmt\")\n::migration(m: 1)\n\
-         ::element(card: (display: block))\n",
+         ::element(card: (placement: block))\n",
     ),
     case(
         None,

@@ -775,8 +775,8 @@ fn named_interp(name: &str, value: Expr) -> Expr {
 /// Renders a [`CtmtBlueprintSpec`] into a deterministically formatted `.blueprint.ctmt` string.
 pub fn render(spec: &CtmtBlueprintSpec, config: &PrinterConfig) -> String {
     let mut out = String::new();
-    let blank_between = config.format.declaration_blank_between.unwrap_or(false);
-    let blank_after = config.format.declaration_blank_after.unwrap_or(true);
+    let blank_between = config.format.attribute_blank_between.unwrap_or(false);
+    let blank_after = config.format.attribute_blank_after.unwrap_or(true);
 
     let mut header_lines = Vec::new();
     header_lines.push(format!("::kind({})", render_decl_arg("blueprint")));

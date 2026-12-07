@@ -1,5 +1,5 @@
 //! Formatting optional line-ending and trailing commas in multi-line `(...)`, `{...}`, and
-//! `name { ... }` groups according to `map.multiline_comma`.
+//! `name { ... }` groups according to `tuple.multiline_comma`.
 
 use tomet_ast_parser::{parse_data_document, parse_document};
 use tomet_config::PrinterConfig;
@@ -8,11 +8,11 @@ use tomet_cst_parser::{parse_cst, parse_cst_data_file};
 use tomet_style::MultilineComma;
 
 use crate::clean::collect_raw_spans;
-use crate::edit::{Edit, apply_keeping, is_formattable_map_group};
+use crate::edit::{Edit, apply_keeping, is_formattable_tuple_group};
 
 /// Formats optional line-ending and trailing commas in multi-line `(...)` (`K::ARGS`),
 /// `{...}` (`K::META`), and `name { ... }` (`K::SCOPE`) groups in a `.tmt` document
-/// according to `map.multiline_comma` (`never`, `between`, or `always`). Unset, `src` is returned
+/// according to `tuple.multiline_comma` (`never`, `between`, or `always`). Unset, `src` is returned
 /// unchanged.
 ///
 /// Only groups that span multiple lines (at least one direct newline inside the delimiters) and
@@ -43,7 +43,7 @@ fn format_multiline_commas_with<T, E>(
 where
     T: PartialEq,
 {
-    let Some(style) = config.format.map_multiline_comma else {
+    let Some(style) = config.format.tuple_multiline_comma else {
         return src.to_string();
     };
     let Ok(doc) = parse_ast_fn(src) else {
@@ -57,7 +57,7 @@ where
     let mut edits = Vec::new();
     for node in root.descendants() {
         if !matches!(node.kind(), K::ARGS | K::META | K::SCOPE)
-            || !is_formattable_map_group(&node)
+            || !is_formattable_tuple_group(&node)
         {
             continue;
         }
@@ -219,7 +219,7 @@ mod tests {
     fn formatted(style: MultilineComma, src: &str) -> String {
         let config = PrinterConfig {
             format: FormatConfig {
-                map_multiline_comma: Some(style),
+                tuple_multiline_comma: Some(style),
                 ..Default::default()
             },
             ..Default::default()
@@ -469,7 +469,7 @@ $fn(
         let invalid = "::meta(\n  a: 1\n  b: 2\n";
         let config = PrinterConfig {
             format: FormatConfig {
-                map_multiline_comma: Some(MultilineComma::Always),
+                tuple_multiline_comma: Some(MultilineComma::Always),
                 ..Default::default()
             },
             ..Default::default()
@@ -530,7 +530,7 @@ book {
         let format_data = |style: MultilineComma, input: &str| {
             let config = PrinterConfig {
                 format: FormatConfig {
-                    map_multiline_comma: Some(style),
+                    tuple_multiline_comma: Some(style),
                     ..Default::default()
                 },
                 ..Default::default()

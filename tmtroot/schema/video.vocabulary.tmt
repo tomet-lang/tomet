@@ -2,7 +2,7 @@
 ::vocabulary(video, version: "0.1.0")
 ::element(
   timestamp: (
-    display: block
+    placement: block
     about: | 動画の一点についてのメモ。`[content]` が本文。
            | @file(docs/examples/video.memo.tmt) が使い方の見本。
     args: (

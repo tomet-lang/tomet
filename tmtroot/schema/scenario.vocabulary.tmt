@@ -2,7 +2,7 @@
 ::vocabulary(scenario, version: "0.1.0")
 ::element(
   line: (
-    display: block
+    placement: block
     about: | 台詞ひとつ。`[content]` が台詞。
            | @file(docs/examples/scenario.tmt) が使い方の見本。
     args: (

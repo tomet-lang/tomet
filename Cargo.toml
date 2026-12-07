@@ -39,7 +39,7 @@ members = [
   "crates/tomet-semantics-expr",
   "crates/tomet-semantics-address",
   "crates/tomet-semantics-core",
-  "crates/tomet-semantics-declaration",
+  "crates/tomet-semantics-attribute",
 
   #= Validator -- core, rule, blueprint, facade
   "crates/tomet-validator-core",
@@ -152,7 +152,7 @@ tomet-tree       = { path = "crates/tomet-syntax-tree", version = "0.5.0" }
 #--- Semantics ---
 cotomet-eval         = { path = "crates/cotomet-eval", version = "0.5.0" }
 tomet-address        = { path = "crates/tomet-semantics-address", version = "0.5.0" }
-tomet-declaration    = { path = "crates/tomet-semantics-declaration", version = "0.5.0" }
+tomet-attribute    = { path = "crates/tomet-semantics-attribute", version = "0.5.0" }
 tomet-eval           = { path = "crates/tomet-eval", version = "0.5.0" }
 tomet-expr           = { path = "crates/tomet-semantics-expr", version = "0.5.0" }
 tomet-semantics      = { path = "crates/tomet-semantics", version = "0.5.0" }

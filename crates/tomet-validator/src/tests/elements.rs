@@ -33,7 +33,7 @@ fn deck_with_content_allow() -> Bindings {
 
 ::element(
   list: (
-    display: block
+    placement: block
     // `entry` resolves bare here (the document's own `::kind(deck)`), which
     // `Bindings::classify` normalizes to `deck.entry` even though it's
     // written bare -- same pre-existing quirk `check_one_rule`'s own doc
@@ -43,7 +43,7 @@ fn deck_with_content_allow() -> Bindings {
     about: | カードの一覧。
   )
   entry: (
-    display: block
+    placement: block
     content: (allow: inline)
     about: | 一覧の一項目。
   )

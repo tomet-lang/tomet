@@ -18,8 +18,8 @@ pub fn format_data_source(src: &str) -> String {
 }
 
 /// Formats a standalone cotomet file (`.ctmt`) by applying configured `::meta` layout
-/// (`meta.always_newline`), multi-line comma style (`map.multiline_comma`), key-value alignment
-/// (`map.align_values` / `map.max_key_width`, across root entries, scopes, and tuples), and
+/// (`meta.always_newline`), multi-line comma style (`tuple.multiline_comma`), key-value alignment
+/// (`tuple.align_values` / `tuple.max_key_width`, across root entries, scopes, and tuples), and
 /// whitespace hygiene ([`format_data_source`]).
 ///
 /// Comments and string literals are preserved verbatim. A file that fails to parse or whose
@@ -250,8 +250,8 @@ mod tests {
         let src = src_owned.as_str();
         let mut config = PrinterConfig {
             format: FormatConfig {
-                map_align_values: true,
-                map_multiline_comma: Some(MultilineComma::Always),
+                tuple_align_values: true,
+                tuple_multiline_comma: Some(MultilineComma::Always),
                 ..Default::default()
             },
             ..Default::default()
@@ -294,7 +294,7 @@ longer_top: 2
         );
 
         // Switching to Never removes optional commas while keeping alignment.
-        config.format.map_multiline_comma = Some(MultilineComma::Never);
+        config.format.tuple_multiline_comma = Some(MultilineComma::Never);
         let no_commas = format_data_source_with_config(&once, &config);
         assert_eq!(
             no_commas,
@@ -360,8 +360,8 @@ book {
 ";
         let mut config = PrinterConfig {
             format: FormatConfig {
-                map_align_values: true,
-                map_multiline_comma: Some(MultilineComma::Between),
+                tuple_align_values: true,
+                tuple_multiline_comma: Some(MultilineComma::Between),
                 ..Default::default()
             },
             ..Default::default()

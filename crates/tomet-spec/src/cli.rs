@@ -14,7 +14,7 @@ use crate::util::{
 pub fn render(root: &mut Command, doc_id: &str, notice: &str, config: &PrinterConfig) -> String {
     root.build();
     let doc = document(root, doc_id, notice);
-    let printed = tomet_printer::document_to_tm_with_config(&doc, config);
+    let printed = tomet_printer::document_to_tmt_with_config(&doc, config);
     tomet_formatter::format_source_with_config(&printed, config)
 }
 

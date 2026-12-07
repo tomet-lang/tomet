@@ -53,7 +53,7 @@ impl Vault {
     pub fn findings(&self, path: &Path, doc: &Document) -> Findings {
         // The blueprint for the document's kind, if the vault declares one:
         // the one part of the check that needs the disk.
-        let blueprint = tomet_declaration::document_kind(doc)
+        let blueprint = tomet_attribute::document_kind(doc)
             .filter(|kind| kind != "blueprint")
             .and_then(|kind| {
                 tomet_workspace::blueprint::find_blueprint(&self.root, &kind, &self.config)
@@ -66,7 +66,7 @@ impl Vault {
         // is the one check that needs the path: the validator cannot tell a
         // vault config from any other document by what is in it.
         if !may_set_vault_only(path, doc, self.config.workspace.folder_entry()) {
-            tomet_validator::check_vault_only_declarations(doc, &mut diagnostics);
+            tomet_validator::check_vault_only_attributes(doc, &mut diagnostics);
         }
 
         // The vault config names the Folder entry file, and what it names must be a file name.
@@ -91,7 +91,7 @@ impl Vault {
         // A blueprint is written to be filled in: a variable with no default has
         // no value until the document is created from it, and that is not a
         // mistake there.
-        if tomet_declaration::document_kind(doc).as_deref() == Some("blueprint") {
+        if tomet_attribute::document_kind(doc).as_deref() == Some("blueprint") {
             unresolved.retain(|u| !u.awaits_input);
         }
 
@@ -129,7 +129,7 @@ fn may_set_vault_only(path: &Path, doc: &Document, entry: &str) -> bool {
     if name == Some(tomet_load_config::VAULT_CONFIG_FILE) {
         return true;
     }
-    name != Some(entry) && tomet_declaration::document_kind(doc).as_deref() == Some("config")
+    name != Some(entry) && tomet_attribute::document_kind(doc).as_deref() == Some("config")
 }
 
 /// The report on `workspace.folder.entry` in the vault config `doc`, when it is not a bare file
@@ -138,12 +138,12 @@ fn folder_entry_problem(doc: &Document) -> Option<tomet_validator::Diagnostic> {
     let reason = tomet_config::Config::from_doc(doc)
         .workspace
         .folder_entry_problem()?;
-    let span = tomet_declaration::declarations(doc)
+    let span = tomet_attribute::attributes(doc)
         .into_iter()
-        .find(|found| found.kind == tomet_declaration::DeclKind::Workspace)?
+        .find(|found| found.kind == tomet_attribute::AttributeKind::Workspace)?
         .span;
     Some(tomet_validator::Diagnostic::InvalidDefinition {
-        declaration: "workspace",
+        attribute: "workspace",
         name: "folder.entry".to_string(),
         reason: reason.to_string(),
         span,
@@ -155,39 +155,39 @@ impl Vault {
     /// registered file gives itself. A file that cannot be read or parsed is not reported here: the
     /// vault reports that once, where it loads it.
     fn registry_name_mismatches(&self, doc: &Document) -> Vec<tomet_validator::Diagnostic> {
-        use tomet_declaration::DeclKind;
+        use tomet_attribute::AttributeKind;
 
         let mut out = Vec::new();
-        for found in tomet_declaration::declarations(doc) {
+        for found in tomet_attribute::attributes(doc) {
             let declaration = match found.kind {
-                DeclKind::Blueprint => "blueprint",
-                DeclKind::Dictionary => "dictionary",
+                AttributeKind::Blueprint => "blueprint",
+                AttributeKind::Dictionary => "dictionary",
                 _ => continue,
             };
-            for (name, path) in tomet_config::registered_by(&found.declaration) {
+            for (name, path) in tomet_config::registered_by(&found.attribute) {
                 let full_path = self.root.join(&path);
                 let Some(src) = std::fs::read_to_string(&full_path).ok() else {
                     continue;
                 };
-                let declared = if found.kind == DeclKind::Blueprint
+                let declared = if found.kind == AttributeKind::Blueprint
                     && full_path.extension().and_then(|ext| ext.to_str()) == Some("ctmt")
                 {
                     tomet_ast_parser::parse_data_document(&src)
                         .ok()
-                        .and_then(|registered| tomet_declaration::document_blueprint(&registered))
+                        .and_then(|registered| tomet_attribute::document_blueprint(&registered))
                 } else {
                     let Some(registered) = tomet_ast_parser::parse_document(&src).ok() else {
                         continue;
                     };
                     match found.kind {
-                        DeclKind::Blueprint => tomet_declaration::document_blueprint(&registered),
-                        DeclKind::Dictionary => tomet_declaration::document_dictionary(&registered),
+                        AttributeKind::Blueprint => tomet_attribute::document_blueprint(&registered),
+                        AttributeKind::Dictionary => tomet_attribute::document_dictionary(&registered),
                         _ => None,
                     }
                 };
                 if declared.as_deref() != Some(name.as_str()) {
                     out.push(tomet_validator::Diagnostic::RegistryNameMismatch {
-                        declaration,
+                        attribute: declaration,
                         name,
                         declared,
                         span: found.span,

@@ -7,7 +7,7 @@
 /// a reader can rely on. The two profiles are independent of each other; a document may promise
 /// either, both, or neither.
 ///
-/// Closed on purpose, like [`DeclKind`](crate::DeclKind): a name that is not here is reported, not
+/// Closed on purpose, like [`AttributeKind`](crate::AttributeKind): a name that is not here is reported, not
 /// ignored, because a promise nobody can check is worse than none.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Profile {

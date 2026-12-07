@@ -30,7 +30,7 @@ use tomet_ast::{Tuple, Value};
 use tomet_ast_parser::parse_document;
 use tomet_config::PrinterConfig;
 use tomet_scalar::Scalar;
-use tomet_semantics::{classify_declaration_lenient, classify_std_lenient};
+use tomet_semantics::{classify_attribute_lenient, classify_std_lenient};
 
 pub mod workspace_scan;
 
@@ -421,10 +421,10 @@ pub fn document_fields(
             Value::Scalar(Scalar::Text(name.to_string())),
         );
     }
-    if let Some(kind) = tomet_declaration::document_kind(doc) {
+    if let Some(kind) = tomet_attribute::document_kind(doc) {
         fields.insert("kind".to_string(), Value::Scalar(Scalar::Text(kind)));
     }
-    if let Some(meta) = tomet_declaration::document_meta(doc) {
+    if let Some(meta) = tomet_attribute::document_meta(doc) {
         flatten_into("meta", &meta, &mut fields);
     }
 
@@ -458,9 +458,9 @@ pub fn extract_metadata(src: &str) -> BTreeMap<String, String> {
             }
         });
         tomet_tree::for_each_attribute(&doc, |declaration| {
-            if classify_declaration_lenient(declaration).as_str() == "meta"
+            if classify_attribute_lenient(declaration).as_str() == "meta"
                 && let Some(Value::Tuple(tuple)) =
-                    tomet_semantics::data::declaration_entries(declaration)
+                    tomet_semantics::data::attribute_entries(declaration)
             {
                 // `::meta(k: v)` holds the fields in its parentheses: `meta.k`.
                 for (k, v) in tuple.named() {

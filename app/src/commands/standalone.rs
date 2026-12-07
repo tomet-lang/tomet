@@ -57,7 +57,7 @@ pub(crate) fn run(file: &Path, out: Option<&Path>, freeze_fields: bool) -> Resul
         &Options { freeze_fields },
     );
 
-    let text = tomet_printer::document_to_tm_with_config(&converted.document, &vault.config);
+    let text = tomet_printer::document_to_tmt_with_config(&converted.document, &vault.config);
     // A conversion never hands back text that is not Tomet.
     if let Err(e) = tomet_ast_parser::parse_document(&text) {
         return Err(anyhow!(

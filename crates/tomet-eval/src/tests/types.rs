@@ -436,7 +436,7 @@ fn a_type_seat_admits_auto_only_for_the_kinds_that_make_a_value_up() {
     assert_eq!(
         seat("auto"),
         Err(EvalError::Message(
-            "a type seat holds a type, and `auto` is a auto".into()
+            "a type slot holds a type, and `auto` is a auto".into()
         ))
     );
 }
@@ -488,7 +488,7 @@ fn a_type_seat_holds_a_type_and_nothing_else() {
     ] {
         let err = seat(written).unwrap_err();
         assert!(
-            err.to_string().contains("a type seat holds a type"),
+            err.to_string().contains("a type slot holds a type"),
             "{written}: {err}"
         );
     }

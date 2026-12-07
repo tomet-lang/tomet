@@ -5,7 +5,7 @@ use std::fs;
 use std::path::PathBuf;
 
 use tomet_indexer::extract_metadata;
-use tomet_printer::document_to_tm;
+use tomet_printer::document_to_tmt;
 use tomet_transform::set_meta_in_doc;
 use tomet_vault::Vault;
 
@@ -83,7 +83,7 @@ impl BatchMetaEngine {
             if let Ok((mut doc, bindings)) = vault.parse(&file.original_src)
                 && set_meta_in_doc(&mut doc, &bindings, target_element, key, new_value)
             {
-                file.modified_src = document_to_tm(&doc);
+                file.modified_src = document_to_tmt(&doc);
                 file.metadata = extract_metadata(&file.modified_src);
             }
         }

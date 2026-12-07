@@ -841,8 +841,8 @@ fn a_seat_that_arrives_by_an_expression_is_a_stop_and_not_a_seat_in_the_document
     let source = tomet_transform::FixedSource::at("2026-11-11T09:30:00+09:00").unwrap();
     let found = crate::instantiate_blueprint(&mut doc, &cx, &source).unwrap_err();
     assert_eq!(found.len(), 1, "{found:?}");
-    assert_eq!(found[0].seat, "<$string>");
-    assert_eq!(found[0].reason, tomet_transform::SeatReason::Left);
+    assert_eq!(found[0].slot, "<$string>");
+    assert_eq!(found[0].reason, tomet_transform::SlotReason::Left);
 }
 
 fn instantiate_with_eval(src: &str, vars: EvalValue) -> (Document, tomet_transform::Instantiated) {
@@ -883,8 +883,8 @@ fn instantiates_blueprint_to_kind_and_resolves_expressions() {
     let kind = top_level
         .iter()
         .find(|d| {
-            tomet_semantics::classify_declaration_lenient(d)
-                == tomet_semantics::ElementKind::Declaration(tomet_declaration::DeclKind::Kind)
+            tomet_semantics::classify_attribute_lenient(d)
+                == tomet_semantics::ElementKind::Attribute(tomet_attribute::AttributeKind::Kind)
         })
         .expect("expected a ::kind declaration");
     assert_eq!(
@@ -897,8 +897,8 @@ fn instantiates_blueprint_to_kind_and_resolves_expressions() {
     let meta = top_level
         .iter()
         .find(|d| {
-            tomet_semantics::classify_declaration_lenient(d)
-                == tomet_semantics::ElementKind::Declaration(tomet_declaration::DeclKind::Meta)
+            tomet_semantics::classify_attribute_lenient(d)
+                == tomet_semantics::ElementKind::Attribute(tomet_attribute::AttributeKind::Meta)
         })
         .expect("expected a ::meta declaration");
     let Some(tuple) = &meta.data.args else {

@@ -11,14 +11,14 @@
     blank_before: true
     blank_after: true
   )
-  map: (
+  tuple: (
     align_values: true
     collapse_closing_parens: true
     multiline_comma: never
   )
   list:        (multiline.style.content: "box")
   code:        (fence.lines: "marked")
-  declaration: (blank_after: true, blank_between: false)
+  attribute: (blank_after: true, blank_between: false)
   element: (
     table:   (adjust_width: auto, max_col_width: 50)
     link:    (no_space: true, group_order: "[]()")

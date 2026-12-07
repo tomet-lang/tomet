@@ -338,12 +338,12 @@ fn render_meta_tuple_lines(
     indent: usize,
     config: &PrinterConfig,
 ) -> Vec<String> {
-    let alignment = config.format.map_align_values.then(|| ValueAlignment {
+    let alignment = config.format.tuple_align_values.then(|| ValueAlignment {
         widest_key: config.format.max_key_width(),
     });
     let comma = config
         .format
-        .map_multiline_comma
+        .tuple_multiline_comma
         .unwrap_or(MultilineComma::Never);
 
     let rows: Vec<MetaRow> = tuple
@@ -452,7 +452,7 @@ pub(crate) fn render_meta_declaration(declaration: &Attribute, config: &PrinterC
     let head = &format!("::{}", declaration.name);
     if config.meta.field_layout == Some(GroupLayout::OnePerLine)
         && declaration.data.meta.is_none()
-        && let Some(Value::Tuple(tuple)) = tomet_semantics::data::declaration_entries(declaration)
+        && let Some(Value::Tuple(tuple)) = tomet_semantics::data::attribute_entries(declaration)
         && !tuple.is_empty()
     {
         let lines = render_meta_tuple_lines(&tuple, None, 1, config);
@@ -660,7 +660,7 @@ mod tests {
         );
         // A field that runs over several lines ends a run: `tags` is not aligned with its
         // neighbours, and they are aligned among themselves.
-        cfg.format.map_align_values = true;
+        cfg.format.tuple_align_values = true;
         assert_eq!(
             render_meta_declaration(&el, &cfg),
             "::meta(\n  id:    x\n  title: T\n  tags:\n    - a\n    - b\n  kind:    k\n  created: c\n)"
@@ -678,7 +678,7 @@ mod tests {
         ]));
         let mut cfg = PrinterConfig::default();
         cfg.meta.field_layout = Some(tomet_style::GroupLayout::OnePerLine);
-        cfg.format.map_align_values = true;
+        cfg.format.tuple_align_values = true;
         assert_eq!(
             render_meta_declaration(&el, &cfg),
             "::meta(\n  id:   x\n  a_field_that_is_far_too_long: y\n  kind: k\n)"
@@ -781,21 +781,21 @@ mod tests {
 
         let mut cfg = PrinterConfig::default();
         cfg.meta.field_layout = Some(tomet_style::GroupLayout::OnePerLine);
-        cfg.format.map_align_values = true;
+        cfg.format.tuple_align_values = true;
 
-        cfg.format.map_multiline_comma = Some(tomet_style::MultilineComma::Never);
+        cfg.format.tuple_multiline_comma = Some(tomet_style::MultilineComma::Never);
         assert_eq!(
             render_meta_declaration(&el, &cfg),
             "::meta(\n  id:    x\n  title: T\n)"
         );
 
-        cfg.format.map_multiline_comma = Some(tomet_style::MultilineComma::Between);
+        cfg.format.tuple_multiline_comma = Some(tomet_style::MultilineComma::Between);
         assert_eq!(
             render_meta_declaration(&el, &cfg),
             "::meta(\n  id:    x,\n  title: T\n)"
         );
 
-        cfg.format.map_multiline_comma = Some(tomet_style::MultilineComma::Always);
+        cfg.format.tuple_multiline_comma = Some(tomet_style::MultilineComma::Always);
         assert_eq!(
             render_meta_declaration(&el, &cfg),
             "::meta(\n  id:    x,\n  title: T,\n)"
@@ -865,8 +865,8 @@ mod tests {
         // Multiline `OnePerLine` emits 2-space indented `name { ... }` scopes and aligns/commas runs.
         let mut cfg = PrinterConfig::default();
         cfg.meta.field_layout = Some(tomet_style::GroupLayout::OnePerLine);
-        cfg.format.map_align_values = true;
-        cfg.format.map_multiline_comma = Some(tomet_style::MultilineComma::Between);
+        cfg.format.tuple_align_values = true;
+        cfg.format.tuple_multiline_comma = Some(tomet_style::MultilineComma::Between);
 
         let multi = render_meta_declaration(&el, &cfg);
         assert_eq!(
@@ -938,7 +938,7 @@ mod tests {
             vec![tomet_ast::Block::Element(el)],
             tomet_span::Span::dummy(),
         );
-        let printed = crate::document_to_tm(&doc);
+        let printed = crate::document_to_tmt(&doc);
         assert_eq!(
             printed,
             "@card(\n  id: c1\n  opts {\n    title: Hi\n    body: [line one\n\nline two\n]\n  }\n)\n"

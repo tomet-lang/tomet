@@ -38,7 +38,7 @@ pub(crate) fn values_equal(a: &EvalValue, b: &EvalValue) -> bool {
                     .zip(y.entries())
                     .all(|(l, r)| l.name() == r.name() && values_equal(l.value(), r.value()))
         }
-        (V::Call(n1, a1), V::Call(n2, a2)) => {
+        (V::Constructor(n1, a1), V::Constructor(n2, a2)) => {
             n1 == n2
                 && a1.len() == a2.len()
                 && a1

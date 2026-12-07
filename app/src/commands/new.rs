@@ -222,14 +222,14 @@ mod tests {
         assert_eq!(stopped.problems.len(), 2);
         let said = err.to_string();
         assert!(
-            said.contains(":3:10: error: type seat `<$string>`"),
+            said.contains(":3:10: error: type slot `<$string>`"),
             "{said}"
         );
         assert!(
-            said.contains(":4:9: error: type seat `<$person>`"),
+            said.contains(":4:9: error: type slot `<$person>`"),
             "{said}"
         );
-        assert!(said.contains("2 type seats of "), "{said}");
+        assert!(said.contains("2 type slots of "), "{said}");
         assert!(!root.join("fresh").exists(), "nothing was written");
         let _ = fs::remove_dir_all(&root);
     }

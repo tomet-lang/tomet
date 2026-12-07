@@ -73,7 +73,7 @@ pub use tomet_ast::Document;
 /// `PrinterConfig` and how a vault's config is found and read.
 pub use tomet_config as config;
 /// What an element means: vocabularies, bindings, built-in classification.
-pub use tomet_declaration as declaration;
+pub use tomet_attribute as declaration;
 pub use tomet_semantics as semantics;
 /// Pure in-memory AST refactoring and structural transformations.
 pub use tomet_transform as transform;

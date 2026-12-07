@@ -61,7 +61,7 @@ fn checking_a_vocabulary_reports_a_type_that_names_no_type() {
     let errors = validate_document(&parse(TYPED_DECK));
     let problems: Vec<String> = errors
         .iter()
-        .filter(|e| matches!(e, Diagnostic::InvalidDefinition { declaration, .. } if *declaration == "element"))
+        .filter(|e| matches!(e, Diagnostic::InvalidDefinition { attribute, .. } if *attribute == "element"))
         .map(|e| e.to_string())
         .collect();
     assert_eq!(problems.len(), 2, "{problems:?}");
@@ -114,8 +114,8 @@ fn checking_a_constructor_definition_reports_invalid_fields_and_types() {
 
     for (src, needle) in [
         (
-            "::vocabulary(catasto)\n::constructor(git: (display: block))\n",
-            "`git` in `::constructor`: unknown field `display`; a constructor has `about`, `args`",
+            "::vocabulary(catasto)\n::constructor(git: (placement: block))\n",
+            "`git` in `::constructor`: unknown field `placement`; a constructor has `about`, `args`",
         ),
         (
             "::vocabulary(catasto)\n::constructor(git: (region: body))\n",
@@ -312,16 +312,16 @@ fn constructor_calls_in_tmt_and_ctmt_are_checked_against_the_vocabulary() {
 }
 
 #[test]
-fn check_ctmt_declarations_reports_expected_diagnostics() {
+fn check_ctmt_attributes_reports_expected_diagnostics() {
     use tomet_ast::Tuple;
     use tomet_ast::Value;
-    use tomet_declaration::Declaration;
+    use tomet_attribute::Attribute;
     use tomet_span::Span;
 
     // 1. Valid declarations produce no errors
     let declared = vec![
         Declared::new(
-            Declaration::new(
+            Attribute::new(
                 "kind",
                 Some(Tuple::from_unnamed([
                     Value::Scalar(Scalar::Text("catalog".into())),
@@ -332,7 +332,7 @@ fn check_ctmt_declarations_reports_expected_diagnostics() {
             Span::new(0, 10),
         ),
         Declared::new(
-            Declaration::new(
+            Attribute::new(
                 "version",
                 Some(Tuple::from_unnamed([Value::Scalar(Scalar::Text(
                     "1.0.0".into(),
@@ -342,7 +342,7 @@ fn check_ctmt_declarations_reports_expected_diagnostics() {
             Span::new(11, 25),
         ),
         Declared::new(
-            Declaration::new(
+            Attribute::new(
                 "meta",
                 Some(Tuple::from_named([(
                     "author".into(),
@@ -354,21 +354,21 @@ fn check_ctmt_declarations_reports_expected_diagnostics() {
         ),
     ];
     let mut errors = Vec::new();
-    check_ctmt_declarations(&declared, &mut errors);
+    check_ctmt_attributes(&declared, &mut errors);
     assert_eq!(errors, vec![]);
 
     // 2. Non-standard declarations and ::use are accepted; NotForThisHost, Repeated, and InvalidDefinition are reported
     let decls = vec![
-        Declaration::new("upstreams", None, None),
-        Declaration::new("foo.bar", None, None),
-        Declaration::new(
+        Attribute::new("upstreams", None, None),
+        Attribute::new("foo.bar", None, None),
+        Attribute::new(
             "use",
             Some(Tuple::from_unnamed([Value::Scalar(Scalar::Text(
                 "deck".into(),
             ))])),
             None,
         ),
-        Declaration::new(
+        Attribute::new(
             "export",
             Some(Tuple::from_named([(
                 "type".into(),
@@ -376,9 +376,9 @@ fn check_ctmt_declarations_reports_expected_diagnostics() {
             )])),
             None,
         ),
-        Declaration::new("meta", None, None),
-        Declaration::new("meta", None, None),
-        Declaration::new(
+        Attribute::new("meta", None, None),
+        Attribute::new("meta", None, None),
+        Attribute::new(
             "kind",
             Some(Tuple::from_unnamed([
                 Value::Scalar(Scalar::Text("catalog".into())),
@@ -386,7 +386,7 @@ fn check_ctmt_declarations_reports_expected_diagnostics() {
             ])),
             None,
         ),
-        Declaration::new(
+        Attribute::new(
             "macro",
             Some(Tuple::from_named([(
                 "bad".into(),
@@ -404,7 +404,7 @@ fn check_ctmt_declarations_reports_expected_diagnostics() {
         .map(|(d, s)| Declared::new(d, s))
         .collect();
     let mut errors = Vec::new();
-    check_ctmt_declarations(&declared, &mut errors);
+    check_ctmt_attributes(&declared, &mut errors);
 
     assert!(
         !errors
@@ -414,15 +414,15 @@ fn check_ctmt_declarations_reports_expected_diagnostics() {
     assert_eq!(errors.len(), 4);
     assert!(errors.iter().any(|e| matches!(
         e,
-        Diagnostic::NotForThisHost { declaration, .. } if declaration == "export"
+        Diagnostic::NotForThisHost { attribute, .. } if attribute == "export"
     )));
     assert!(errors.iter().any(
         |e| matches!(e, Diagnostic::DuplicateSingleton { name, first, duplicate } if name == "meta" && *first == spans[4] && *duplicate == spans[5])
     ));
     assert!(errors.iter().any(
-        |e| matches!(e, Diagnostic::InvalidDefinition { declaration: "kind", name, reason, .. } if name == "version" && reason == "the text \"abc\" is not a version such as `1.10.0`")
+        |e| matches!(e, Diagnostic::InvalidDefinition { attribute: "kind", name, reason, .. } if name == "version" && reason == "the text \"abc\" is not a version such as `1.10.0`")
     ));
     assert!(errors.iter().any(
-        |e| matches!(e, Diagnostic::InvalidDefinition { declaration: "macro", name, .. } if name == "bad")
+        |e| matches!(e, Diagnostic::InvalidDefinition { attribute: "macro", name, .. } if name == "bad")
     ));
 }

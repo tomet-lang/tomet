@@ -136,13 +136,13 @@ fn a_paragraph_separator_does_not_change_the_parsed_document() {
 
 #[test]
 fn aligning_values_does_not_change_the_parsed_document() {
-    // `map.align_values` only moves the spaces after a `key:`; a key the parser reads as a string
+    // `tuple.align_values` only moves the spaces after a `key:`; a key the parser reads as a string
     // (`見出し: 1`) has its spacing for its value, and must be left alone.
     use tomet_config::{FormatConfig, PrinterConfig};
 
     let config = PrinterConfig {
         format: FormatConfig {
-            map_align_values: true,
+            tuple_align_values: true,
             ..Default::default()
         },
         ..Default::default()
@@ -180,7 +180,7 @@ fn collapsing_closing_parens_does_not_change_the_parsed_document() {
     for style in [ClosingParens::Tight, ClosingParens::Aligned] {
         let config = PrinterConfig {
             format: FormatConfig {
-                map_collapse_closing_parens: Some(style),
+                tuple_collapse_closing_parens: Some(style),
                 ..Default::default()
             },
             ..Default::default()
@@ -226,7 +226,7 @@ fn multiline_commas_do_not_change_the_parsed_document() {
     for style in MultilineComma::ALL {
         let config = PrinterConfig {
             format: FormatConfig {
-                map_multiline_comma: Some(style),
+                tuple_multiline_comma: Some(style),
                 ..Default::default()
             },
             ..Default::default()
@@ -315,15 +315,15 @@ fn section_blank_lines_do_not_change_the_parsed_document() {
 }
 
 #[test]
-fn declaration_blank_lines_do_not_change_the_parsed_document() {
+fn attribute_blank_lines_do_not_change_the_parsed_document() {
     use tomet_config::{FormatConfig, PrinterConfig};
 
     for between_opt in [Some(true), Some(false)] {
         for after_opt in [Some(true), Some(false)] {
             let config = PrinterConfig {
                 format: FormatConfig {
-                    declaration_blank_between: between_opt,
-                    declaration_blank_after: after_opt,
+                    attribute_blank_between: between_opt,
+                    attribute_blank_after: after_opt,
                     ..Default::default()
                 },
                 ..Default::default()
@@ -461,7 +461,7 @@ fn laying_out_meta_does_not_change_the_parsed_document() {
     for layout in [GroupLayout::OneLine, GroupLayout::OnePerLine] {
         let mut config = PrinterConfig::default();
         config.meta.field_layout = Some(layout);
-        config.format.map_align_values = true;
+        config.format.tuple_align_values = true;
         for (rel, src) in parseable_corpus() {
             let before = tomet_ast_parser::parse_document(&src)
                 .unwrap_or_else(|e| panic!("{} failed to parse: {e}", rel.display()));
@@ -500,7 +500,7 @@ fn printed_source_parses() {
     for (rel, src) in parseable_corpus() {
         let doc = tomet_ast_parser::parse_document(&src)
             .unwrap_or_else(|e| panic!("{} failed to parse: {e}", rel.display()));
-        let printed = tomet_printer::document_to_tm(&doc);
+        let printed = tomet_printer::document_to_tmt(&doc);
         tomet_ast_parser::parse_document(&printed).unwrap_or_else(|e| {
             panic!(
                 "{} failed to reparse after printing: {e}\n--- printed ---\n{printed}",
@@ -669,7 +669,7 @@ fn a_hole_survives_print_and_parse() {
     ] {
         let before = tomet_ast_parser::parse_document(src)
             .unwrap_or_else(|e| panic!("`{src}` failed to parse: {e}"));
-        let printed = tomet_printer::document_to_tm(&before);
+        let printed = tomet_printer::document_to_tmt(&before);
         let after = tomet_ast_parser::parse_document(&printed).unwrap_or_else(|e| {
             panic!("`{src}` printed as `{printed}`, which fails to parse: {e}")
         });
@@ -694,7 +694,7 @@ fn the_printer_writes_text_the_formatter_leaves_as_it_is() {
     for (rel, src) in parseable_corpus() {
         let doc = tomet_ast_parser::parse_document(&src)
             .unwrap_or_else(|e| panic!("{} failed to parse: {e}", rel.display()));
-        let printed = tomet_printer::document_to_tm(&doc);
+        let printed = tomet_printer::document_to_tmt(&doc);
         assert_eq!(
             tomet_formatter::format_source(&printed),
             printed,

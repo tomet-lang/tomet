@@ -37,7 +37,7 @@
 use std::path::Path;
 
 use tomet_ast::{Data, Document, Name, Tuple, Value};
-use tomet_declaration::{Profile, document_profiles};
+use tomet_attribute::{Profile, document_profiles};
 use tomet_expr::{Reach, Resolver};
 use tomet_scalar::Scalar;
 use tomet_span::Span;
@@ -303,7 +303,7 @@ fn carry(vault: &Vault, groups: &[Place<'_>], decisions: &[Decision], document: 
 }
 
 /// A variable as `::var` writes it: `{ type, default, about }`.
-fn var_declaration(decl: &tomet_declaration::VarDecl) -> Value {
+fn var_declaration(decl: &tomet_attribute::VarDecl) -> Value {
     let mut fields = vec![(
         "type".to_string(),
         Value::Scalar(Scalar::Text(decl.ty.to_string())),

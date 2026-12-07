@@ -11,9 +11,9 @@ pub fn element_data(el: tomet_ast::ElementView<'_>) -> Option<tomet_ast::Value> 
 }
 
 /// [`element_data`] for a declaration: its `{...}` body. Only the header of `::blueprint` has one
-/// (see [`tomet_declaration::Shape`]); the other standard declarations are read through
-/// [`declaration_entries`].
-pub fn declaration_data(declaration: &tomet_ast::Attribute) -> Option<tomet_ast::Value> {
+/// (see [`tomet_attribute::Shape`]); the other standard declarations are read through
+/// [`attribute_entries`].
+pub fn attribute_meta(declaration: &tomet_ast::Attribute) -> Option<tomet_ast::Value> {
     data_of(&declaration.data)
 }
 
@@ -22,9 +22,9 @@ pub fn declaration_data(declaration: &tomet_ast::Attribute) -> Option<tomet_ast:
 /// `( author: ( type: string ) )`. `None` when the declaration is not written as entries.
 ///
 /// What the head, the parentheses and a trailing `[...]` come to is
-/// [`tomet_declaration::Declaration::entries`]'s to say; this only asks it.
-pub fn declaration_entries(declaration: &tomet_ast::Attribute) -> Option<tomet_ast::Value> {
-    tomet_declaration::Declaration::from_ast(declaration)?
+/// [`tomet_attribute::Attribute::entries`]'s to say; this only asks it.
+pub fn attribute_entries(declaration: &tomet_ast::Attribute) -> Option<tomet_ast::Value> {
+    tomet_attribute::Attribute::from_ast(declaration)?
         .entries()
         .ok()
         .map(|entries| tomet_ast::Value::Tuple(tomet_ast::Tuple::from_named(entries)))

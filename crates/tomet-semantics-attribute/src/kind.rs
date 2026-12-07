@@ -1,18 +1,18 @@
-//! The standard declarations, and what is fixed about each: how many may be written, where, and
+//! The standard attributes, and what is fixed about each: how many may be written, where, and
 //! what its positional arguments are called.
 
-/// A standard declaration: what `::name` can be, for a name the language gives a meaning.
+/// A standard attribute: what `::name` can be, for a name the language gives a meaning.
 ///
-/// Closed on purpose. The standard declarations are the language's own, and a host matches on
+/// Closed on purpose. The standard attributes are the language's own, and a host matches on
 /// this to do what only it knows (a `.tmt` binds a vocabulary for `Use`, a vault reads `Workspace`);
 /// a vocabulary's own `::name` is an entry of its `::attribute` table, and is not here.
 ///
-/// Every name is singular. A declaration is a node of the document's tree: `::field` is the
+/// Every name is singular. An attribute is a node of the document's tree: `::field` is the
 /// `field` node, and the fields it holds are its children, written grouped under the parent
 /// (`::field(author: ( type: string ))`). The plural spellings
-/// (`::fields`, `::macros`, ...) are retired; see [`DeclKind::retired`].
+/// (`::fields`, `::macros`, ...) are retired; see [`AttributeKind::retired`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum DeclKind {
+pub enum AttributeKind {
     /// `::kind(name, 2)`: what kind of document this is, and the version of that kind's definition.
     Kind,
     /// `::id(std.config)`: the identity of this document, unique across the documents of a vault.
@@ -61,7 +61,7 @@ pub enum DeclKind {
     Var,
     /// `::use(ns, 3)`: brings a vocabulary into scope.
     Use,
-    /// `::element(name: (display: block, about: "about"))`: the `@name` elements a vocabulary
+    /// `::element(name: (placement: block, about: "about"))`: the `@name` elements a vocabulary
     /// declares.
     Element,
     /// `::attribute(name: (singleton: true, about: "about"))`: the `::name` attributes a vocabulary
@@ -71,17 +71,17 @@ pub enum DeclKind {
     Constructor,
 }
 
-/// How many times a declaration may be written in one document.
+/// How many times an attribute may be written in one document.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Cardinality {
     /// At most once: a second `::kind` or `::meta` is a mistake.
     Once,
     /// As often as needed: `::use` brings in one vocabulary each, and `::element` declares elements.
-    /// are one declaration per field. A path in the head is what makes several declarations one tree.
+    /// are one attribute per field. A path in the head is what makes several attributes one tree.
     Many,
 }
 
-/// Where a declaration may be written.
+/// Where an attribute may be written.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Scope {
     /// In a `.tmt` document and in a `.ctmt` file.
@@ -89,15 +89,15 @@ pub enum Scope {
     /// In a `.tmt` document only: it is about document prose or elements, or belongs to a
     /// config, blueprint, vocabulary or dictionary document.
     ///
-    /// This is data, not structure. Opening a declaration to `.ctmt` is a change of this value
+    /// This is data, not structure. Opening an attribute to `.ctmt` is a change of this value
     /// and of nothing else.
     Tmt,
-    /// In a `.ctmt` file only. No standard declaration has it; a vocabulary's attribute does when
+    /// In a `.ctmt` file only. No standard attribute has it; a vocabulary's attribute does when
     /// it declares `host: ctmt`.
     Ctmt,
 }
 
-/// A document the declarations are written in.
+/// A document the attributes are written in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Host {
     /// A `.tmt` document.
@@ -107,7 +107,7 @@ pub enum Host {
 }
 
 impl Scope {
-    /// Whether a declaration of this scope may be written in `host`.
+    /// Whether an attribute of this scope may be written in `host`.
     pub fn allows(self, host: Host) -> bool {
         match self {
             Scope::Both => true,
@@ -116,7 +116,7 @@ impl Scope {
         }
     }
 
-    /// The files a declaration of this scope may be written in, as a message names them:
+    /// The files an attribute of this scope may be written in, as a message names them:
     /// "a `.ctmt` file".
     pub fn files(self) -> &'static str {
         match self {
@@ -127,11 +127,11 @@ impl Scope {
     }
 }
 
-/// What a standard declaration is written with. A nexus stands on `(...)`; `{...}` only ever adds
-/// to it, so which declarations may carry one is fixed here and not left to each reader.
+/// What a standard attribute is written with. A nexus stands on `(...)`; `{...}` only ever adds
+/// to it, so which attributes may carry one is fixed here and not left to each reader.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Shape {
-    /// `::kind(config, 2)`: `(args)` bound to the declaration's positional slots, no `{...}`,
+    /// `::kind(config, 2)`: `(args)` bound to the attribute's positional slots, no `{...}`,
     /// unless the declaration has a header of its own ([`Spec::own_header`]), where the registration
     /// form registers files: `::dictionary(tomet)` is the header of a dictionary and
     /// `::dictionary(tomet: @file(...))` registers one, while `::vocabulary(ns, version: "0.1.0")` is
@@ -141,21 +141,21 @@ pub enum Shape {
     /// arguments of the declaration. No `{...}`.
     Entries,
     /// `::blueprint(note){ ... }`: `(args)` for the slots, and a `{...}` body read as data.
-    ArgsAndData,
+    ArgsAndMeta,
 }
 
-/// What is fixed about one standard declaration.
+/// What is fixed about one standard attribute.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Spec {
-    pub kind: DeclKind,
+    pub kind: AttributeKind,
     /// The name after `::`.
     pub name: &'static str,
     /// What the positional arguments are called, in order: `::kind(config, 2)` is `kind` and
-    /// `version`. Once, here, for every host that reads a declaration.
+    /// `version`. Once, here, for every host that reads an attribute.
     pub positional: &'static [&'static str],
     pub cardinality: Cardinality,
     /// Whether the form that names the document itself may be written once, even
-    /// though the declaration as a whole is [`Cardinality::Many`]: `::blueprint(daily)` is the
+    /// though the attribute as a whole is [`Cardinality::Many`]: `::blueprint(daily)` is the
     /// header of a blueprint and `::blueprint(daily: @file(...))` one of many registrations;
     /// `::vocabulary(ns, version: "0.1.0")` is the header of a vocabulary and
     /// `::vocabulary(@file(...))` one of many registrations.
@@ -168,19 +168,19 @@ pub struct Spec {
     pub vault_only: bool,
 }
 
-/// What a trailing `[...]` on a declaration would become.
+/// What a trailing `[...]` on an attribute would become.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Prose {
-    /// It would be the declaration's `about:` entry.
+    /// It would be the attribute's `about:` entry.
     About,
     /// It would be the whole value.
     Value,
-    /// The declaration takes none.
+    /// The attribute takes none.
     None,
 }
 
 const fn spec(
-    kind: DeclKind,
+    kind: AttributeKind,
     name: &'static str,
     cardinality: Cardinality,
     scope: Scope,
@@ -198,14 +198,14 @@ const fn spec(
     }
 }
 
-/// Every standard declaration, in the order they are listed to people.
+/// Every standard attribute, in the order they are listed to people.
 const SPECS: [Spec; 20] = [
     Spec {
         // The second slot is the version of that kind's definition, a `version`, and may be
         // left out. The validator checks the value; nothing reads it yet.
         positional: &["kind", "version"],
         ..spec(
-            DeclKind::Kind,
+            AttributeKind::Kind,
             "kind",
             Cardinality::Once,
             Scope::Both,
@@ -217,7 +217,7 @@ const SPECS: [Spec; 20] = [
         // argument.
         positional: &["id"],
         ..spec(
-            DeclKind::Id,
+            AttributeKind::Id,
             "id",
             Cardinality::Once,
             Scope::Both,
@@ -227,7 +227,7 @@ const SPECS: [Spec; 20] = [
     Spec {
         positional: &["version"],
         ..spec(
-            DeclKind::Version,
+            AttributeKind::Version,
             "version",
             Cardinality::Once,
             Scope::Both,
@@ -238,28 +238,28 @@ const SPECS: [Spec; 20] = [
     // no slot to name them after, so the arguments are read as they were written. `oneline` and
     // `standalone` mean nothing yet for a `.ctmt` file; opening it is this value and nothing else.
     spec(
-        DeclKind::Profile,
+        AttributeKind::Profile,
         "profile",
         Cardinality::Once,
         Scope::Tmt,
         Shape::Args,
     ),
     spec(
-        DeclKind::Meta,
+        AttributeKind::Meta,
         "meta",
         Cardinality::Once,
         Scope::Both,
         Shape::Entries,
     ),
     spec(
-        DeclKind::Format,
+        AttributeKind::Format,
         "format",
         Cardinality::Many,
         Scope::Tmt,
         Shape::Entries,
     ),
     spec(
-        DeclKind::Field,
+        AttributeKind::Field,
         "field",
         Cardinality::Many,
         Scope::Tmt,
@@ -268,7 +268,7 @@ const SPECS: [Spec; 20] = [
     Spec {
         vault_only: true,
         ..spec(
-            DeclKind::Workspace,
+            AttributeKind::Workspace,
             "workspace",
             Cardinality::Many,
             Scope::Tmt,
@@ -278,7 +278,7 @@ const SPECS: [Spec; 20] = [
     Spec {
         vault_only: true,
         ..spec(
-            DeclKind::Cache,
+            AttributeKind::Cache,
             "cache",
             Cardinality::Once,
             Scope::Tmt,
@@ -286,7 +286,7 @@ const SPECS: [Spec; 20] = [
         )
     },
     spec(
-        DeclKind::Export,
+        AttributeKind::Export,
         "export",
         Cardinality::Once,
         Scope::Tmt,
@@ -299,18 +299,18 @@ const SPECS: [Spec; 20] = [
         positional: &["target"],
         own_header: true,
         ..spec(
-            DeclKind::Blueprint,
+            AttributeKind::Blueprint,
             "blueprint",
             Cardinality::Many,
             Scope::Both,
-            Shape::ArgsAndData,
+            Shape::ArgsAndMeta,
         )
     },
     Spec {
         positional: &["namespace"],
         own_header: true,
         ..spec(
-            DeclKind::Vocabulary,
+            AttributeKind::Vocabulary,
             "vocabulary",
             Cardinality::Many,
             Scope::Tmt,
@@ -322,7 +322,7 @@ const SPECS: [Spec; 20] = [
         positional: &["name"],
         own_header: true,
         ..spec(
-            DeclKind::Dictionary,
+            AttributeKind::Dictionary,
             "dictionary",
             Cardinality::Many,
             Scope::Tmt,
@@ -331,21 +331,21 @@ const SPECS: [Spec; 20] = [
     },
     // `tomet` reads nothing from it.
     spec(
-        DeclKind::Migration,
+        AttributeKind::Migration,
         "migration",
         Cardinality::Once,
         Scope::Tmt,
         Shape::Entries,
     ),
     spec(
-        DeclKind::Macro,
+        AttributeKind::Macro,
         "macro",
         Cardinality::Many,
         Scope::Both,
         Shape::Entries,
     ),
     spec(
-        DeclKind::Var,
+        AttributeKind::Var,
         "var",
         Cardinality::Many,
         Scope::Both,
@@ -359,7 +359,7 @@ const SPECS: [Spec; 20] = [
         // independent, and this is the proof.
         positional: &["target", "version"],
         ..spec(
-            DeclKind::Use,
+            AttributeKind::Use,
             "use",
             Cardinality::Many,
             Scope::Both,
@@ -367,21 +367,21 @@ const SPECS: [Spec; 20] = [
         )
     },
     spec(
-        DeclKind::Element,
+        AttributeKind::Element,
         "element",
         Cardinality::Many,
         Scope::Tmt,
         Shape::Entries,
     ),
     spec(
-        DeclKind::Attribute,
+        AttributeKind::Attribute,
         "attribute",
         Cardinality::Many,
         Scope::Tmt,
         Shape::Entries,
     ),
     spec(
-        DeclKind::Constructor,
+        AttributeKind::Constructor,
         "constructor",
         Cardinality::Many,
         Scope::Tmt,
@@ -389,48 +389,48 @@ const SPECS: [Spec; 20] = [
     ),
 ];
 
-/// The plural spellings the singular declarations replaced, and the name that replaces each.
-const RETIRED: [(&str, DeclKind); 7] = [
-    ("fields", DeclKind::Field),
-    ("macros", DeclKind::Macro),
-    ("vars", DeclKind::Var),
-    ("vocabularies", DeclKind::Vocabulary),
-    ("blueprints", DeclKind::Blueprint),
-    ("dictionaries", DeclKind::Dictionary),
-    ("elements", DeclKind::Element),
+/// The plural spellings the singular attributes replaced, and the name that replaces each.
+const RETIRED: [(&str, AttributeKind); 7] = [
+    ("fields", AttributeKind::Field),
+    ("macros", AttributeKind::Macro),
+    ("vars", AttributeKind::Var),
+    ("vocabularies", AttributeKind::Vocabulary),
+    ("blueprints", AttributeKind::Blueprint),
+    ("dictionaries", AttributeKind::Dictionary),
+    ("elements", AttributeKind::Element),
 ];
 
-impl DeclKind {
-    /// Every standard declaration.
-    pub const ALL: [DeclKind; 20] = [
-        DeclKind::Kind,
-        DeclKind::Id,
-        DeclKind::Version,
-        DeclKind::Profile,
-        DeclKind::Meta,
-        DeclKind::Format,
-        DeclKind::Field,
-        DeclKind::Workspace,
-        DeclKind::Cache,
-        DeclKind::Export,
-        DeclKind::Blueprint,
-        DeclKind::Vocabulary,
-        DeclKind::Dictionary,
-        DeclKind::Migration,
-        DeclKind::Macro,
-        DeclKind::Var,
-        DeclKind::Use,
-        DeclKind::Element,
-        DeclKind::Attribute,
-        DeclKind::Constructor,
+impl AttributeKind {
+    /// Every standard attribute.
+    pub const ALL: [AttributeKind; 20] = [
+        AttributeKind::Kind,
+        AttributeKind::Id,
+        AttributeKind::Version,
+        AttributeKind::Profile,
+        AttributeKind::Meta,
+        AttributeKind::Format,
+        AttributeKind::Field,
+        AttributeKind::Workspace,
+        AttributeKind::Cache,
+        AttributeKind::Export,
+        AttributeKind::Blueprint,
+        AttributeKind::Vocabulary,
+        AttributeKind::Dictionary,
+        AttributeKind::Migration,
+        AttributeKind::Macro,
+        AttributeKind::Var,
+        AttributeKind::Use,
+        AttributeKind::Element,
+        AttributeKind::Attribute,
+        AttributeKind::Constructor,
     ];
 
-    /// What is fixed about this declaration.
+    /// What is fixed about this attribute.
     pub fn spec(self) -> &'static Spec {
         SPECS
             .iter()
             .find(|spec| spec.kind == self)
-            .expect("every DeclKind has a Spec")
+            .expect("every AttributeKind has a Spec")
     }
 
     /// The name after `::`.
@@ -438,19 +438,19 @@ impl DeclKind {
         self.spec().name
     }
 
-    /// The standard declaration a bare name stands for.
-    pub fn from_name(name: &str) -> Option<DeclKind> {
+    /// The standard attribute a bare name stands for.
+    pub fn from_name(name: &str) -> Option<AttributeKind> {
         SPECS
             .iter()
             .find(|spec| spec.name == name)
             .map(|spec| spec.kind)
     }
 
-    /// The declaration that replaced `name`, when `name` is a plural spelling that is retired:
-    /// `fields` is `field`, `vocabularies` is `vocabulary`. A retired name is not a declaration any
-    /// more ([`from_name`](DeclKind::from_name) does not find it); this is what lets a checker say
+    /// The attribute that replaced `name`, when `name` is a plural spelling that is retired:
+    /// `fields` is `field`, `vocabularies` is `vocabulary`. A retired name is not an attribute any
+    /// more ([`from_name`](AttributeKind::from_name) does not find it); this is what lets a checker say
     /// what to write instead of only that the name is unknown.
-    pub fn retired(name: &str) -> Option<DeclKind> {
+    pub fn retired(name: &str) -> Option<AttributeKind> {
         RETIRED
             .iter()
             .find(|(retired, _)| *retired == name)
@@ -472,15 +472,15 @@ impl DeclKind {
         self.spec().shape
     }
 
-    /// What a trailing `[...]` on this declaration, written with a path, becomes.
+    /// What a trailing `[...]` on this attribute, written with a path, becomes.
     pub fn prose(self) -> Prose {
         match self {
-            DeclKind::Field
-            | DeclKind::Var
-            | DeclKind::Element
-            | DeclKind::Attribute
-            | DeclKind::Constructor => Prose::About,
-            DeclKind::Macro => Prose::Value,
+            AttributeKind::Field
+            | AttributeKind::Var
+            | AttributeKind::Element
+            | AttributeKind::Attribute
+            | AttributeKind::Constructor => Prose::About,
+            AttributeKind::Macro => Prose::Value,
             _ => Prose::None,
         }
     }
@@ -496,7 +496,7 @@ impl DeclKind {
     }
 }
 
-impl std::fmt::Display for DeclKind {
+impl std::fmt::Display for AttributeKind {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(self.name())
     }
@@ -507,56 +507,56 @@ mod tests {
     use super::*;
 
     #[test]
-    fn every_declaration_has_one_spec_and_is_found_by_its_name() {
-        assert_eq!(SPECS.len(), DeclKind::ALL.len());
-        for (kind, spec) in DeclKind::ALL.into_iter().zip(&SPECS) {
+    fn every_attribute_has_one_spec_and_is_found_by_its_name() {
+        assert_eq!(SPECS.len(), AttributeKind::ALL.len());
+        for (kind, spec) in AttributeKind::ALL.into_iter().zip(&SPECS) {
             assert_eq!(kind, spec.kind, "the two lists are in the same order");
-            assert_eq!(DeclKind::from_name(kind.name()), Some(kind));
+            assert_eq!(AttributeKind::from_name(kind.name()), Some(kind));
             assert_eq!(kind.spec().kind, kind);
         }
-        assert_eq!(DeclKind::from_name("callout"), None);
-        assert_eq!(DeclKind::from_name("rule"), None);
-        assert_eq!(DeclKind::from_name("data"), None);
+        assert_eq!(AttributeKind::from_name("callout"), None);
+        assert_eq!(AttributeKind::from_name("rule"), None);
+        assert_eq!(AttributeKind::from_name("data"), None);
     }
 
     #[test]
-    fn every_declaration_is_singular_and_the_plurals_are_retired() {
+    fn every_attribute_is_singular_and_the_plurals_are_retired() {
         for (retired, instead) in RETIRED {
-            assert_eq!(DeclKind::from_name(retired), None, "{retired}");
-            assert_eq!(DeclKind::retired(retired), Some(instead));
+            assert_eq!(AttributeKind::from_name(retired), None, "{retired}");
+            assert_eq!(AttributeKind::retired(retired), Some(instead));
             assert_eq!(
                 format!("{}s", instead.name()).replace("ys", "ies"),
                 retired,
                 "{retired} is the plural of {instead}"
             );
         }
-        assert_eq!(DeclKind::retired("field"), None);
-        assert_eq!(DeclKind::retired("callout"), None);
+        assert_eq!(AttributeKind::retired("field"), None);
+        assert_eq!(AttributeKind::retired("callout"), None);
     }
 
     #[test]
     fn the_signatures_are_the_ones_the_language_has_always_had() {
-        assert_eq!(DeclKind::Kind.positional_keys(), ["kind", "version"]);
-        assert_eq!(DeclKind::Id.positional_keys(), ["id"]);
-        assert_eq!(DeclKind::Version.positional_keys(), ["version"]);
-        assert_eq!(DeclKind::Use.positional_keys(), ["target", "version"]);
-        assert_eq!(DeclKind::Blueprint.positional_keys(), ["target"]);
-        assert_eq!(DeclKind::Vocabulary.positional_keys(), ["namespace"]);
-        assert_eq!(DeclKind::Dictionary.positional_keys(), ["name"]);
-        assert!(DeclKind::Meta.positional_keys().is_empty());
+        assert_eq!(AttributeKind::Kind.positional_keys(), ["kind", "version"]);
+        assert_eq!(AttributeKind::Id.positional_keys(), ["id"]);
+        assert_eq!(AttributeKind::Version.positional_keys(), ["version"]);
+        assert_eq!(AttributeKind::Use.positional_keys(), ["target", "version"]);
+        assert_eq!(AttributeKind::Blueprint.positional_keys(), ["target"]);
+        assert_eq!(AttributeKind::Vocabulary.positional_keys(), ["namespace"]);
+        assert_eq!(AttributeKind::Dictionary.positional_keys(), ["name"]);
+        assert!(AttributeKind::Meta.positional_keys().is_empty());
         // Its arguments are names, not slots.
-        assert!(DeclKind::Profile.positional_keys().is_empty());
+        assert!(AttributeKind::Profile.positional_keys().is_empty());
     }
 
     #[test]
     fn only_the_blueprint_takes_a_brace_body() {
-        let with_body: Vec<DeclKind> = DeclKind::ALL
+        let with_body: Vec<AttributeKind> = AttributeKind::ALL
             .into_iter()
-            .filter(|k| k.shape() == Shape::ArgsAndData)
+            .filter(|k| k.shape() == Shape::ArgsAndMeta)
             .collect();
-        assert_eq!(with_body, [DeclKind::Blueprint]);
+        assert_eq!(with_body, [AttributeKind::Blueprint]);
         // The ones that hold entries have no positional slot to bind them to.
-        for kind in DeclKind::ALL {
+        for kind in AttributeKind::ALL {
             if kind.shape() == Shape::Entries {
                 assert!(kind.positional_keys().is_empty(), "{kind}");
             }
@@ -564,78 +564,78 @@ mod tests {
     }
 
     #[test]
-    fn only_vault_only_declarations_are_the_vaults_alone() {
-        let vault_only: Vec<DeclKind> = DeclKind::ALL
+    fn only_vault_only_attributes_are_the_vaults_alone() {
+        let vault_only: Vec<AttributeKind> = AttributeKind::ALL
             .into_iter()
             .filter(|k| k.is_vault_only())
             .collect();
-        assert_eq!(vault_only, [DeclKind::Workspace, DeclKind::Cache]);
+        assert_eq!(vault_only, [AttributeKind::Workspace, AttributeKind::Cache]);
     }
 
     #[test]
     fn what_a_document_says_about_itself_is_written_once() {
-        let once: Vec<DeclKind> = DeclKind::ALL
+        let once: Vec<AttributeKind> = AttributeKind::ALL
             .into_iter()
             .filter(|k| k.is_singleton())
             .collect();
         assert_eq!(
             once,
             [
-                DeclKind::Kind,
-                DeclKind::Id,
-                DeclKind::Version,
-                DeclKind::Profile,
-                DeclKind::Meta,
-                DeclKind::Cache,
-                DeclKind::Export,
-                DeclKind::Migration
+                AttributeKind::Kind,
+                AttributeKind::Id,
+                AttributeKind::Version,
+                AttributeKind::Profile,
+                AttributeKind::Meta,
+                AttributeKind::Cache,
+                AttributeKind::Export,
+                AttributeKind::Migration
             ]
         );
         // Three of the many have a header of their own, which is written once.
-        let own_header: Vec<DeclKind> = DeclKind::ALL
+        let own_header: Vec<AttributeKind> = AttributeKind::ALL
             .into_iter()
             .filter(|k| k.spec().own_header)
             .collect();
         assert_eq!(
             own_header,
             [
-                DeclKind::Blueprint,
-                DeclKind::Vocabulary,
-                DeclKind::Dictionary
+                AttributeKind::Blueprint,
+                AttributeKind::Vocabulary,
+                AttributeKind::Dictionary
             ]
         );
     }
 
     #[test]
     fn a_trailing_prose_is_the_about_of_what_is_described() {
-        assert_eq!(DeclKind::Field.prose(), Prose::About);
-        assert_eq!(DeclKind::Var.prose(), Prose::About);
-        assert_eq!(DeclKind::Element.prose(), Prose::About);
-        assert_eq!(DeclKind::Attribute.prose(), Prose::About);
-        assert_eq!(DeclKind::Constructor.prose(), Prose::About);
-        assert_eq!(DeclKind::Macro.prose(), Prose::Value);
-        assert_eq!(DeclKind::Meta.prose(), Prose::None);
+        assert_eq!(AttributeKind::Field.prose(), Prose::About);
+        assert_eq!(AttributeKind::Var.prose(), Prose::About);
+        assert_eq!(AttributeKind::Element.prose(), Prose::About);
+        assert_eq!(AttributeKind::Attribute.prose(), Prose::About);
+        assert_eq!(AttributeKind::Constructor.prose(), Prose::About);
+        assert_eq!(AttributeKind::Macro.prose(), Prose::Value);
+        assert_eq!(AttributeKind::Meta.prose(), Prose::None);
     }
 
     #[test]
-    fn a_ctmt_file_has_the_declarations_that_do_not_presume_elements() {
-        let in_ctmt: Vec<DeclKind> = DeclKind::ALL
+    fn a_ctmt_file_has_the_attributes_that_do_not_presume_elements() {
+        let in_ctmt: Vec<AttributeKind> = AttributeKind::ALL
             .into_iter()
             .filter(|k| k.allowed_in(Host::Ctmt))
             .collect();
         assert_eq!(
             in_ctmt,
             [
-                DeclKind::Kind,
-                DeclKind::Id,
-                DeclKind::Version,
-                DeclKind::Meta,
-                DeclKind::Blueprint,
-                DeclKind::Macro,
-                DeclKind::Var,
-                DeclKind::Use,
+                AttributeKind::Kind,
+                AttributeKind::Id,
+                AttributeKind::Version,
+                AttributeKind::Meta,
+                AttributeKind::Blueprint,
+                AttributeKind::Macro,
+                AttributeKind::Var,
+                AttributeKind::Use,
             ]
         );
-        assert!(DeclKind::ALL.iter().all(|k| k.allowed_in(Host::Tmt)));
+        assert!(AttributeKind::ALL.iter().all(|k| k.allowed_in(Host::Tmt)));
     }
 }

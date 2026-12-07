@@ -19,10 +19,10 @@ fn vault() -> Vault {
     let note = tomet_ast_parser::parse_document("::macro(note: [ Note: $(1) ])\n").expect("parses");
     config
         .macros
-        .extend(tomet_declaration::document_macros(&note));
+        .extend(tomet_attribute::document_macros(&note));
     config.vars.push((
         "topic".to_string(),
-        tomet_declaration::VarDecl {
+        tomet_attribute::VarDecl {
             ty: tomet_type::Type::bare(tomet_type::Kind::String),
             default: Some(Value::Scalar(Scalar::Text("general".to_string()))),
             about: None,
@@ -42,7 +42,7 @@ fn convert(source: &str, options: Options) -> Converted {
 }
 
 fn printed(converted: &Converted) -> String {
-    tomet_printer::document_to_tm(&converted.document)
+    tomet_printer::document_to_tmt(&converted.document)
 }
 
 fn treatments(converted: &Converted) -> Vec<Treatment> {
@@ -330,5 +330,5 @@ fn a_cache_expression_freezes_when_present_and_is_left_when_unresolved() {
 /// definitions it carries) and says the same.
 fn body_of(doc: &tomet_ast::Document) -> String {
     let body = tomet_ast::Document::new(Vec::new(), doc.body.clone(), tomet_span::Span::default());
-    tomet_printer::document_to_tm(&body)
+    tomet_printer::document_to_tmt(&body)
 }

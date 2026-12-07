@@ -198,7 +198,7 @@ fn a_blueprint_with_a_seat_nothing_fills_creates_nothing() {
     let found = validate_document(&blueprint);
     assert_eq!(found.len(), 1, "{found:?}");
     assert!(
-        matches!(&found[0], Diagnostic::InvalidTypeSeat { seat, .. } if seat == "<$int(default: \"first\")>"),
+        matches!(&found[0], Diagnostic::InvalidTypeSlot { slot, .. } if slot == "<$int(default: \"first\")>"),
         "{found:?}"
     );
     let _ = fs::remove_dir_all(&temp_dir);
@@ -213,7 +213,7 @@ fn a_type_seat_in_an_ordinary_document_is_an_error() {
     );
     assert_eq!(found.len(), 1, "{found:?}");
     assert!(
-        matches!(&found[0], Diagnostic::TypeSeatOutsideBlueprint { seat, .. } if seat == "<$uuid(default: auto)>"),
+        matches!(&found[0], Diagnostic::TypeSlotOutsideBlueprint { slot, .. } if slot == "<$uuid(default: auto)>"),
         "{found:?}"
     );
 }

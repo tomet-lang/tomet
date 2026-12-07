@@ -23,7 +23,7 @@
 //!   not built in counts as taken from outside.
 
 use tomet_ast::{ElementView, Document};
-use tomet_declaration::{Profile, document_profiles};
+use tomet_attribute::{Profile, document_profiles};
 use tomet_expr::{OwnNames, Reach, reaches_outside};
 use tomet_span::Span;
 use tomet_validator_core::Diagnostic;
@@ -127,7 +127,7 @@ fn vocabulary_findings(doc: &Document, findings: &mut Vec<Finding>) {
 fn term_findings(doc: &Document, findings: &mut Vec<Finding>) {
     use tomet_semantics::{Definitions, ElementKind, LoadedDictionaries, TermRef, ValueExt};
 
-    let own = tomet_declaration::document_dictionary(doc);
+    let own = tomet_attribute::document_dictionary(doc);
     let mut dictionaries = LoadedDictionaries::default();
     if own.is_some() {
         dictionaries.add("", doc);

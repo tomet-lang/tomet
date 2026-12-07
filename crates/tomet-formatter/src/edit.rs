@@ -84,7 +84,7 @@ pub(crate) fn is_declaration_named(form: &SyntaxNode, name: &str) -> bool {
 
 /// Whether `args` (`K::ARGS`) is a `(...)` group that layout formatters (`map.*`) may rewrite.
 pub(crate) fn is_formattable_args_group(args: &SyntaxNode) -> bool {
-    args.kind() == K::ARGS && is_formattable_map_group(args)
+    args.kind() == K::ARGS && is_formattable_tuple_group(args)
 }
 
 /// Whether `node` (`K::ARGS`, `K::META`, or `K::SCOPE`) is a tuple/meta/scope group that
@@ -92,7 +92,7 @@ pub(crate) fn is_formattable_args_group(args: &SyntaxNode) -> bool {
 ///
 /// Excludes anything inside error recovery, depth-exceeded nodes, fenced code blocks,
 /// `$` expressions (`EXPR`), or `<$type(...)>` type slots.
-pub(crate) fn is_formattable_map_group(node: &SyntaxNode) -> bool {
+pub(crate) fn is_formattable_tuple_group(node: &SyntaxNode) -> bool {
     let Some(parent) = node.parent() else {
         return false;
     };

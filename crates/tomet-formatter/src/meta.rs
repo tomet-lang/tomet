@@ -38,7 +38,7 @@ where
     };
     let comma = config
         .format
-        .map_multiline_comma
+        .tuple_multiline_comma
         .unwrap_or(MultilineComma::Never);
     let root = parse_cst_fn(src);
     let edits: Vec<Edit> = root

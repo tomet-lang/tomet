@@ -2,7 +2,7 @@
 ::vocabulary(bookmark, version: "0.1.0")
 ::element(
   bookmark: (
-    display: block
+    placement: block
     about: | ブックマークひとつ。
            | @file(docs/examples/bookmark.tmt) が使い方の見本。
     args: (

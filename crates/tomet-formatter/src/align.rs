@@ -1,5 +1,5 @@
 //! Aligning the values of the entries of multi-line `(...)`, `{...}`, `name { ... }` groups,
-//! and `.ctmt` root scopes according to `map.align_values`.
+//! and `.ctmt` root scopes according to `tuple.align_values`.
 
 use std::collections::BTreeMap;
 
@@ -10,10 +10,10 @@ use tomet_cst_parser::{parse_cst, parse_cst_data_file};
 use tomet_style::ValueAlignment;
 
 use crate::clean::collect_raw_spans;
-use crate::edit::{Edit, apply_keeping, is_formattable_map_group};
+use crate::edit::{Edit, apply_keeping, is_formattable_tuple_group};
 
 /// Aligns, in a `.tmt` source `src`, the values of consecutive `key: value` lines of each
-/// `(...)`, `{...}`, or `name { ... }` group written over several lines, when `map.align_values`
+/// `(...)`, `{...}`, or `name { ... }` group written over several lines, when `tuple.align_values`
 /// is on; off, `src` is returned as written.
 ///
 /// ```text
@@ -27,7 +27,7 @@ use crate::edit::{Edit, apply_keeping, is_formattable_map_group};
 /// `key: value` entry at the group's own depth, with the same indentation, and it ends at a blank
 /// line, a comment line, an entry whose value runs over several lines, a nested scope, or any
 /// other line. Width is display width, so a wide key counts for two columns a character, and a key
-/// wider than `map.max_key_width` is left out of the alignment: written `key: value`, it neither
+/// wider than `tuple.max_key_width` is left out of the alignment: written `key: value`, it neither
 /// widens the others nor ends the run.
 ///
 /// Only spacing changes, and that is checked, not assumed: if the rewritten text does not parse to
@@ -62,7 +62,7 @@ fn format_map_alignment_with<T, E>(
 where
     T: PartialEq,
 {
-    if !config.format.map_align_values {
+    if !config.format.tuple_align_values {
         return src.to_string();
     }
     let Ok(doc) = parse_ast_fn(src) else {
@@ -81,7 +81,7 @@ where
     for node in root.descendants() {
         let should_align = match node.kind() {
             K::ROOT => include_root,
-            K::ARGS | K::META | K::SCOPE => is_formattable_map_group(&node),
+            K::ARGS | K::META | K::SCOPE => is_formattable_tuple_group(&node),
             _ => false,
         };
         if !should_align {

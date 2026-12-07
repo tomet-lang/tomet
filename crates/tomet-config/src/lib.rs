@@ -54,7 +54,7 @@ pub struct Config {
     /// setting, so it is not read from the `::settings`/`::config` tree.
     pub macros: std::collections::HashMap<String, tomet_ast::Value>,
     /// The variables a vault declares with `::var`, in the order written.
-    pub vars: Vec<(String, tomet_declaration::VarDecl)>,
+    pub vars: Vec<(String, tomet_attribute::VarDecl)>,
     pub registry: RegistryConfig,
 }
 
@@ -223,7 +223,7 @@ mod tests {
     fn test_section_and_link_spacing_config() {
         let src = r#"::format(
   section: (title: "bare", space_inside_brackets: true, blank_before: true, blank_after: false)
-  declaration: (blank_between: false, blank_after: true)
+  attribute: (blank_between: false, blank_after: true)
   element: (link: (no_space: true))
 )
 "#;
@@ -238,8 +238,8 @@ mod tests {
         );
         assert_eq!(cfg.format.section_blank_before, Some(true));
         assert_eq!(cfg.format.section_blank_after, Some(false));
-        assert_eq!(cfg.format.declaration_blank_between, Some(false));
-        assert_eq!(cfg.format.declaration_blank_after, Some(true));
+        assert_eq!(cfg.format.attribute_blank_between, Some(false));
+        assert_eq!(cfg.format.attribute_blank_after, Some(true));
         assert_eq!(
             cfg.format.link_target_colon,
             Some(tomet_style::ColonSpacing::Tight)
@@ -278,7 +278,7 @@ mod tests {
         };
         assert_eq!(load("::format()\n").max_key_width(), 20);
         assert_eq!(
-            load("::format(map: (max_key_width: 8))\n").max_key_width(),
+            load("::format(tuple: (max_key_width: 8))\n").max_key_width(),
             8
         );
     }
@@ -528,22 +528,22 @@ mod tests {
             load_config_from_str(src)
                 .expect("failed to parse format")
                 .format
-                .map_multiline_comma
+                .tuple_multiline_comma
         };
         assert_eq!(load("::format()\n"), None);
         assert_eq!(
-            load("::format(map: (multiline_comma: never))\n"),
+            load("::format(tuple: (multiline_comma: never))\n"),
             Some(tomet_style::MultilineComma::Never)
         );
         assert_eq!(
-            load("::format(map: (multiline_comma: \"between\"))\n"),
+            load("::format(tuple: (multiline_comma: \"between\"))\n"),
             Some(tomet_style::MultilineComma::Between)
         );
         assert_eq!(
-            load("::format(map.multiline_comma: always)\n"),
+            load("::format(tuple.multiline_comma: always)\n"),
             Some(tomet_style::MultilineComma::Always)
         );
-        assert_eq!(load("::format(map: (multiline_comma: unknown))\n"), None);
+        assert_eq!(load("::format(tuple: (multiline_comma: unknown))\n"), None);
     }
 
     #[test]
@@ -552,39 +552,39 @@ mod tests {
             load_config_from_str(src)
                 .expect("failed to parse format")
                 .format
-                .map_collapse_closing_parens
+                .tuple_collapse_closing_parens
         };
         assert_eq!(load("::format()\n"), None);
         assert_eq!(
-            load("::format(map: (collapse_closing_parens: true))\n"),
+            load("::format(tuple: (collapse_closing_parens: true))\n"),
             Some(tomet_style::ClosingParens::Tight)
         );
         assert_eq!(
-            load("::format(map: (collapse_closing_parens: tight))\n"),
+            load("::format(tuple: (collapse_closing_parens: tight))\n"),
             Some(tomet_style::ClosingParens::Tight)
         );
         assert_eq!(
-            load("::format(map: (collapse_closing_parens: \"aligned\"))\n"),
+            load("::format(tuple: (collapse_closing_parens: \"aligned\"))\n"),
             Some(tomet_style::ClosingParens::Aligned)
         );
         assert_eq!(
-            load("::format(map.collapse_closing_parens: spaced)\n"),
+            load("::format(tuple.collapse_closing_parens: spaced)\n"),
             Some(tomet_style::ClosingParens::Aligned)
         );
         assert_eq!(
-            load("::format(map: (collapse_closing_parens: false))\n"),
+            load("::format(tuple: (collapse_closing_parens: false))\n"),
             None
         );
         assert_eq!(
-            load("::format(map: (collapse_closing_parens: off))\n"),
+            load("::format(tuple: (collapse_closing_parens: off))\n"),
             None
         );
         assert_eq!(
-            load("::format(map: (collapse_closing_parens: separate))\n"),
+            load("::format(tuple: (collapse_closing_parens: separate))\n"),
             None
         );
         assert_eq!(
-            load("::format(map: (collapse_closing_parens: unknown))\n"),
+            load("::format(tuple: (collapse_closing_parens: unknown))\n"),
             None
         );
     }

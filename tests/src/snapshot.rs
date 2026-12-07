@@ -25,7 +25,7 @@ fn printed_source_matches_reference() {
             .unwrap_or_else(|e| panic!("{} failed to parse: {e}", rel.display()));
         assert_snapshot(
             &snapshot_name(&rel, "printed.tmt"),
-            &tomet_printer::document_to_tm(&doc),
+            &tomet_printer::document_to_tmt(&doc),
         );
     }
 }

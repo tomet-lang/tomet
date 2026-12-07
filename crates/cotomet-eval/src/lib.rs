@@ -35,7 +35,7 @@ use std::fmt;
 
 pub type Document = tomet_ast::Document<Value>;
 use tomet_ast::Value;
-use tomet_declaration::{DeclKind, Declaration, Host, Problem, check_declarations};
+use tomet_attribute::{Attribute, AttributeKind, Host, Problem, check_attributes};
 use tomet_expr::{DocRef, EvalContext, NoResolver};
 use tomet_position::LineIndex;
 use tomet_span::Span;
@@ -89,14 +89,14 @@ pub fn eval_document(doc: Document, src: &str, vars: &[(String, Value)]) -> Resu
     let mut var_decls = Vec::new();
 
     for decl in &doc.header {
-        let Some(d) = Declaration::from_ast(decl) else {
+        let Some(d) = Attribute::from_ast(decl) else {
             continue;
         };
-        if matches!(d.kind(), Some(DeclKind::Macro | DeclKind::Var)) {
+        if matches!(d.kind(), Some(AttributeKind::Macro | AttributeKind::Var)) {
             // An entry the shared check refuses would otherwise vanish, and a later
             // `$(macro.x)` or `$(var.x)` would complain of something unrelated.
             let at = lines.line_col(decl.span.start);
-            for (_, problem) in check_declarations(std::slice::from_ref(&d), Host::Ctmt) {
+            for (_, problem) in check_attributes(std::slice::from_ref(&d), Host::Ctmt) {
                 if matches!(problem, Problem::InvalidDefinition { .. }) {
                     errors.push(Error {
                         message: problem.to_string(),
@@ -108,9 +108,9 @@ pub fn eval_document(doc: Document, src: &str, vars: &[(String, Value)]) -> Resu
             }
         }
         match d.kind() {
-            Some(DeclKind::Macro) => macros.extend(tomet_declaration::macros(&d)),
-            Some(DeclKind::Var) => var_decls.extend(
-                tomet_declaration::read_var_decls(&d)
+            Some(AttributeKind::Macro) => macros.extend(tomet_attribute::macros(&d)),
+            Some(AttributeKind::Var) => var_decls.extend(
+                tomet_attribute::read_var_decls(&d)
                     .into_iter()
                     .filter_map(|(name, read)| read.ok().map(|decl| (name, decl))),
             ),

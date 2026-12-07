@@ -177,24 +177,24 @@ pub struct FormatConfig {
     /// lines, the colon staying on the key (`meta:    (...)` over `section: (...)`). A blank line,
     /// a comment, or an entry whose value runs over several lines ends a run. Off, each line keeps
     /// the spacing it has.
-    #[config(key = "map.align_values", default = false)]
-    pub map_align_values: bool,
+    #[config(key = "tuple.align_values", default = false)]
+    pub tuple_align_values: bool,
 
-    /// Widest key, in display columns, that `map.align_values` pads the others to. A longer key
+    /// Widest key, in display columns, that `tuple.align_values` pads the others to. A longer key
     /// is written `key: value` and neither widens the others nor ends the run.
-    #[config(key = "map.max_key_width", default = 20)]
-    pub map_max_key_width: Option<usize>,
+    #[config(key = "tuple.max_key_width", default = 20)]
+    pub tuple_max_key_width: Option<usize>,
 
     /// Collapse consecutive standalone closing `)` lines of nested `(...)` groups onto a single
     /// standalone line: `tight` (`))))`) or `aligned` (`) ) ) )`, each `)` at its nesting
     /// indentation column) ([`ClosingParens`]). `true` is accepted as an alias for `tight`.
     /// Unset, `false`, or any other value leaves each closing `)` on its own line.
     #[config(
-        key = "map.collapse_closing_parens",
+        key = "tuple.collapse_closing_parens",
         type = "string",
         parse_with = "parse_closing_parens"
     )]
-    pub map_collapse_closing_parens: Option<ClosingParens>,
+    pub tuple_collapse_closing_parens: Option<ClosingParens>,
 
     /// How commas are written on the entries of a multi-line `(...)` group: `never`, `between`, or
     /// `always` ([`MultilineComma`]). `never` omits optional line-ending and trailing commas;
@@ -202,11 +202,11 @@ pub struct FormatConfig {
     /// every entry including the last. Unset, the formatter leaves commas as written and the
     /// printer omits line-ending commas.
     #[config(
-        key = "map.multiline_comma",
+        key = "tuple.multiline_comma",
         type = "string",
         parse_with = "parse_multiline_comma"
     )]
-    pub map_multiline_comma: Option<MultilineComma>,
+    pub tuple_multiline_comma: Option<MultilineComma>,
 
     /// How the title of a section is written: `bracketed` (`===[ title ]`) or `bare` (`=== title`) ([`SectionTitleStyle`]).
     /// Unset, the formatter leaves each section as written, and the printer writes `bracketed`.
@@ -239,13 +239,13 @@ pub struct FormatConfig {
 
     /// Whether a blank line is placed between consecutive preamble declarations (`::kind(...)`).
     /// Unset, the formatter leaves each as written.
-    #[config(key = "declaration.blank_between", type = "bool")]
-    pub declaration_blank_between: Option<bool>,
+    #[config(key = "attribute.blank_between", type = "bool")]
+    pub attribute_blank_between: Option<bool>,
 
     /// Whether a blank line is placed after the preamble declarations (`::kind(...)`), before the
     /// document body. Unset, the formatter leaves each as written.
-    #[config(key = "declaration.blank_after", type = "bool")]
-    pub declaration_blank_after: Option<bool>,
+    #[config(key = "attribute.blank_after", type = "bool")]
+    pub attribute_blank_after: Option<bool>,
 
     /// Delimiter group order for links (`()[]` vs `[]()`).
     #[config(
@@ -322,9 +322,9 @@ pub struct FormatConfig {
 }
 
 impl FormatConfig {
-    /// [`FormatConfig::map_max_key_width`], or its default when unset.
+    /// [`FormatConfig::tuple_max_key_width`], or its default when unset.
     pub fn max_key_width(&self) -> usize {
-        self.map_max_key_width.unwrap_or(20)
+        self.tuple_max_key_width.unwrap_or(20)
     }
 
     /// Configuration for a specific element name (e.g. "link", "table", "callout", or custom).

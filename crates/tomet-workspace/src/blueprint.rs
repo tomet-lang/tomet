@@ -27,7 +27,7 @@ use tomet_config::PrinterConfig;
 use tomet_eval::{apply_blueprint, instantiate_blueprint};
 use tomet_expr::{DocRef, EvalContext, MemoryResolver};
 use tomet_position::{LineCol, LineIndex};
-use tomet_transform::{SeatProblem, Source, SystemSource};
+use tomet_transform::{SlotProblem, Source, SystemSource};
 
 /// Every blueprint `config` declares, as `(name, path)`, sorted by name.
 ///
@@ -95,10 +95,10 @@ fn blueprint_name(path: &Path) -> Option<String> {
     let src = fs::read_to_string(path).ok()?;
     if path.extension().and_then(|ext| ext.to_str()) == Some("ctmt") {
         let doc = tomet_ast_parser::parse_data_document(&src).ok()?;
-        tomet_declaration::document_blueprint(&doc)
+        tomet_attribute::document_blueprint(&doc)
     } else {
         let doc = tomet_ast_parser::parse_document(&src).ok()?;
-        tomet_declaration::document_blueprint(&doc)
+        tomet_attribute::document_blueprint(&doc)
     }
 }
 
@@ -148,25 +148,25 @@ pub struct SeatsNotFilled {
     /// The blueprint file the seats are written in.
     pub blueprint: PathBuf,
     /// Every seat that cannot be filled, in the order the blueprint has them.
-    pub problems: Vec<LocatedSeatProblem>,
+    pub problems: Vec<LocatedSlotProblem>,
 }
 
 /// A seat that cannot be filled, and where it is written in the blueprint file.
 #[derive(Debug, Clone, PartialEq)]
-pub struct LocatedSeatProblem {
+pub struct LocatedSlotProblem {
     /// Where the seat begins: a 1-based line and column.
     pub at: LineCol,
-    pub problem: SeatProblem,
+    pub problem: SlotProblem,
 }
 
 impl SeatsNotFilled {
-    fn new(blueprint: &Path, src: &str, problems: Vec<SeatProblem>) -> Self {
+    fn new(blueprint: &Path, src: &str, problems: Vec<SlotProblem>) -> Self {
         let index = LineIndex::new(src);
         SeatsNotFilled {
             blueprint: blueprint.to_path_buf(),
             problems: problems
                 .into_iter()
-                .map(|problem| LocatedSeatProblem {
+                .map(|problem| LocatedSlotProblem {
                     at: index.line_col(problem.span.start),
                     problem,
                 })
@@ -189,8 +189,8 @@ impl std::fmt::Display for SeatsNotFilled {
             f,
             "{} of {blueprint} cannot be filled; no document was made",
             match self.problems.len() {
-                1 => "1 type seat".to_string(),
-                n => format!("{n} type seats"),
+                1 => "1 type slot".to_string(),
+                n => format!("{n} type slots"),
             }
         )
     }
@@ -316,7 +316,7 @@ pub fn instantiate_blueprint_file_with(
         .collect();
 
     Ok(Instantiation {
-        content: tomet_printer::document_to_tm_with_config(&doc, config),
+        content: tomet_printer::document_to_tmt_with_config(&doc, config),
         unfilled,
     })
 }
@@ -465,7 +465,7 @@ pub fn apply_blueprint_to_file_with(
 
     let name = match blueprint_name {
         Some(n) => n.to_string(),
-        None => tomet_declaration::document_kind(&doc).ok_or_else(|| {
+        None => tomet_attribute::document_kind(&doc).ok_or_else(|| {
             anyhow::anyhow!("document has no `::kind`: specify `--blueprint <name>`")
         })?,
     };
@@ -555,7 +555,7 @@ pub fn apply_blueprint_to_file_with(
         .collect();
 
     if !dry_run && outcome.changed {
-        let formatted = tomet_printer::document_to_tm_with_config(&doc, config);
+        let formatted = tomet_printer::document_to_tmt_with_config(&doc, config);
         fs::write(&target_abs_path, formatted)
             .with_context(|| format!("failed to write file {}", target_abs_path.display()))?;
     }
@@ -982,20 +982,20 @@ mod tests {
         let shown = err.to_string();
         let lines: Vec<&str> = shown.lines().collect();
         assert_eq!(lines.len(), 4, "{shown}");
-        assert!(lines[0].ends_with(":3:10: error: type seat `<$string>`: this seat has no value source: it has no `default`, so nothing says what goes in it"), "{shown}");
+        assert!(lines[0].ends_with(":3:10: error: type slot `<$string>`: this slot has no value source: it has no `default`, so nothing says what goes in it"), "{shown}");
         assert!(
             lines[1].contains(
-                ":4:9: error: type seat `<$person>`: `person` is not a type; the types are `string`, `int`"
+                ":4:9: error: type slot `<$person>`: `person` is not a type; the types are `string`, `int`"
             ),
             "{shown}"
         );
         assert!(
             lines[2].ends_with(
-                ":8:4: error: type seat `<$int(default: \"x\")>`: `default`: the text \"x\" is not an integer"
+                ":8:4: error: type slot `<$int(default: \"x\")>`: `default`: the text \"x\" is not an integer"
             ),
             "{shown}"
         );
-        assert!(lines[3].starts_with("3 type seats of "), "{shown}");
+        assert!(lines[3].starts_with("3 type slots of "), "{shown}");
         assert!(
             lines[3].ends_with("cannot be filled; no document was made"),
             "{shown}"
@@ -1004,9 +1004,9 @@ mod tests {
 
     #[test]
     fn the_seats_not_filled_message_names_the_file_and_counts() {
-        let problem = |seat: &str, offset: usize, reason: tomet_transform::SeatReason| {
-            tomet_transform::SeatProblem {
-                seat: seat.to_string(),
+        let problem = |seat: &str, offset: usize, reason: tomet_transform::SlotReason| {
+            tomet_transform::SlotProblem {
+                slot: seat.to_string(),
                 span: tomet_span::Span::new(offset, offset + seat.len()),
                 reason,
             }
@@ -1018,14 +1018,14 @@ mod tests {
             vec![problem(
                 "<$string>",
                 src.find("<$string>").unwrap(),
-                tomet_transform::SeatReason::NoValueSource,
+                tomet_transform::SlotReason::NoValueSource,
             )],
         );
         assert_eq!(
             one.to_string(),
-            "bp/note.blueprint.tmt:2:11: error: type seat `<$string>`: this seat has no value \
+            "bp/note.blueprint.tmt:2:11: error: type slot `<$string>`: this slot has no value \
              source: it has no `default`, so nothing says what goes in it\n\
-             1 type seat of bp/note.blueprint.tmt cannot be filled; no document was made"
+             1 type slot of bp/note.blueprint.tmt cannot be filled; no document was made"
         );
     }
 

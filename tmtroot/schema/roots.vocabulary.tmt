@@ -2,7 +2,7 @@
 ::vocabulary(roots, version: "0.1.0")
 ::element(
   root: (
-    display: block
+    placement: block
     singleton: false
     about: | 索引の一つの根。指す先の名前かパスを一つ受け取る。
     args: (

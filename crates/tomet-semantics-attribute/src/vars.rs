@@ -10,7 +10,7 @@ use tomet_scalar::Scalar;
 use tomet_semantics_core::parse_type_spec;
 use tomet_type::{Kind, Type};
 
-use crate::declaration::Declaration;
+use crate::attribute::Attribute;
 
 /// The keys a declaration may have.
 pub const VAR_KEYS: [&str; 3] = ["type", "default", "about"];
@@ -101,10 +101,10 @@ fn plain_text(value: &Value) -> Option<String> {
     }
 }
 
-/// The entries of one `::var` declaration, each read, or the reason it cannot be: the entries of
+/// The entries of one `::var` attribute, each read, or the reason it cannot be: the entries of
 /// its `(...)`, `::var(a: ( type: int ))`, as for `::macro`.
-pub fn read_var_decls(declaration: &Declaration) -> Vec<(String, Result<VarDecl, String>)> {
-    crate::read::entries(declaration)
+pub fn read_var_decls(attribute: &Attribute) -> Vec<(String, Result<VarDecl, String>)> {
+    crate::read::entries(attribute)
         .into_iter()
         .map(|(name, value)| {
             let decl = VarDecl::from_value(&value);
@@ -120,10 +120,10 @@ mod tests {
 
     fn decls(src: &str) -> Vec<(String, Result<VarDecl, String>)> {
         let doc = parse_document(src).unwrap();
-        crate::declarations(&doc)
+        crate::attributes(&doc)
             .iter()
-            .filter(|found| found.kind == crate::DeclKind::Var)
-            .flat_map(|found| read_var_decls(&found.declaration))
+            .filter(|found| found.kind == crate::AttributeKind::Var)
+            .flat_map(|found| read_var_decls(&found.attribute))
             .collect()
     }
 

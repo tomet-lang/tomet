@@ -6,34 +6,34 @@
 //! - (source)     | The clock and the random source a blueprint's `default: auto` is made from, behind
 //!                | one trait: the real ones, and a fixed one for a test. Nothing else in the crate
 //!                | reads a clock or draws.
-//! - (seats)      | Every type seat (`<$type(...)>`) of a blueprint filled from its source, or each
+//! - (slots)      | Every type slot (`<$type(...)>`) of a blueprint filled from its source, or each
 //!                | one that cannot be reported, so a document made from a blueprint has none.
 //! - (macro_rewrite) Reverse URL-to-macro pattern matching and rewriting.
-//! - (directive) Directive promotion (`::meta.type` -> `::kind`) and Value DSL normalization.
+//! - (attribute) Directive promotion (`::meta.type` -> `::kind`) and Value DSL normalization.
 //! - (structural) Structural AST query matching and in-place transformations (rename tag, rename key, replace value).
 //! - (meta) Batch `::meta` key/value updates.
 
 #![allow(clippy::doc_overindented_list_items)]
 
 pub mod blueprint;
-pub mod directive;
+pub mod attribute;
 pub mod expressions;
 pub mod links;
 pub mod macro_rewrite;
 pub mod meta;
-pub mod seats;
+pub mod slots;
 pub mod source;
 pub mod structural;
 
 pub use blueprint::*;
-pub use directive::*;
+pub use attribute::*;
 pub use expressions::{
     Evaluator, Unresolved, UnresolvedKind, resolve_expressions_where_with, resolve_expressions_with,
 };
 pub use links::*;
 pub use macro_rewrite::*;
 pub use meta::*;
-pub use seats::{SeatProblem, SeatReason};
+pub use slots::{SlotProblem, SlotReason};
 pub use source::{FixedSource, Source, SystemSource};
 pub use structural::*;
 
@@ -170,7 +170,7 @@ mod tests {
             }
             if declaration.name.is_bare_named("meta")
                 && let Some(Value::Tuple(tuple)) =
-                    tomet_semantics::data::declaration_entries(declaration)
+                    tomet_semantics::data::attribute_entries(declaration)
             {
                 meta_keys = tuple.named().map(|(key, _)| key.to_string()).collect();
             }

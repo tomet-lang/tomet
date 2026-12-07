@@ -17,17 +17,17 @@
 use std::collections::HashMap;
 
 use tomet_ast::{Element, Document, Value};
-use tomet_declaration::{
-    DeclKind, VarDecl, declarations, document_entries, document_vocabulary_entries,
+use tomet_attribute::{
+    AttributeKind, VarDecl, attributes, document_entries, document_vocabulary_entries,
 };
 use tomet_scalar::Scalar;
 use tomet_tree::ValueExt;
 
-fn all_entries<B>(doc: &Document<B>, kind: DeclKind) -> Vec<(String, Value)> {
-    declarations(doc)
+fn all_entries<B>(doc: &Document<B>, kind: AttributeKind) -> Vec<(String, Value)> {
+    attributes(doc)
         .into_iter()
         .filter(|found| found.kind == kind)
-        .filter_map(|found| found.declaration.entries().ok())
+        .filter_map(|found| found.attribute.entries().ok())
         .flatten()
         .collect()
 }
@@ -50,38 +50,38 @@ impl ConfigLayer {
     /// What `doc` declares.
     pub fn from_doc<B>(doc: &Document<B>) -> Self {
         Self {
-            format: all_entries(doc, DeclKind::Format),
-            fields: all_entries(doc, DeclKind::Field),
-            workspace: all_entries(doc, DeclKind::Workspace),
-            cache: all_entries(doc, DeclKind::Cache),
-            blueprints: document_entries(doc, DeclKind::Blueprint),
+            format: all_entries(doc, AttributeKind::Format),
+            fields: all_entries(doc, AttributeKind::Field),
+            workspace: all_entries(doc, AttributeKind::Workspace),
+            cache: all_entries(doc, AttributeKind::Cache),
+            blueprints: document_entries(doc, AttributeKind::Blueprint),
             vocabularies: document_vocabulary_entries(doc),
-            dictionaries: document_entries(doc, DeclKind::Dictionary),
-            macros: tomet_declaration::document_macros(doc)
+            dictionaries: document_entries(doc, AttributeKind::Dictionary),
+            macros: tomet_attribute::document_macros(doc)
                 .into_iter()
                 .collect(),
-            vars: tomet_declaration::document_vars(doc),
+            vars: tomet_attribute::document_vars(doc),
         }
     }
 
     /// The entries this layer holds for the map-like declaration `kind`; `None` for a declaration
     /// that is not a map-like setting of the vault.
-    fn entries_mut(&mut self, kind: DeclKind) -> Option<&mut Vec<(String, Value)>> {
+    fn entries_mut(&mut self, kind: AttributeKind) -> Option<&mut Vec<(String, Value)>> {
         match kind {
-            DeclKind::Format => Some(&mut self.format),
-            DeclKind::Field => Some(&mut self.fields),
-            DeclKind::Workspace => Some(&mut self.workspace),
-            DeclKind::Cache => Some(&mut self.cache),
-            DeclKind::Blueprint => Some(&mut self.blueprints),
-            DeclKind::Dictionary => Some(&mut self.dictionaries),
+            AttributeKind::Format => Some(&mut self.format),
+            AttributeKind::Field => Some(&mut self.fields),
+            AttributeKind::Workspace => Some(&mut self.workspace),
+            AttributeKind::Cache => Some(&mut self.cache),
+            AttributeKind::Blueprint => Some(&mut self.blueprints),
+            AttributeKind::Dictionary => Some(&mut self.dictionaries),
             _ => None,
         }
     }
 
     /// Drops what only the vault config may declare, returning the declarations it dropped.
-    pub fn strip_vault_only(&mut self) -> Vec<DeclKind> {
+    pub fn strip_vault_only(&mut self) -> Vec<AttributeKind> {
         let mut dropped = Vec::new();
-        for kind in DeclKind::ALL.into_iter().filter(|k| k.is_vault_only()) {
+        for kind in AttributeKind::ALL.into_iter().filter(|k| k.is_vault_only()) {
             if let Some(entries) = self.entries_mut(kind)
                 && !entries.is_empty()
             {
@@ -167,7 +167,7 @@ impl ConfigLayer {
 
 /// The `(name, path)` pairs a document registers in its `::blueprint` or
 /// `::dictionary` (`kind`), in the order written: `::blueprint(writ: @file(path))`. An entry that is not a reference to a file is left out.
-pub fn registry_entries<B>(doc: &Document<B>, kind: DeclKind) -> Vec<(String, String)> {
+pub fn registry_entries<B>(doc: &Document<B>, kind: AttributeKind) -> Vec<(String, String)> {
     document_entries(doc, kind)
         .into_iter()
         .filter_map(|(name, value)| registered_path(&value).map(|path| (name, path)))
@@ -175,7 +175,7 @@ pub fn registry_entries<B>(doc: &Document<B>, kind: DeclKind) -> Vec<(String, St
 }
 
 /// The `(name, path)` pairs one keyed registry declaration (`::blueprint` or `::dictionary`) registers; see [`registry_entries`].
-pub fn registered_by(declaration: &tomet_declaration::Declaration) -> Vec<(String, String)> {
+pub fn registered_by(declaration: &tomet_attribute::Attribute) -> Vec<(String, String)> {
     declaration
         .entries()
         .unwrap_or_default()
@@ -318,7 +318,7 @@ mod tests {
     fn the_workspace_is_dropped_from_a_layer_that_may_not_declare_it() {
         let mut l =
             layer("::workspace(ignore: (\"a\"))\n::format(element: (link: (no_space: true)))\n");
-        assert_eq!(l.strip_vault_only(), vec![DeclKind::Workspace]);
+        assert_eq!(l.strip_vault_only(), vec![AttributeKind::Workspace]);
         assert!(l.strip_vault_only().is_empty());
         let cfg = Config::from_layers([&l]);
         assert!(cfg.workspace.ignore.is_empty());
@@ -334,7 +334,7 @@ mod tests {
         let mut l = layer(
             "::cache(dir: \".tomet/cache\", local: true)\n::format(element: (link: (no_space: true)))\n",
         );
-        assert_eq!(l.strip_vault_only(), vec![DeclKind::Cache]);
+        assert_eq!(l.strip_vault_only(), vec![AttributeKind::Cache]);
         assert!(l.strip_vault_only().is_empty());
         let cfg = Config::from_layers([&l]);
         assert_eq!(cfg.cache.dir, None);

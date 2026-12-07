@@ -693,8 +693,8 @@ mod tests {
             .into_iter()
             .filter_map(|d| match d {
                 tomet_validator::Diagnostic::RegistryNameMismatch {
-                    declaration, name, ..
-                } => Some((declaration.to_string(), name)),
+                    attribute, name, ..
+                } => Some((attribute.to_string(), name)),
                 _ => None,
             })
             .collect();
@@ -727,7 +727,7 @@ mod tests {
         };
         let reported = |findings: &Findings| {
             findings.diagnostics.iter().any(|d| {
-                matches!(d, tomet_validator::Diagnostic::VaultOnlyDeclaration { name, .. } if name == "workspace")
+                matches!(d, tomet_validator::Diagnostic::VaultOnlyAttribute { name, .. } if name == "workspace")
             })
         };
 
@@ -773,7 +773,7 @@ mod tests {
                 .findings(&path, &doc)
                 .diagnostics
                 .iter()
-                .any(|d| matches!(d, tomet_validator::Diagnostic::VaultOnlyDeclaration { .. }))
+                .any(|d| matches!(d, tomet_validator::Diagnostic::VaultOnlyAttribute { .. }))
         };
         assert!(reported("a/index.tmt"), "the named entry file is a layer");
         assert!(
@@ -794,7 +794,7 @@ mod tests {
         assert!(
             findings.diagnostics.iter().any(|d| matches!(
                 d,
-                tomet_validator::Diagnostic::InvalidDefinition { declaration: "workspace", name, .. }
+                tomet_validator::Diagnostic::InvalidDefinition { attribute: "workspace", name, .. }
                     if name == "folder.entry"
             )),
             "{:?}",

@@ -8,7 +8,7 @@ use tomet_ast_parser::parse_document;
 use tomet_config::PrinterConfig;
 use tomet_indexer::{collect_tm_files_with_config, is_excluded_by_config};
 use tomet_load_config::find_config_file;
-use tomet_printer::document_to_tm_with_config;
+use tomet_printer::document_to_tmt_with_config;
 use tomet_transform::{
     MacroSet, promote_meta_id_to_id, promote_meta_type_to_kind, transform_link_targets_with_macros,
 };
@@ -88,7 +88,7 @@ pub fn refactor_source(
     let mut doc = parse_document(src).map_err(|e| anyhow::anyhow!("parse error: {e}"))?;
     let changes = refactor_file(&mut doc, config, options);
 
-    Ok((document_to_tm_with_config(&doc, config), changes))
+    Ok((document_to_tmt_with_config(&doc, config), changes))
 }
 
 /// Discovers and refactors all `.tmt` files in `dir_or_file`.

@@ -8,7 +8,7 @@
 //!   their entries (or their top-level seat) are marked `optional: true` (or have a `default`),
 //!   or the attribute declaration is empty (`::attr()`).
 //! - **Body and nested maps** (`MapSchema`): fixed named keys (`key: ...`) are required unless
-//!   their value schema is optional — either a [`SeatSpec`] with `optional: true` or a
+//!   their value schema is optional — either a [`SlotSpec`] with `optional: true` or a
 //!   `default`, or a [`TupleSchema`] whose entries are all optional
 //!   ([`TupleSchema::is_all_optional`], including empty `()`). Dynamic keys (`<$type>: <schema>`)
 //!   accept any key matching `<$type>` that is not already a fixed key. Maps without a dynamic key
@@ -18,7 +18,7 @@ use std::fmt;
 
 use tomet_ast::{EntryKey, Document, Tuple, Value};
 use tomet_scalar::Scalar;
-use tomet_semantics::{Bindings, DeclKind, ElementKind, classify_declaration_lenient};
+use tomet_semantics::{Bindings, AttributeKind, ElementKind, classify_attribute_lenient};
 use tomet_span::Span;
 use tomet_spelling::scalar_spelling;
 use tomet_tree::ValueExt;
@@ -26,7 +26,7 @@ use tomet_type::Type;
 use tomet_validator_core::Diagnostic;
 use tomet_validator_core::diagnostic::written_value;
 
-use crate::seat::{EnumVariant, SeatSpec, SeatType};
+use crate::slot::{EnumVariant, SlotSpec, SlotType};
 
 /// Structural schema extracted from a `.blueprint.ctmt` document.
 #[derive(Debug, Clone, PartialEq)]
@@ -49,7 +49,7 @@ pub struct HeaderAttrSchema {
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct MapSchema {
     pub fixed: Vec<(String, MapEntrySchema)>,
-    pub dynamic: Option<(SeatSpec, ValueSchema)>,
+    pub dynamic: Option<(SlotSpec, ValueSchema)>,
 }
 
 impl MapSchema {
@@ -133,7 +133,7 @@ impl TupleSchema {
 #[derive(Debug, Clone, PartialEq)]
 pub enum ValueSchema {
     /// A `<$...>` type seat constraint.
-    Seat(SeatSpec),
+    Slot(SlotSpec),
     /// A tuple, list, or map schema.
     Tuple(Box<TupleSchema>),
     /// A literal scalar constant.
@@ -145,10 +145,10 @@ pub enum ValueSchema {
 /// Returns `true` when a value schema may be omitted from a parent map or trailing positional slot.
 pub(crate) fn value_schema_is_optional(schema: &ValueSchema) -> bool {
     match schema {
-        ValueSchema::Seat(spec) => {
+        ValueSchema::Slot(spec) => {
             spec.optional
                 || spec.default.is_some()
-                || matches!(&spec.ty, SeatType::Tuple(tuple) if tuple.is_all_optional())
+                || matches!(&spec.ty, SlotType::Tuple(tuple) if tuple.is_all_optional())
         }
         ValueSchema::Tuple(tuple) => tuple.is_all_optional(),
         ValueSchema::Literal(_) | ValueSchema::LiteralCall { .. } => false,
@@ -158,7 +158,7 @@ pub(crate) fn value_schema_is_optional(schema: &ValueSchema) -> bool {
 impl fmt::Display for ValueSchema {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            ValueSchema::Seat(spec) => {
+            ValueSchema::Slot(spec) => {
                 if spec.optional {
                     write!(f, "{} (optional)", spec.ty)
                 } else {
@@ -190,7 +190,7 @@ impl fmt::Display for TupleSchema {
         for (name, entry) in &self.named.fixed {
             sep(f)?;
             let already_annotated =
-                matches!(&entry.schema, ValueSchema::Seat(spec) if spec.optional);
+                matches!(&entry.schema, ValueSchema::Slot(spec) if spec.optional);
             if entry.optional && !already_annotated {
                 write!(f, "{name}: {} (optional)", entry.schema)?;
             } else {
@@ -251,8 +251,8 @@ pub fn validate_ctmt_against_schema(
     let mut doc_attrs: Vec<(String, Value, Span)> = Vec::new();
     for decl in &doc.header {
         if !matches!(
-            classify_declaration_lenient(decl),
-            ElementKind::Declaration(_)
+            classify_attribute_lenient(decl),
+            ElementKind::Attribute(_)
         ) {
             let val = declaration_value(decl);
             doc_attrs.push((decl.name.to_string(), val, decl.span));
@@ -333,8 +333,8 @@ fn extract_ctmt_schema_with_errors(
     let mut header_attrs = Vec::new();
 
     for decl in &blueprint.header {
-        match classify_declaration_lenient(decl) {
-            ElementKind::Declaration(DeclKind::Blueprint) => {
+        match classify_attribute_lenient(decl) {
+            ElementKind::Attribute(AttributeKind::Blueprint) => {
                 found_blueprint = true;
                 if let Some(args) = &decl.data.args
                     && let Some(target) = args
@@ -346,7 +346,7 @@ fn extract_ctmt_schema_with_errors(
                     target_kind = s.to_string();
                 }
             }
-            ElementKind::Declaration(_) => {}
+            ElementKind::Attribute(_) => {}
             _ => {
                 let raw_val = declaration_value(decl);
                 let schema = extract_value_schema(&raw_val, decl.span, errors);
@@ -368,8 +368,8 @@ fn extract_ctmt_schema_with_errors(
     let body = match &blueprint.body {
         Value::Tuple(tuple) => extract_map_schema(tuple, blueprint.span, errors),
         _ => {
-            errors.push(Diagnostic::InvalidTypeSeat {
-                seat: written_value(&blueprint.body),
+            errors.push(Diagnostic::InvalidTypeSlot {
+                slot: written_value(&blueprint.body),
                 reason: "blueprint body must be a map of entries".to_string(),
                 span: blueprint.span,
             });
@@ -386,11 +386,11 @@ fn extract_ctmt_schema_with_errors(
 
 fn extract_value_schema(val: &Value, span: Span, errors: &mut Vec<Diagnostic>) -> ValueSchema {
     match val {
-        Value::TypeSlot(seat) => match SeatSpec::from_type_seat(seat) {
-            Ok(spec) => ValueSchema::Seat(spec),
+        Value::TypeSlot(seat) => match SlotSpec::from_type_slot(seat) {
+            Ok(spec) => ValueSchema::Slot(spec),
             Err(reason) => {
-                errors.push(Diagnostic::InvalidTypeSeat {
-                    seat: seat.to_string(),
+                errors.push(Diagnostic::InvalidTypeSlot {
+                    slot: seat.to_string(),
                     reason,
                     span: seat.span,
                 });
@@ -406,8 +406,8 @@ fn extract_value_schema(val: &Value, span: Span, errors: &mut Vec<Diagnostic>) -
             args: args.clone(),
         },
         other => {
-            errors.push(Diagnostic::InvalidTypeSeat {
-                seat: written_value(other),
+            errors.push(Diagnostic::InvalidTypeSlot {
+                slot: written_value(other),
                 reason: "unsupported value in blueprint schema".to_string(),
                 span,
             });
@@ -419,7 +419,7 @@ fn extract_value_schema(val: &Value, span: Span, errors: &mut Vec<Diagnostic>) -
 fn extract_tuple_schema(tuple: &Tuple, span: Span, errors: &mut Vec<Diagnostic>) -> TupleSchema {
     let mut positional = Vec::new();
     let mut fixed = Vec::new();
-    let mut dynamic: Option<(SeatSpec, ValueSchema)> = None;
+    let mut dynamic: Option<(SlotSpec, ValueSchema)> = None;
 
     for entry in tuple.entries() {
         match entry.key() {
@@ -437,11 +437,11 @@ fn extract_tuple_schema(tuple: &Tuple, span: Span, errors: &mut Vec<Diagnostic>)
             }
             Some(EntryKey::TypeSlot(seat)) => {
                 let val_schema = extract_value_schema(entry.value(), seat.span, errors);
-                match SeatSpec::from_type_seat(seat) {
+                match SlotSpec::from_type_slot(seat) {
                     Ok(key_spec) => {
                         if dynamic.is_some() {
-                            errors.push(Diagnostic::InvalidTypeSeat {
-                                seat: seat.to_string(),
+                            errors.push(Diagnostic::InvalidTypeSlot {
+                                slot: seat.to_string(),
                                 reason: "a map schema may declare at most one dynamic key"
                                     .to_string(),
                                 span: seat.span,
@@ -451,8 +451,8 @@ fn extract_tuple_schema(tuple: &Tuple, span: Span, errors: &mut Vec<Diagnostic>)
                         }
                     }
                     Err(reason) => {
-                        errors.push(Diagnostic::InvalidTypeSeat {
-                            seat: seat.to_string(),
+                        errors.push(Diagnostic::InvalidTypeSlot {
+                            slot: seat.to_string(),
                             reason,
                             span: seat.span,
                         });
@@ -475,8 +475,8 @@ fn extract_map_schema(tuple: &Tuple, span: Span, errors: &mut Vec<Diagnostic>) -
     let tuple_schema = extract_tuple_schema(tuple, span, errors);
     if !tuple_schema.positional.is_empty() {
         for item in tuple.unnamed() {
-            errors.push(Diagnostic::InvalidTypeSeat {
-                seat: written_value(item),
+            errors.push(Diagnostic::InvalidTypeSlot {
+                slot: written_value(item),
                 reason: "map schema cannot contain positional entries".to_string(),
                 span,
             });
@@ -490,7 +490,7 @@ fn check_map_schema_bindings(map: &MapSchema, bindings: &Bindings, errors: &mut 
         check_value_schema_bindings(&entry.schema, bindings, errors);
     }
     if let Some((key_spec, val_schema)) = &map.dynamic {
-        check_seat_bindings(key_spec, bindings, errors);
+        check_slot_bindings(key_spec, bindings, errors);
         check_value_schema_bindings(val_schema, bindings, errors);
     }
 }
@@ -512,22 +512,22 @@ fn check_value_schema_bindings(
     errors: &mut Vec<Diagnostic>,
 ) {
     match schema {
-        ValueSchema::Seat(spec) => check_seat_bindings(spec, bindings, errors),
+        ValueSchema::Slot(spec) => check_slot_bindings(spec, bindings, errors),
         ValueSchema::Tuple(tuple) => check_tuple_schema_bindings(tuple, bindings, errors),
         ValueSchema::Literal(_) | ValueSchema::LiteralCall { .. } => {}
     }
 }
 
-fn check_seat_bindings(spec: &SeatSpec, bindings: &Bindings, errors: &mut Vec<Diagnostic>) {
+fn check_slot_bindings(spec: &SlotSpec, bindings: &Bindings, errors: &mut Vec<Diagnostic>) {
     match &spec.ty {
-        SeatType::Builtin(_) => {}
-        SeatType::Constructor { namespace, name } => {
+        SlotType::Builtin(_) => {}
+        SlotType::Constructor { namespace, name } => {
             check_constructor_exists(namespace, name, spec.span, bindings, errors);
         }
-        SeatType::Enum(variants) => {
+        SlotType::Enum(variants) => {
             check_enum_variants_bindings(variants, spec.span, bindings, errors);
         }
-        SeatType::Tuple(tuple) => check_tuple_schema_bindings(tuple, bindings, errors),
+        SlotType::Tuple(tuple) => check_tuple_schema_bindings(tuple, bindings, errors),
     }
 }
 
@@ -648,7 +648,7 @@ fn validate_map_entries(
             let key_scalar =
                 Scalar::from_bare(doc_key).unwrap_or_else(|_| Scalar::Text(doc_key.to_string()));
             let key_val = Value::Scalar(key_scalar);
-            validate_seat(
+            validate_slot(
                 &key_val,
                 key_spec,
                 &format!("{child_path} (key)"),
@@ -818,7 +818,7 @@ fn validate_value(
         return;
     }
     match schema {
-        ValueSchema::Seat(spec) => validate_seat(val, spec, path, kind, span, bindings, errors),
+        ValueSchema::Slot(spec) => validate_slot(val, spec, path, kind, span, bindings, errors),
         ValueSchema::Tuple(tuple_schema) => {
             validate_tuple_value(val, tuple_schema, path, kind, span, bindings, errors);
         }
@@ -845,9 +845,9 @@ fn validate_value(
     }
 }
 
-fn validate_seat(
+fn validate_slot(
     val: &Value,
-    spec: &SeatSpec,
+    spec: &SlotSpec,
     path: &str,
     kind: &str,
     span: Span,
@@ -858,15 +858,15 @@ fn validate_seat(
         return;
     }
     let conforms = match &spec.ty {
-        SeatType::Builtin(ty) => matches_builtin_type(ty, val),
-        SeatType::Constructor { namespace, name } => matches!(
+        SlotType::Builtin(ty) => matches_builtin_type(ty, val),
+        SlotType::Constructor { namespace, name } => matches!(
             val,
             Value::Constructor(head, _) if matches_constructor(head, namespace, name, bindings)
         ),
-        SeatType::Enum(variants) => variants
+        SlotType::Enum(variants) => variants
             .iter()
             .any(|variant| matches_enum_variant(val, variant, path, kind, span, bindings)),
-        SeatType::Tuple(tuple_schema) => {
+        SlotType::Tuple(tuple_schema) => {
             validate_tuple_value(val, tuple_schema, path, kind, span, bindings, errors);
             return;
         }
@@ -1016,8 +1016,8 @@ mode: <$enum(catasto.upstream, "follow", "copy", int, optional: true)>
 
         assert!(matches!(
             &schema.body.fixed[4].1.schema,
-            ValueSchema::Seat(SeatSpec {
-                ty: SeatType::Constructor { namespace, name },
+            ValueSchema::Slot(SlotSpec {
+                ty: SlotType::Constructor { namespace, name },
                 optional: false,
                 ..
             }) if namespace == "catasto" && name == "git"
@@ -1025,8 +1025,8 @@ mode: <$enum(catasto.upstream, "follow", "copy", int, optional: true)>
 
         assert!(matches!(
             &schema.body.fixed[6].1.schema,
-            ValueSchema::Seat(SeatSpec {
-                ty: SeatType::Enum(variants),
+            ValueSchema::Slot(SlotSpec {
+                ty: SlotType::Enum(variants),
                 optional: true,
                 ..
             }) if variants.len() == 4
@@ -1116,7 +1116,7 @@ mode: <$enum()>
         let bindings = Bindings::for_document(&bad_seat, [vocab]);
         let errs = validate_ctmt_blueprint(&bad_seat, &bindings);
         assert!(
-            matches!(errs.as_slice(), [Diagnostic::InvalidTypeSeat { .. }]),
+            matches!(errs.as_slice(), [Diagnostic::InvalidTypeSlot { .. }]),
             "{errs:?}"
         );
     }

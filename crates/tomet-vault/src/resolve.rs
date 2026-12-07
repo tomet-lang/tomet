@@ -28,7 +28,7 @@ use tomet_type::{Kind, Type};
 ///
 /// Keys the document writes without declaring them are kept as written.
 pub fn typed_meta(config: &PrinterConfig, doc: &Document, doc_ref: &DocRef) -> EvalValue {
-    let written = match tomet_declaration::document_meta(doc) {
+    let written = match tomet_attribute::document_meta(doc) {
         Some(Value::Tuple(tuple)) => tuple,
         _ => Tuple::new(),
     };

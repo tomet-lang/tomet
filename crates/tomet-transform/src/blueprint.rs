@@ -4,8 +4,8 @@ use tomet_ast::{Block, Document, Inline, Name, Section, Tuple, Value};
 use tomet_expr::{EvalContext, evaluate_type};
 use tomet_id::IdSpec;
 use tomet_scalar::Scalar;
-use tomet_semantics::DeclKind;
-use tomet_semantics::{ElementKind, classify_declaration_lenient, declaration_args_view};
+use tomet_semantics::AttributeKind;
+use tomet_semantics::{ElementKind, classify_attribute_lenient, attribute_args_view};
 use tomet_semantics_core::admits;
 use tomet_tree::{
     DataExt, ValueExt, attribute_new, for_each_attribute, for_each_attribute_mut,
@@ -13,7 +13,7 @@ use tomet_tree::{
 use tomet_type::Type;
 
 use crate::expressions::{Evaluator, Unresolved, resolve_expressions_with};
-use crate::seats::{SeatProblem, fill_seats, seats_left};
+use crate::slots::{SlotProblem, fill_slots, slots_left};
 use crate::source::Source;
 
 /// What a `::blueprint` directive says about the blueprint. Its variables are
@@ -29,8 +29,8 @@ pub fn extract_blueprint_info(doc: &Document) -> Option<BlueprintInfo> {
     let mut result = None;
     for_each_attribute(doc, |declaration| {
         if result.is_some()
-            || classify_declaration_lenient(declaration)
-                != ElementKind::Declaration(DeclKind::Blueprint)
+            || classify_attribute_lenient(declaration)
+                != ElementKind::Attribute(AttributeKind::Blueprint)
         {
             return;
         }
@@ -85,14 +85,14 @@ pub struct Instantiated {
 }
 
 /// Instantiates a blueprint `doc` in-place by:
-/// 1. Filling every type seat (`<$type(...)>`) from its source: `default: auto` from `source`, a
+/// 1. Filling every type slot (`<$type(...)>`) from its source: `default: auto` from `source`, a
 ///    `default` written out as itself. A seat with no source stops the instantiation.
 /// 2. Promoting/converting `::blueprint(target)` to `::kind(target)` and stripping schema blocks.
 /// 3. Resolving every `{$ ... }` in it, with `cx`.
 ///
-/// A document made from a blueprint holds no type seat. Every seat that cannot be filled -- it is
+/// A document made from a blueprint holds no type slot. Every seat that cannot be filled -- it is
 /// not a type, its `default` is not of its type, it has no `default`, it stands in running text and
-/// its value has none -- comes back as a [`SeatProblem`], all of them and not the first, and then `doc`
+/// its value has none -- comes back as a [`SlotProblem`], all of them and not the first, and then `doc`
 /// is left as it was: nothing is made. An expression with no value is no such stop; it stays in the
 /// document as written and is reported in [`Instantiated::unresolved`].
 ///
@@ -103,8 +103,8 @@ pub fn instantiate_blueprint_with(
     cx: &EvalContext,
     source: &dyn Source,
     evaluator: &dyn Evaluator,
-) -> Result<Instantiated, Vec<SeatProblem>> {
-    let filled = fill_seats(doc, cx, source)?;
+) -> Result<Instantiated, Vec<SlotProblem>> {
+    let filled = fill_slots(doc, cx, source)?;
     let mut changed = filled > 0;
 
     // Step 0: drop the blueprint's own `::kind(blueprint)`.
@@ -116,10 +116,10 @@ pub fn instantiate_blueprint_with(
     // time after the shape was decided actually produced.
     let mut dropped_own_kind = false;
     doc.header.retain(|declaration| {
-        if classify_declaration_lenient(declaration) != ElementKind::Declaration(DeclKind::Kind) {
+        if classify_attribute_lenient(declaration) != ElementKind::Attribute(AttributeKind::Kind) {
             return true;
         }
-        let is_blueprint_kind = declaration_args_view(declaration)
+        let is_blueprint_kind = attribute_args_view(declaration)
             .as_ref()
             .and_then(|args| args.get("kind"))
             .and_then(|v| v.as_str())
@@ -136,7 +136,7 @@ pub fn instantiate_blueprint_with(
     let mut dropped_vars = false;
     doc.header.retain(|declaration| {
         let is_vars =
-            classify_declaration_lenient(declaration) == ElementKind::Declaration(DeclKind::Var);
+            classify_attribute_lenient(declaration) == ElementKind::Attribute(AttributeKind::Var);
         dropped_vars |= is_vars;
         !is_vars
     });
@@ -144,14 +144,14 @@ pub fn instantiate_blueprint_with(
 
     // Step 1: Transform ::blueprint -> ::kind
     for_each_attribute_mut(doc, |declaration| {
-        if classify_declaration_lenient(declaration)
-            == ElementKind::Declaration(DeclKind::Blueprint)
+        if classify_attribute_lenient(declaration)
+            == ElementKind::Attribute(AttributeKind::Blueprint)
         {
             // The target is `::blueprint`'s positional argument, which
             // `tomet-semantics::positional` views under `target`.
             // That is the one spelling: a spelled-out `target:` and a
             // `kind:` would be three spellings for one thing.
-            let target_kind = declaration_args_view(declaration)
+            let target_kind = attribute_args_view(declaration)
                 .as_ref()
                 .and_then(|args| args.get("target"))
                 .and_then(|v| v.as_str())
@@ -175,7 +175,7 @@ pub fn instantiate_blueprint_with(
 
     // The seats are all filled by now. One that is still here -- brought in by an expression, say
     // -- would be a seat in a document, which is no document of a blueprint's making.
-    let left = seats_left(doc);
+    let left = slots_left(doc);
     if !left.is_empty() {
         return Err(left);
     }
@@ -252,14 +252,14 @@ pub fn apply_blueprint_with(
     cx: &EvalContext,
     source: &dyn Source,
     evaluator: &dyn Evaluator,
-) -> Result<ApplyOutcome, Vec<SeatProblem>> {
+) -> Result<ApplyOutcome, Vec<SlotProblem>> {
     let info = extract_blueprint_info(blueprint);
 
     // 1. Check ::kind
     let has_kind = doc
         .header
         .iter()
-        .any(|d| classify_declaration_lenient(d) == ElementKind::Declaration(DeclKind::Kind));
+        .any(|d| classify_attribute_lenient(d) == ElementKind::Attribute(AttributeKind::Kind));
     let add_kind = if !has_kind {
         info.as_ref().map(|i| i.target_kind.clone())
     } else {
@@ -270,11 +270,11 @@ pub fn apply_blueprint_with(
     let bp_id_decl = blueprint
         .header
         .iter()
-        .find(|d| classify_declaration_lenient(d) == ElementKind::Declaration(DeclKind::Id));
+        .find(|d| classify_attribute_lenient(d) == ElementKind::Attribute(AttributeKind::Id));
     let doc_id_decl = doc
         .header
         .iter()
-        .find(|d| classify_declaration_lenient(d) == ElementKind::Declaration(DeclKind::Id));
+        .find(|d| classify_attribute_lenient(d) == ElementKind::Attribute(AttributeKind::Id));
 
     let mut add_id = false;
     let mut overwrite_id = false;
@@ -284,14 +284,14 @@ pub fn apply_blueprint_with(
                 add_id = true;
             }
             Some(doc_id) => {
-                let bp_id_val = declaration_args_view(bp_id)
+                let bp_id_val = attribute_args_view(bp_id)
                     .as_ref()
                     .and_then(|args| args.get("id"))
                     .cloned();
                 if let Some(Value::TypeSlot(seat)) = &bp_id_val {
                     if let Ok(ty) = evaluate_type(&seat.expr, cx) {
                         if ty.overwrite() {
-                            let doc_val = declaration_args_view(doc_id)
+                            let doc_val = attribute_args_view(doc_id)
                                 .as_ref()
                                 .and_then(|args| args.get("id"))
                                 .cloned()
@@ -310,15 +310,15 @@ pub fn apply_blueprint_with(
     let bp_meta_decl = blueprint
         .header
         .iter()
-        .find(|d| classify_declaration_lenient(d) == ElementKind::Declaration(DeclKind::Meta));
+        .find(|d| classify_attribute_lenient(d) == ElementKind::Attribute(AttributeKind::Meta));
     let doc_meta_decl = doc
         .header
         .iter()
-        .find(|d| classify_declaration_lenient(d) == ElementKind::Declaration(DeclKind::Meta));
+        .find(|d| classify_attribute_lenient(d) == ElementKind::Attribute(AttributeKind::Meta));
 
     let mut meta_patch_entries = Vec::new();
     if let Some(bp_meta) = bp_meta_decl {
-        let bp_entries: Vec<(String, Value)> = tomet_semantics::data::declaration_entries(bp_meta)
+        let bp_entries: Vec<(String, Value)> = tomet_semantics::data::attribute_entries(bp_meta)
             .and_then(|v| match v {
                 Value::Tuple(tuple) => Some(tuple.into_named().collect()),
                 _ => None,
@@ -405,12 +405,12 @@ pub fn apply_blueprint_with(
     patch.body = missing_sections;
 
     // Fill seats on patch. If any cannot be filled, returns Err without modifying doc.
-    fill_seats(&mut patch, cx, source)?;
+    fill_slots(&mut patch, cx, source)?;
 
     // Resolve expressions on patch
     let unresolved = resolve_expressions_with(&mut patch, cx, evaluator);
 
-    let left = seats_left(&patch);
+    let left = slots_left(&patch);
     if !left.is_empty() {
         return Err(left);
     }
@@ -422,7 +422,7 @@ pub fn apply_blueprint_with(
         if let Some(patch_kind) = patch
             .header
             .iter()
-            .find(|d| classify_declaration_lenient(d) == ElementKind::Declaration(DeclKind::Kind))
+            .find(|d| classify_attribute_lenient(d) == ElementKind::Attribute(AttributeKind::Kind))
         {
             doc.header.insert(0, patch_kind.clone());
             changed = true;
@@ -433,16 +433,16 @@ pub fn apply_blueprint_with(
         if let Some(patch_id) = patch
             .header
             .iter()
-            .find(|d| classify_declaration_lenient(d) == ElementKind::Declaration(DeclKind::Id))
+            .find(|d| classify_attribute_lenient(d) == ElementKind::Attribute(AttributeKind::Id))
         {
             let insert_idx = doc
                 .header
                 .iter()
                 .enumerate()
                 .filter(|(_, d)| {
-                    let kind = classify_declaration_lenient(d);
-                    kind == ElementKind::Declaration(DeclKind::Kind)
-                        || kind == ElementKind::Declaration(DeclKind::Version)
+                    let kind = classify_attribute_lenient(d);
+                    kind == ElementKind::Attribute(AttributeKind::Kind)
+                        || kind == ElementKind::Attribute(AttributeKind::Version)
                 })
                 .map(|(i, _)| i + 1)
                 .last()
@@ -454,12 +454,12 @@ pub fn apply_blueprint_with(
         if let Some(patch_id) = patch
             .header
             .iter()
-            .find(|d| classify_declaration_lenient(d) == ElementKind::Declaration(DeclKind::Id))
+            .find(|d| classify_attribute_lenient(d) == ElementKind::Attribute(AttributeKind::Id))
         {
             if let Some(doc_id) = doc
                 .header
                 .iter_mut()
-                .find(|d| classify_declaration_lenient(d) == ElementKind::Declaration(DeclKind::Id))
+                .find(|d| classify_attribute_lenient(d) == ElementKind::Attribute(AttributeKind::Id))
             {
                 doc_id.data.args = patch_id.data.args.clone();
                 changed = true;
@@ -470,10 +470,10 @@ pub fn apply_blueprint_with(
     if let Some(patch_meta) = patch
         .header
         .iter()
-        .find(|d| classify_declaration_lenient(d) == ElementKind::Declaration(DeclKind::Meta))
+        .find(|d| classify_attribute_lenient(d) == ElementKind::Attribute(AttributeKind::Meta))
     {
         let filled_entries: Vec<(String, Value)> =
-            tomet_semantics::data::declaration_entries(patch_meta)
+            tomet_semantics::data::attribute_entries(patch_meta)
                 .and_then(|v| match v {
                     Value::Tuple(tuple) => Some(tuple.into_named().collect()),
                     _ => None,
@@ -482,7 +482,7 @@ pub fn apply_blueprint_with(
 
         if !filled_entries.is_empty() {
             if let Some(doc_meta) = doc.header.iter_mut().find(|d| {
-                classify_declaration_lenient(d) == ElementKind::Declaration(DeclKind::Meta)
+                classify_attribute_lenient(d) == ElementKind::Attribute(AttributeKind::Meta)
             }) {
                 for (k, v) in filled_entries {
                     doc_meta.data.set_prop(&k, v);
@@ -549,7 +549,7 @@ mod tests {
         };
         let source = FixedSource::at("2026-11-11T09:30:00+09:00").expect("a datetime");
         let report = instantiate_blueprint_with(&mut doc, &cx, &source, &StubEvaluator)
-            .expect("no type seat to stop it");
+            .expect("no type slot to stop it");
         (doc, report)
     }
 
@@ -569,7 +569,7 @@ mod tests {
 
         let mut kinds = Vec::new();
         for_each_attribute(&doc, |declaration| {
-            if classify_declaration_lenient(declaration) == ElementKind::Declaration(DeclKind::Kind)
+            if classify_attribute_lenient(declaration) == ElementKind::Attribute(AttributeKind::Kind)
                 && let Some(s) = declaration
                     .data
                     .args
@@ -599,7 +599,7 @@ mod tests {
         doc_src: &str,
         bp_src: &str,
         ids: &[&str],
-    ) -> Result<(Document, ApplyOutcome), Vec<SeatProblem>> {
+    ) -> Result<(Document, ApplyOutcome), Vec<SlotProblem>> {
         let mut doc = tomet_ast_parser::parse_document(doc_src).unwrap();
         let bp = tomet_ast_parser::parse_document(bp_src).unwrap();
         let macros = HashMap::new();
@@ -631,7 +631,7 @@ mod tests {
         let kind = doc
             .header
             .iter()
-            .find(|d| classify_declaration_lenient(d) == ElementKind::Declaration(DeclKind::Kind))
+            .find(|d| classify_attribute_lenient(d) == ElementKind::Attribute(AttributeKind::Kind))
             .expect("::kind");
         assert_eq!(
             kind.data.args,
@@ -643,7 +643,7 @@ mod tests {
         let id = doc
             .header
             .iter()
-            .find(|d| classify_declaration_lenient(d) == ElementKind::Declaration(DeclKind::Id))
+            .find(|d| classify_attribute_lenient(d) == ElementKind::Attribute(AttributeKind::Id))
             .expect("::id");
         assert_eq!(
             id.data.args,
@@ -655,7 +655,7 @@ mod tests {
         let meta = doc
             .header
             .iter()
-            .find(|d| classify_declaration_lenient(d) == ElementKind::Declaration(DeclKind::Meta))
+            .find(|d| classify_attribute_lenient(d) == ElementKind::Attribute(AttributeKind::Meta))
             .expect("::meta");
         assert_eq!(
             meta.data.get_attr("title"),
@@ -691,7 +691,7 @@ mod tests {
         let id = doc
             .header
             .iter()
-            .find(|d| classify_declaration_lenient(d) == ElementKind::Declaration(DeclKind::Id))
+            .find(|d| classify_attribute_lenient(d) == ElementKind::Attribute(AttributeKind::Id))
             .expect("::id");
         assert_eq!(
             id.data.args,
@@ -703,7 +703,7 @@ mod tests {
         let meta = doc
             .header
             .iter()
-            .find(|d| classify_declaration_lenient(d) == ElementKind::Declaration(DeclKind::Meta))
+            .find(|d| classify_attribute_lenient(d) == ElementKind::Attribute(AttributeKind::Meta))
             .expect("::meta");
         assert_eq!(
             meta.data.get_attr("count"),
@@ -721,7 +721,7 @@ mod tests {
         let id = doc
             .header
             .iter()
-            .find(|d| classify_declaration_lenient(d) == ElementKind::Declaration(DeclKind::Id))
+            .find(|d| classify_attribute_lenient(d) == ElementKind::Attribute(AttributeKind::Id))
             .expect("::id");
         assert_eq!(
             id.data.args,
@@ -733,7 +733,7 @@ mod tests {
         let meta = doc
             .header
             .iter()
-            .find(|d| classify_declaration_lenient(d) == ElementKind::Declaration(DeclKind::Meta))
+            .find(|d| classify_attribute_lenient(d) == ElementKind::Attribute(AttributeKind::Meta))
             .expect("::meta");
         assert_eq!(
             meta.data.get_attr("count"),
@@ -751,7 +751,7 @@ mod tests {
         let id = doc
             .header
             .iter()
-            .find(|d| classify_declaration_lenient(d) == ElementKind::Declaration(DeclKind::Id))
+            .find(|d| classify_attribute_lenient(d) == ElementKind::Attribute(AttributeKind::Id))
             .expect("::id");
         assert_eq!(
             id.data.args,
@@ -763,7 +763,7 @@ mod tests {
         let meta = doc
             .header
             .iter()
-            .find(|d| classify_declaration_lenient(d) == ElementKind::Declaration(DeclKind::Meta))
+            .find(|d| classify_attribute_lenient(d) == ElementKind::Attribute(AttributeKind::Meta))
             .expect("::meta");
         assert_eq!(
             meta.data.get_attr("count"),

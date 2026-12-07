@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use std::fmt;
 use tomet_cst::TextRange;
-use tomet_declaration::Problem;
+use tomet_attribute::Problem;
 use tomet_position::LineIndex;
 use tomet_semantics_core::describe_tuple;
 use tomet_span::Span;
@@ -111,7 +111,7 @@ pub enum Diagnostic {
     },
     /// An element in the wrong position for its shape -- a block element
     /// inside running text, or an inline one standing alone as a block.
-    ShapeMismatch {
+    PlacementMismatch {
         name: String,
         found: &'static str,
         expected: &'static str,
@@ -242,12 +242,12 @@ pub enum Diagnostic {
     ///
     /// Reported rather than ignored quietly: a setting that does nothing and says nothing is how a
     /// reader comes to believe it is obeyed. `span` is the declaration.
-    VaultOnlyDeclaration { name: String, span: Span },
+    VaultOnlyAttribute { name: String, span: Span },
     /// A `::blueprint` or `::dictionary` entry whose key is not the name the file it registers
     /// gives itself (`::blueprint(x)`, `::dictionary(x)`). The key is the name it is registered under;
     /// the file must agree. `declared` is `None` when the file names nothing. `span` is the declaration.
     RegistryNameMismatch {
-        declaration: &'static str,
+        attribute: &'static str,
         name: String,
         declared: Option<String>,
         span: Span,
@@ -255,7 +255,7 @@ pub enum Diagnostic {
     /// A `::kind(ns, version)` or `::use(ns, version)` requests a version that no registered
     /// vocabulary for `ns` satisfies.
     VocabularyVersionMismatch {
-        declaration: &'static str,
+        attribute: &'static str,
         namespace: String,
         requested: String,
         available: Vec<String>,
@@ -284,7 +284,7 @@ pub enum Diagnostic {
     /// `span` is the whole declaration: an entry of a `{...}` group has no span
     /// of its own, so the entry is named instead of pointed at.
     InvalidDefinition {
-        declaration: &'static str,
+        attribute: &'static str,
         name: String,
         reason: String,
         span: Span,
@@ -302,9 +302,9 @@ pub enum Diagnostic {
         span: Span,
     },
     /// A declaration written in a file it may not be written in; `only_in` names the files it
-    /// may be (`tomet_declaration::Scope::files`).
+    /// may be (`tomet_attribute::Scope::files`).
     NotForThisHost {
-        declaration: String,
+        attribute: String,
         only_in: &'static str,
         span: Span,
     },
@@ -322,38 +322,38 @@ pub enum Diagnostic {
     /// `::blueprint` has a body; the others hold their entries in `(...)`.
     ///
     /// `span` is the whole declaration: a group has no span of its own.
-    UnexpectedDeclarationData {
-        declaration: &'static str,
+    UnexpectedAttributeMeta {
+        attribute: &'static str,
         span: Span,
     },
     /// The `(...)` of a declaration of `name: value` entries holds something else, such as
     /// `::macro(gh)`. `span` is the whole declaration.
     ExpectedEntries {
-        declaration: &'static str,
+        attribute: &'static str,
         span: Span,
     },
     /// A `[...]` on a declaration that has nothing it could be the prose of. `reason` says why.
-    UnexpectedDeclarationProse {
-        declaration: &'static str,
+    UnexpectedAttributeProse {
+        attribute: &'static str,
         reason: &'static str,
         span: Span,
     },
     /// A plural spelling the singular declaration replaced, such as `::field` for `::field`.
-    RetiredDeclaration {
+    RetiredAttribute {
         written: String,
         instead: &'static str,
         span: Span,
     },
-    /// A type seat (`<$uuid(default: auto)>`) in a document that is not a blueprint. A seat is
+    /// A type slot (`<$uuid(default: auto)>`) in a document that is not a blueprint. A seat is
     /// filled when a document is made from the blueprint that holds it, so a document made from
     /// one has none and the one written elsewhere would stay a seat for good. `seat` is the seat
     /// as written; `span` is the seat.
-    TypeSeatOutsideBlueprint { seat: String, span: Span },
-    /// A type seat in a blueprint that is not a type, or whose own `default` is not of its type.
+    TypeSlotOutsideBlueprint { slot: String, span: Span },
+    /// A type slot in a blueprint that is not a type, or whose own `default` is not of its type.
     /// `reason` says which, in the type crate's words; `seat` is the seat as written and `span`
     /// is the seat.
-    InvalidTypeSeat {
-        seat: String,
+    InvalidTypeSlot {
+        slot: String,
         reason: String,
         span: Span,
     },
@@ -399,10 +399,10 @@ impl Diagnostic {
             Diagnostic::UnknownAttribute { span, .. } => *span,
             Diagnostic::UnknownConnect { span, .. } => *span,
             Diagnostic::DisallowedByRule { span, .. } => *span,
-            Diagnostic::ShapeMismatch { span, .. } => *span,
+            Diagnostic::PlacementMismatch { span, .. } => *span,
             Diagnostic::DuplicateSingleton { duplicate, .. } => *duplicate,
             Diagnostic::WrongSigil { span, .. } => *span,
-            Diagnostic::VaultOnlyDeclaration { span, .. } => *span,
+            Diagnostic::VaultOnlyAttribute { span, .. } => *span,
             Diagnostic::MetaIdMoved { span } => *span,
             Diagnostic::RegistryNameMismatch { span, .. } => *span,
             Diagnostic::VocabularyVersionMismatch { span, .. } => *span,
@@ -424,12 +424,12 @@ impl Diagnostic {
             Diagnostic::DisallowedInContent { span, .. } => *span,
             Diagnostic::NotForThisHost { span, .. } => *span,
             Diagnostic::InvalidUse { span, .. } => *span,
-            Diagnostic::UnexpectedDeclarationData { span, .. } => *span,
+            Diagnostic::UnexpectedAttributeMeta { span, .. } => *span,
             Diagnostic::ExpectedEntries { span, .. } => *span,
-            Diagnostic::UnexpectedDeclarationProse { span, .. } => *span,
-            Diagnostic::RetiredDeclaration { span, .. } => *span,
-            Diagnostic::TypeSeatOutsideBlueprint { span, .. } => *span,
-            Diagnostic::InvalidTypeSeat { span, .. } => *span,
+            Diagnostic::UnexpectedAttributeProse { span, .. } => *span,
+            Diagnostic::RetiredAttribute { span, .. } => *span,
+            Diagnostic::TypeSlotOutsideBlueprint { span, .. } => *span,
+            Diagnostic::InvalidTypeSlot { span, .. } => *span,
             Diagnostic::MissingRequiredKey { span, .. } => *span,
             Diagnostic::UnknownKey { span, .. } => *span,
             Diagnostic::MissingRequiredHeaderAttr { span, .. } => *span,
@@ -460,7 +460,7 @@ impl Diagnostic {
             Diagnostic::UnknownAttribute { .. } => "unknown-attribute",
             Diagnostic::DuplicateSingleton { .. } => "duplicate-singleton",
             Diagnostic::WrongSigil { .. } => "wrong-sigil",
-            Diagnostic::ShapeMismatch { .. } => "shape-mismatch",
+            Diagnostic::PlacementMismatch { .. } => "placement-mismatch",
             Diagnostic::UnknownArgument { .. } => "unknown-argument",
             Diagnostic::InvalidArgument { .. } => "invalid-argument",
             Diagnostic::MissingRequiredArgument { .. } => "missing-required-argument",
@@ -475,7 +475,7 @@ impl Diagnostic {
             Diagnostic::DisallowedByRule { .. } => "disallowed-by-rule",
             Diagnostic::ContentNotInline { .. } => "content-not-inline",
             Diagnostic::DisallowedInContent { .. } => "disallowed-in-content",
-            Diagnostic::VaultOnlyDeclaration { .. } => "vault-only-declaration",
+            Diagnostic::VaultOnlyAttribute { .. } => "vault-only-attribute",
             Diagnostic::RegistryNameMismatch { .. } => "registry-name-mismatch",
             Diagnostic::VocabularyVersionMismatch { .. } => "vocabulary-version-mismatch",
             Diagnostic::UnresolvedTerm { .. } => "unresolved-term",
@@ -485,12 +485,12 @@ impl Diagnostic {
             Diagnostic::InvalidFieldValue { .. } => "invalid-field-value",
             Diagnostic::NotForThisHost { .. } => "not-for-this-host",
             Diagnostic::InvalidUse { .. } => "invalid-use",
-            Diagnostic::UnexpectedDeclarationData { .. } => "unexpected-declaration-data",
+            Diagnostic::UnexpectedAttributeMeta { .. } => "unexpected-attribute-meta",
             Diagnostic::ExpectedEntries { .. } => "expected-entries",
-            Diagnostic::UnexpectedDeclarationProse { .. } => "unexpected-declaration-prose",
-            Diagnostic::RetiredDeclaration { .. } => "retired-declaration",
-            Diagnostic::TypeSeatOutsideBlueprint { .. } => "type-seat-outside-blueprint",
-            Diagnostic::InvalidTypeSeat { .. } => "invalid-type-seat",
+            Diagnostic::UnexpectedAttributeProse { .. } => "unexpected-attribute-prose",
+            Diagnostic::RetiredAttribute { .. } => "retired-attribute",
+            Diagnostic::TypeSlotOutsideBlueprint { .. } => "type-slot-outside-blueprint",
+            Diagnostic::InvalidTypeSlot { .. } => "invalid-type-slot",
             Diagnostic::MissingRequiredKey { .. } => "missing-required-key",
             Diagnostic::UnknownKey { .. } => "unknown-key",
             Diagnostic::MissingRequiredHeaderAttr { .. } => "missing-required-header-attr",
@@ -639,7 +639,7 @@ impl Diagnostic {
                     wrong_sigil: true,
                 }
             ),
-            Diagnostic::ShapeMismatch {
+            Diagnostic::PlacementMismatch {
                 name,
                 found,
                 expected,
@@ -647,11 +647,11 @@ impl Diagnostic {
             } => {
                 // Not "use `#name`": `#` is not a block sigil, so that
                 // advice would name an edit that cannot be made: `@` is the
-                // only element sigil and shape comes from position.
+                // only element sigil and placement comes from position.
                 write!(
                     f,
                     "`{name}` is {expected}, but is written as {found}; \
-                     shape comes from position -- {}",
+                     placement comes from position -- {}",
                     if *expected == "a block element" {
                         "give it a line of its own, in block context"
                     } else {
@@ -797,23 +797,23 @@ impl Diagnostic {
                 )
             }
             Diagnostic::RegistryNameMismatch {
-                declaration,
+                attribute,
                 name,
                 declared,
                 ..
             } => match declared {
                 Some(declared) => write!(
                     f,
-                    "`{name}` in `::{declaration}` registers a file that calls itself `{declared}`; \
+                    "`{name}` in `::{attribute}` registers a file that calls itself `{declared}`; \
                      the key is the name it is registered under, and the file must agree"
                 ),
                 None => write!(
                     f,
-                    "`{name}` in `::{declaration}` registers a file that gives itself no name"
+                    "`{name}` in `::{attribute}` registers a file that gives itself no name"
                 ),
             },
             Diagnostic::VocabularyVersionMismatch {
-                declaration,
+                attribute,
                 namespace,
                 requested,
                 available,
@@ -822,13 +822,13 @@ impl Diagnostic {
                 if available.is_empty() {
                     write!(
                         f,
-                        "`::{declaration}({namespace}, {requested})`: version `{requested}` was requested, \
+                        "`::{attribute}({namespace}, {requested})`: version `{requested}` was requested, \
                          but vocabulary `{namespace}` declares no `version:`"
                     )
                 } else if available.len() == 1 {
                     write!(
                         f,
-                        "`::{declaration}({namespace}, {requested})`: version `{requested}` is not \
+                        "`::{attribute}({namespace}, {requested})`: version `{requested}` is not \
                          satisfied by available `{namespace}` vocabulary version `{}`",
                         available[0]
                     )
@@ -836,7 +836,7 @@ impl Diagnostic {
                     let list: Vec<String> = available.iter().map(|v| format!("`{v}`")).collect();
                     write!(
                         f,
-                        "`::{declaration}({namespace}, {requested})`: version `{requested}` is not \
+                        "`::{attribute}({namespace}, {requested})`: version `{requested}` is not \
                          satisfied by available `{namespace}` vocabulary versions {}",
                         list.join(", ")
                     )
@@ -853,16 +853,16 @@ impl Diagnostic {
                 f,
                 "`id` is not written in `::meta`; the identity of a document is `::id(...)`"
             ),
-            Diagnostic::VaultOnlyDeclaration { name, .. } => write!(
+            Diagnostic::VaultOnlyAttribute { name, .. } => write!(
                 f,
                 "`::{name}` can only be written in the vault config; here it has no effect"
             ),
             Diagnostic::InvalidDefinition {
-                declaration,
+                attribute,
                 name,
                 reason,
                 ..
-            } => write!(f, "`{name}` in `::{declaration}`: {reason}"),
+            } => write!(f, "`{name}` in `::{attribute}`: {reason}"),
             Diagnostic::InvalidFieldValue {
                 field,
                 field_type,
@@ -876,10 +876,10 @@ impl Diagnostic {
                 )
             }
             Diagnostic::NotForThisHost {
-                declaration,
+                attribute,
                 only_in,
                 ..
-            } => write!(f, "`::{declaration}` may only be written in {only_in}"),
+            } => write!(f, "`::{attribute}` may only be written in {only_in}"),
             Diagnostic::InvalidUse { reason, first, .. } => {
                 write!(f, "{reason}")?;
                 match first.as_ref().and_then(at) {
@@ -887,26 +887,26 @@ impl Diagnostic {
                     None => Ok(()),
                 }
             }
-            // One wording, in `tomet_declaration::Problem`, for the problems of a declaration.
-            Diagnostic::UnexpectedDeclarationData { declaration, .. } => {
-                write!(f, "{}", Problem::UnexpectedData { declaration })
+            // One wording, in `tomet_attribute::Problem`, for the problems of a declaration.
+            Diagnostic::UnexpectedAttributeMeta { attribute, .. } => {
+                write!(f, "{}", Problem::UnexpectedMeta { attribute })
             }
-            Diagnostic::ExpectedEntries { declaration, .. } => {
-                write!(f, "{}", Problem::ExpectedEntries { declaration })
+            Diagnostic::ExpectedEntries { attribute, .. } => {
+                write!(f, "{}", Problem::ExpectedEntries { attribute })
             }
-            Diagnostic::UnexpectedDeclarationProse {
-                declaration,
+            Diagnostic::UnexpectedAttributeProse {
+                attribute,
                 reason,
                 ..
             } => write!(
                 f,
                 "{}",
                 Problem::UnexpectedProse {
-                    declaration,
+                    attribute,
                     reason
                 }
             ),
-            Diagnostic::RetiredDeclaration {
+            Diagnostic::RetiredAttribute {
                 written, instead, ..
             } => write!(
                 f,
@@ -916,13 +916,13 @@ impl Diagnostic {
                     instead
                 }
             ),
-            Diagnostic::TypeSeatOutsideBlueprint { seat, .. } => write!(
+            Diagnostic::TypeSlotOutsideBlueprint { slot, .. } => write!(
                 f,
-                "`{seat}` is a type seat, and type seats belong in a blueprint \
+                "`{slot}` is a type slot, and type slots belong in a blueprint \
                  (`::blueprint(...)`): a document made from one has none"
             ),
-            Diagnostic::InvalidTypeSeat { seat, reason, .. } => {
-                write!(f, "type seat `{seat}`: {reason}")
+            Diagnostic::InvalidTypeSlot { slot, reason, .. } => {
+                write!(f, "type slot `{slot}`: {reason}")
             }
             Diagnostic::MissingRequiredKey { key, kind, .. } => {
                 write!(f, "missing required key `{key}` for `{kind}` blueprint")

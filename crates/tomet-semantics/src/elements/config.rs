@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use tomet_ast::{Document, Value};
 use tomet_tree::ValueExt;
 
-use tomet_declaration::{DeclKind, VarDecl};
+use tomet_attribute::{AttributeKind, VarDecl};
 
 /// What a document declares about itself that is not formatting or a registry: where it is exported
 /// (`::export`), and the macros and variables it defines (`::macro`, `::var`).
@@ -42,17 +42,17 @@ impl DocumentConfig {
 pub fn document_config<B>(doc: &Document<B>) -> DocumentConfig {
     let mut config = DocumentConfig::default();
 
-    for (key, value) in tomet_declaration::document_entries(doc, DeclKind::Export) {
+    for (key, value) in tomet_attribute::document_entries(doc, AttributeKind::Export) {
         match key.as_str() {
             "type" => process_export_type(&value, &mut config),
             "path" => process_export_path(&value, &mut config),
             _ => {}
         }
     }
-    config.macros = tomet_declaration::document_macros(doc)
+    config.macros = tomet_attribute::document_macros(doc)
         .into_iter()
         .collect();
-    config.vars = tomet_declaration::document_vars(doc);
+    config.vars = tomet_attribute::document_vars(doc);
 
     // Deduplicate export_type list while preserving order
     let mut seen = std::collections::HashSet::new();

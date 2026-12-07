@@ -186,8 +186,8 @@ pub enum EvalValue {
     Scalar(Scalar),
     /// A tuple of values: the one data container of the evaluator, matching [`Tuple`](tomet_ast::Tuple).
     Tuple(Tuple<EvalValue>),
-    /// A call literal, kept as written (`list(string)`, `enum(a, b)`).
-    Call(String, Tuple<EvalValue>),
+    /// A constructor literal, kept as written (`list(string)`, `enum(a, b)`).
+    Constructor(String, Tuple<EvalValue>),
     /// A structured part of a document: an element, a section, a list, a connect,
     /// a declaration, or a list item, with the document it came from.
     Part {
@@ -222,7 +222,7 @@ impl EvalValue {
                 Scalar::Text(_) => "string",
             },
             EvalValue::Tuple(_) => "tuple",
-            EvalValue::Call(..) => "call",
+            EvalValue::Constructor(..) => "constructor",
             EvalValue::Part { .. } => "element",
             EvalValue::Document(_) => "document",
             EvalValue::Directory(_) => "directory",
@@ -243,7 +243,7 @@ impl EvalValue {
             Value::Tuple(tuple) => {
                 EvalValue::Tuple(tuple.clone().map_values(|v| Self::from_ast(&v, doc)))
             }
-            Value::Constructor(name, args) => EvalValue::Call(
+            Value::Constructor(name, args) => EvalValue::Constructor(
                 name.clone(),
                 args.clone().map_values(|v| Self::from_ast(&v, doc)),
             ),
@@ -274,7 +274,7 @@ impl EvalValue {
                     .try_map_values(|v| Self::to_ast(&v).ok_or(()))
                     .ok()?,
             ),
-            EvalValue::Call(name, args) => Value::Constructor(
+            EvalValue::Constructor(name, args) => Value::Constructor(
                 name.clone(),
                 args.clone()
                     .try_map_values(|v| Self::to_ast(&v).ok_or(()))
@@ -387,7 +387,7 @@ mod tests {
         );
         assert!(matches!(
             EvalValue::from_ast(&other, &doc()),
-            EvalValue::Call(name, _) if name == "enum"
+            EvalValue::Constructor(name, _) if name == "enum"
         ));
     }
 

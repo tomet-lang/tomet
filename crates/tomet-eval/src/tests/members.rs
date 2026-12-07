@@ -11,7 +11,7 @@ fn scalar_zero_member_and_tuple_operations() {
         ("f", EvalValue::Scalar(Scalar::Float(1.5))),
         ("n", EvalValue::Scalar(Scalar::Number("1.10".into()))),
         ("b", EvalValue::Scalar(Scalar::Bool(true))),
-        ("call", EvalValue::Call("func".into(), Tuple::new())),
+        ("call", EvalValue::Constructor("func".into(), Tuple::new())),
         (
             "t_named",
             EvalValue::Tuple(Tuple::from_named([("k".into(), int(1))])),
@@ -60,7 +60,7 @@ fn scalar_zero_member_and_tuple_operations() {
     assert_eq!(
         with_var("var.call.0", vars.clone()),
         Err(EvalError::UnknownMember {
-            on: "call",
+            on: "constructor",
             member: "0".into()
         })
     );

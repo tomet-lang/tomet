@@ -16,7 +16,7 @@ pub fn render(
     config: &PrinterConfig,
 ) -> String {
     let doc = document(groups, doc_id, title, intro_paragraphs);
-    let printed = tomet_printer::document_to_tm_with_config(&doc, config);
+    let printed = tomet_printer::document_to_tmt_with_config(&doc, config);
     tomet_formatter::format_source_with_config(&printed, config)
 }
 

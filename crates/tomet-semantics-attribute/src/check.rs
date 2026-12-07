@@ -1,69 +1,69 @@
-//! Validation of a document's declarations apart from any host syntax.
+//! Validation of a document's attributes apart from any host syntax.
 //!
 //! Checks the positional argument count, version slots, declared versions,
-//! macros, and variable definitions, and that a declaration is written in the [`Shape`] it has:
+//! macros, and variable definitions, and that an attribute is written in the [`Shape`] it has:
 //! `(...)` alone, or `(...)` with a `{...}` body only for the one that reads one (`::blueprint`). A plural spelling the
-//! singular declarations replaced (`::fields`) is reported with the name to write instead.
+//! singular attributes replaced (`::fields`) is reported with the name to write instead.
 
 use tomet_ast::Value;
 use tomet_scalar::Scalar;
 use tomet_semantics_core::{admits, is_placeholder};
 use tomet_type::{Kind, Type};
 
-use crate::declaration::{Declaration, EntriesError};
-use crate::kind::{Cardinality, DeclKind, Host, Scope, Shape};
+use crate::attribute::{Attribute, EntriesError};
+use crate::kind::{Cardinality, AttributeKind, Host, Scope, Shape};
 use crate::profile::Profile;
 use crate::read::profile_names;
 use crate::vars::{VarDecl, read_var_decls};
 
-/// A problem found with a document's declarations.
+/// A problem found with a document's attributes.
 ///
 /// Host-neutral and carries no span: a `.tmt` validator maps it back to
 /// an element's span, and a `.ctmt` checker will do the same for a file header.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Problem {
-    /// More arguments were supplied than the declaration takes positional slots for.
+    /// More arguments were supplied than the attribute takes positional slots for.
     TooManyArguments {
-        declaration: &'static str,
+        attribute: &'static str,
         takes: usize,
     },
-    /// An entry in a declaration's data or arguments that is malformed or invalid.
+    /// An entry in an attribute's data or arguments that is malformed or invalid.
     InvalidDefinition {
-        declaration: &'static str,
+        attribute: &'static str,
         name: String,
         reason: String,
     },
-    /// A declaration written in a host that does not permit it; `scope` is where it may be written.
+    /// An attribute written in a host that does not permit it; `scope` is where it may be written.
     NotForThisHost {
-        declaration: &'static str,
+        attribute: &'static str,
         scope: Scope,
     },
-    /// A declaration that may appear at most once was written more than once.
+    /// An attribute that may appear at most once was written more than once.
     ///
-    /// The shared check is the one place standard declarations are counted for both
+    /// The shared check is the one place standard attributes are counted for both
     /// `.tmt` and `.ctmt` hosts; `check_singletons_and_regions` in the validator counts
-    /// only user-vocabulary declarations. `first` is the index of the first occurrence.
+    /// only user-vocabulary attributes. `first` is the index of the first occurrence.
     Repeated {
-        declaration: &'static str,
+        attribute: &'static str,
         first: usize,
     },
     /// `id` written in `::meta(...)`. `::meta` holds free attributes; what the language itself
-    /// reads about a document, its identity, is the declaration `::id(...)`.
+    /// reads about a document, its identity, is the attribute `::id(...)`.
     MetaIdMoved,
-    /// A `{...}` written on a declaration that has no body: `::meta(){ a: 1 }`. Its entries go in
+    /// A `{...}` written on an attribute that has no body: `::meta(){ a: 1 }`. Its entries go in
     /// the `(...)`: `::meta(a: 1)`. Only the header of `::blueprint` takes one. A `::dictionary` does not:
     /// its terms are `;@term("word")[meaning]` blocks of the document body.
-    UnexpectedData { declaration: &'static str },
-    /// The `(...)` of a declaration of entries is something else: `::macro(gh)`, or a bare value
+    UnexpectedMeta { attribute: &'static str },
+    /// The `(...)` of an attribute of entries is something else: `::macro(gh)`, or a bare value
     /// among the entries, as in `::meta(2, a: 1)`. An entry needs a name:
     /// `::macro(gh: "...")`.
-    ExpectedEntries { declaration: &'static str },
+    ExpectedEntries { attribute: &'static str },
     /// A `[...]` that has nothing to be the prose of, or that clashes with the value.
     UnexpectedProse {
-        declaration: &'static str,
+        attribute: &'static str,
         reason: &'static str,
     },
-    /// A plural spelling that the singular declaration replaced: `::fields` is `::field`.
+    /// A plural spelling that the singular attribute replaced: `::fields` is `::field`.
     Retired {
         written: String,
         instead: &'static str,
@@ -73,26 +73,26 @@ pub enum Problem {
 impl std::fmt::Display for Problem {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Problem::TooManyArguments { declaration, takes } => {
+            Problem::TooManyArguments { attribute, takes } => {
                 write!(
                     f,
-                    "`{declaration}` takes at most {takes} arguments: the name, then an optional version"
+                    "`{attribute}` takes at most {takes} arguments: the name, then an optional version"
                 )
             }
             Problem::InvalidDefinition {
-                declaration,
+                attribute,
                 name,
                 reason,
-            } => write!(f, "`{name}` in `::{declaration}`: {reason}"),
-            Problem::NotForThisHost { declaration, scope } => {
+            } => write!(f, "`{name}` in `::{attribute}`: {reason}"),
+            Problem::NotForThisHost { attribute, scope } => {
                 write!(
                     f,
-                    "`::{declaration}` may only be written in {}",
+                    "`::{attribute}` may only be written in {}",
                     scope.files()
                 )
             }
-            Problem::Repeated { declaration, .. } => {
-                write!(f, "`{declaration}` may appear once in a document")
+            Problem::Repeated { attribute, .. } => {
+                write!(f, "`{attribute}` may appear once in a document")
             }
             Problem::MetaIdMoved => {
                 write!(
@@ -100,31 +100,31 @@ impl std::fmt::Display for Problem {
                     "`id` is not written in `::meta`; the identity of a document is `::id(...)`"
                 )
             }
-            Problem::UnexpectedData {
-                declaration: "dictionary",
+            Problem::UnexpectedMeta {
+                attribute: "dictionary",
             } => write!(
                 f,
                 "`::dictionary` takes no `{{...}}`; its terms are blocks of the document body, \
                  `;@term(\"word\")[meaning]#(id)`"
             ),
-            Problem::UnexpectedData { declaration } => {
+            Problem::UnexpectedMeta { attribute } => {
                 write!(
                     f,
-                    "`::{declaration}` takes no `{{...}}`; write its entries in the parentheses, \
-                     `::{declaration}(name: value)`"
+                    "`::{attribute}` takes no `{{...}}`; write its entries in the parentheses, \
+                     `::{attribute}(name: value)`"
                 )
             }
-            Problem::ExpectedEntries { declaration } => {
+            Problem::ExpectedEntries { attribute } => {
                 write!(
                     f,
-                    "`::{declaration}(...)` holds `name: value` entries; found a value without a name: \
-                     write `::{declaration}(name: value)`"
+                    "`::{attribute}(...)` holds `name: value` entries; found a value without a name: \
+                     write `::{attribute}(name: value)`"
                 )
             }
             Problem::UnexpectedProse {
-                declaration,
+                attribute,
                 reason,
-            } => write!(f, "`::{declaration}`: {reason}"),
+            } => write!(f, "`::{attribute}`: {reason}"),
             Problem::Retired { written, instead } => {
                 write!(
                     f,
@@ -138,14 +138,14 @@ impl std::fmt::Display for Problem {
 /// Checks `declarations` for validity within `host`.
 ///
 /// Returns findings paired with the index into `declarations` where each was found.
-/// Non-standard declarations are ignored.
-pub fn check_declarations(declarations: &[Declaration], host: Host) -> Vec<(usize, Problem)> {
+/// Non-standard attributes are ignored.
+pub fn check_attributes(attributes: &[Attribute], host: Host) -> Vec<(usize, Problem)> {
     let mut problems = Vec::new();
     let mut seen_once = std::collections::HashMap::new();
 
-    for (idx, decl) in declarations.iter().enumerate() {
+    for (idx, decl) in attributes.iter().enumerate() {
         let Some(kind) = decl.kind() else {
-            if let Some(instead) = decl.std_name().and_then(DeclKind::retired) {
+            if let Some(instead) = decl.std_name().and_then(AttributeKind::retired) {
                 problems.push((
                     idx,
                     Problem::Retired {
@@ -162,14 +162,14 @@ pub fn check_declarations(declarations: &[Declaration], host: Host) -> Vec<(usiz
             problems.push((
                 idx,
                 Problem::NotForThisHost {
-                    declaration: spec.name,
+                    attribute: spec.name,
                     scope: spec.scope,
                 },
             ));
             continue;
         }
 
-        // What is written once: the declarations a document says about itself, and the header of
+        // What is written once: the attributes a document says about itself, and the header of
         // one that has an own header form (`::blueprint(daily)`, as against registrations
         // `::blueprint(daily: @file(...))`, of which there are many).
         if spec.cardinality == Cardinality::Once || decl.is_own_header() {
@@ -177,7 +177,7 @@ pub fn check_declarations(declarations: &[Declaration], host: Host) -> Vec<(usiz
                 problems.push((
                     idx,
                     Problem::Repeated {
-                        declaration: spec.name,
+                        attribute: spec.name,
                         first: first_idx,
                     },
                 ));
@@ -186,11 +186,11 @@ pub fn check_declarations(declarations: &[Declaration], host: Host) -> Vec<(usiz
             }
         }
 
-        if spec.shape != Shape::ArgsAndData && decl.data.is_some() {
+        if spec.shape != Shape::ArgsAndMeta && decl.meta.is_some() {
             problems.push((
                 idx,
-                Problem::UnexpectedData {
-                    declaration: spec.name,
+                Problem::UnexpectedMeta {
+                    attribute: spec.name,
                 },
             ));
         }
@@ -206,29 +206,29 @@ pub fn check_declarations(declarations: &[Declaration], host: Host) -> Vec<(usiz
         }
 
         match kind {
-            DeclKind::Kind | DeclKind::Use => {
+            AttributeKind::Kind | AttributeKind::Use => {
                 check_version_slot(idx, decl, spec.name, &mut problems);
             }
-            DeclKind::Version | DeclKind::Blueprint => {
+            AttributeKind::Version | AttributeKind::Blueprint => {
                 check_declared_version(idx, decl, kind, spec.name, &mut problems);
             }
-            DeclKind::Vocabulary => {
+            AttributeKind::Vocabulary => {
                 check_declared_version(idx, decl, kind, spec.name, &mut problems);
                 check_vocabulary(idx, decl, spec.name, &mut problems);
             }
-            DeclKind::Profile => {
+            AttributeKind::Profile => {
                 check_profile(idx, decl, spec.name, &mut problems);
             }
-            DeclKind::Macro => {
+            AttributeKind::Macro => {
                 check_macros(idx, decl, spec.name, &mut problems);
             }
-            DeclKind::Var => {
+            AttributeKind::Var => {
                 check_vars(idx, decl, spec.name, &mut problems);
             }
-            DeclKind::Field => {
+            AttributeKind::Field => {
                 check_fields(idx, decl, spec.name, &mut problems);
             }
-            DeclKind::Meta => {
+            AttributeKind::Meta => {
                 if decl
                     .entries()
                     .is_ok_and(|entries| entries.iter().any(|(key, _)| key == "id"))
@@ -243,16 +243,16 @@ pub fn check_declarations(declarations: &[Declaration], host: Host) -> Vec<(usiz
     problems
 }
 
-/// What is wrong with a declaration that is not written as entries.
-fn entries_problem(declaration: &'static str, error: EntriesError) -> Problem {
+/// What is wrong with an attribute that is not written as entries.
+fn entries_problem(attribute: &'static str, error: EntriesError) -> Problem {
     match error {
-        EntriesError::ValueWithoutName => Problem::ExpectedEntries { declaration },
+        EntriesError::ValueWithoutName => Problem::ExpectedEntries { attribute },
         EntriesError::UnexpectedProse => Problem::UnexpectedProse {
-            declaration,
-            reason: "a declaration head takes no trailing `[...]`: prose belongs inside entries",
+            attribute,
+            reason: "an attribute head takes no trailing `[...]`: prose belongs inside entries",
         },
         EntriesError::ProseAndValue => Problem::UnexpectedProse {
-            declaration,
+            attribute,
             reason: "a macro is either a string argument or a `[...]`, not both",
         },
     }
@@ -260,7 +260,7 @@ fn entries_problem(declaration: &'static str, error: EntriesError) -> Problem {
 
 fn check_version_slot(
     idx: usize,
-    decl: &Declaration,
+    decl: &Attribute,
     name: &'static str,
     problems: &mut Vec<(usize, Problem)>,
 ) {
@@ -274,7 +274,7 @@ fn check_version_slot(
         problems.push((
             idx,
             Problem::TooManyArguments {
-                declaration: name,
+                attribute: name,
                 takes: TAKES,
             },
         ));
@@ -285,22 +285,22 @@ fn check_version_slot(
     }
 }
 
-/// The version a declaration wrote, where its kind keeps it: `::version(1.10)` takes it as an
+/// The version an attribute wrote, where its kind keeps it: `::version(1.10)` takes it as an
 /// argument, `::vocabulary(ns, version: "1.0.0")` as a named argument, and `::blueprint` as
 /// `version:` in its `{...}` body.
-fn written_version(decl: &Declaration, kind: DeclKind) -> Option<Value> {
+fn written_version(decl: &Attribute, kind: AttributeKind) -> Option<Value> {
     match kind {
-        DeclKind::Version => decl
+        AttributeKind::Version => decl
             .args_view()
             .and_then(|view| view.get("version").cloned()),
-        DeclKind::Vocabulary => {
+        AttributeKind::Vocabulary => {
             if decl.is_own_header() {
                 decl.args.as_ref()?.get("version").cloned()
             } else {
                 None
             }
         }
-        DeclKind::Blueprint => match &decl.data {
+        AttributeKind::Blueprint => match &decl.meta {
             Some(tuple) => tuple.get("version").cloned(),
             _ => None,
         },
@@ -310,8 +310,8 @@ fn written_version(decl: &Declaration, kind: DeclKind) -> Option<Value> {
 
 fn check_declared_version(
     idx: usize,
-    decl: &Declaration,
-    kind: DeclKind,
+    decl: &Attribute,
+    kind: AttributeKind,
     name: &'static str,
     problems: &mut Vec<(usize, Problem)>,
 ) {
@@ -322,7 +322,7 @@ fn check_declared_version(
 
 fn check_vocabulary(
     idx: usize,
-    decl: &Declaration,
+    decl: &Attribute,
     name: &'static str,
     problems: &mut Vec<(usize, Problem)>,
 ) {
@@ -335,7 +335,7 @@ fn check_vocabulary(
                 problems.push((
                     idx,
                     Problem::InvalidDefinition {
-                        declaration: name,
+                        attribute: name,
                         name: key.to_string(),
                         reason: "a vocabulary header takes only `namespace`, `version`, and `open`"
                             .to_string(),
@@ -348,7 +348,7 @@ fn check_vocabulary(
             problems.push((
                 idx,
                 Problem::InvalidDefinition {
-                    declaration: name,
+                    attribute: name,
                     name: key.to_string(),
                     reason:
                         "a vocabulary registration takes `@file(...)` entries without keys, as \
@@ -375,7 +375,7 @@ fn check_version(
         problems.push((
             idx,
             Problem::InvalidDefinition {
-                declaration: name,
+                attribute: name,
                 name: "version".to_string(),
                 reason: mismatch.to_string(),
             },
@@ -387,7 +387,7 @@ fn check_version(
 /// reported, not ignored.
 fn check_profile(
     idx: usize,
-    decl: &Declaration,
+    decl: &Attribute,
     name: &'static str,
     problems: &mut Vec<(usize, Problem)>,
 ) {
@@ -396,7 +396,7 @@ fn check_profile(
         problems.push((
             idx,
             Problem::InvalidDefinition {
-                declaration: name,
+                attribute: name,
                 name: name.to_string(),
                 reason: "names at least one profile, such as `standalone`".to_string(),
             },
@@ -408,7 +408,7 @@ fn check_profile(
             problems.push((
                 idx,
                 Problem::InvalidDefinition {
-                    declaration: name,
+                    attribute: name,
                     name: written,
                     reason: format!("not a profile; the profiles are {}", known.join(", ")),
                 },
@@ -419,7 +419,7 @@ fn check_profile(
 
 fn check_macros(
     idx: usize,
-    decl: &Declaration,
+    decl: &Attribute,
     name: &'static str,
     problems: &mut Vec<(usize, Problem)>,
 ) {
@@ -428,7 +428,7 @@ fn check_macros(
             problems.push((
                 idx,
                 Problem::InvalidDefinition {
-                    declaration: name,
+                    attribute: name,
                     name: macro_name,
                     reason,
                 },
@@ -466,7 +466,7 @@ fn macro_problem(template: &Value) -> Option<String> {
 
 fn check_vars(
     idx: usize,
-    decl: &Declaration,
+    decl: &Attribute,
     name: &'static str,
     problems: &mut Vec<(usize, Problem)>,
 ) {
@@ -479,7 +479,7 @@ fn check_vars(
             problems.push((
                 idx,
                 Problem::InvalidDefinition {
-                    declaration: name,
+                    attribute: name,
                     name: var_name,
                     reason,
                 },
@@ -497,7 +497,7 @@ fn var_problem(decl: &VarDecl) -> Option<String> {
 
 fn check_fields(
     idx: usize,
-    decl: &Declaration,
+    decl: &Attribute,
     name: &'static str,
     problems: &mut Vec<(usize, Problem)>,
 ) {
@@ -512,7 +512,7 @@ fn is_nested_field_scope(value: &Value) -> bool {
 
 fn check_field_entry(
     idx: usize,
-    declaration: &'static str,
+    attribute: &'static str,
     field_path: &str,
     value: &Value,
     problems: &mut Vec<(usize, Problem)>,
@@ -523,14 +523,14 @@ fn check_field_entry(
     for (k, v) in props.named() {
         if is_nested_field_scope(v) {
             let child_path = format!("{field_path}.{k}");
-            check_field_entry(idx, declaration, &child_path, v, problems);
+            check_field_entry(idx, attribute, &child_path, v, problems);
         } else if k == "type"
             && let Err(e) = tomet_semantics_core::parse_type_spec(v)
         {
             problems.push((
                 idx,
                 Problem::InvalidDefinition {
-                    declaration,
+                    attribute,
                     name: field_path.to_string(),
                     reason: e.to_string(),
                 },
@@ -542,7 +542,7 @@ fn check_field_entry(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::declaration::declarations;
+    use crate::attribute::attributes;
     use tomet_ast::{Document, Tuple};
 
     fn parse(src: &str) -> Document {
@@ -551,11 +551,11 @@ mod tests {
 
     fn problems_of(src: &str) -> Vec<Problem> {
         let doc = parse(src);
-        let decls: Vec<_> = declarations(&doc)
+        let decls: Vec<_> = attributes(&doc)
             .into_iter()
-            .map(|found| found.declaration)
+            .map(|found| found.attribute)
             .collect();
-        check_declarations(&decls, Host::Tmt)
+        check_attributes(&decls, Host::Tmt)
             .into_iter()
             .map(|(_, problem)| problem)
             .collect()
@@ -570,7 +570,7 @@ mod tests {
         assert_eq!(
             found,
             [Problem::InvalidDefinition {
-                declaration: "profile",
+                attribute: "profile",
                 name: "pure".into(),
                 reason: "not a profile; the profiles are `oneline`, `standalone`".into(),
             }]
@@ -590,23 +590,23 @@ mod tests {
         assert_eq!(
             found,
             [Problem::Repeated {
-                declaration: "profile",
+                attribute: "profile",
                 first: 0
             }]
         );
 
         let doc = parse("::profile(standalone)\n");
-        let decls: Vec<_> = declarations(&doc)
+        let decls: Vec<_> = attributes(&doc)
             .into_iter()
-            .map(|found| found.declaration)
+            .map(|found| found.attribute)
             .collect();
         assert_eq!(
-            check_declarations(&decls, Host::Ctmt)
+            check_attributes(&decls, Host::Ctmt)
                 .into_iter()
                 .map(|(_, problem)| problem)
                 .collect::<Vec<_>>(),
             [Problem::NotForThisHost {
-                declaration: "profile",
+                attribute: "profile",
                 scope: Scope::Tmt,
             }]
         );
@@ -614,7 +614,7 @@ mod tests {
 
     #[test]
     fn version_slot_valid_and_invalid() {
-        let good_kind = Declaration::new(
+        let good_kind = Attribute::new(
             "kind",
             Some(Tuple::from_named([
                 ("kind".into(), Value::Scalar(Scalar::Text("note".into()))),
@@ -622,10 +622,10 @@ mod tests {
             ])),
             None,
         );
-        let problems = check_declarations(&[good_kind], Host::Tmt);
+        let problems = check_attributes(&[good_kind], Host::Tmt);
         assert!(problems.is_empty());
 
-        let bad_version = Declaration::new(
+        let bad_version = Attribute::new(
             "kind",
             Some(Tuple::from_named([
                 ("kind".into(), Value::Scalar(Scalar::Text("note".into()))),
@@ -633,12 +633,12 @@ mod tests {
             ])),
             None,
         );
-        let problems = check_declarations(&[bad_version], Host::Tmt);
+        let problems = check_attributes(&[bad_version], Host::Tmt);
         assert_eq!(problems.len(), 1);
         assert_eq!(
             problems[0].1,
             Problem::InvalidDefinition {
-                declaration: "kind",
+                attribute: "kind",
                 name: "version".into(),
                 reason: "the text \"abc\" is not a version such as `1.10.0`".into(),
             }
@@ -655,13 +655,13 @@ mod tests {
         too_many_tuple
             .try_push_unnamed(Value::Scalar(Scalar::Int(2)))
             .unwrap();
-        let too_many_args = Declaration::new("use", Some(too_many_tuple), None);
-        let problems = check_declarations(&[too_many_args], Host::Tmt);
+        let too_many_args = Attribute::new("use", Some(too_many_tuple), None);
+        let problems = check_attributes(&[too_many_args], Host::Tmt);
         assert_eq!(problems.len(), 1);
         assert_eq!(
             problems[0].1,
             Problem::TooManyArguments {
-                declaration: "use",
+                attribute: "use",
                 takes: 2,
             }
         );
@@ -731,7 +731,7 @@ mod tests {
                 assert_eq!(
                     problems_of(&src),
                     [Problem::InvalidDefinition {
-                        declaration: decl,
+                        attribute: decl,
                         name: "version".into(),
                         reason: expected_reason.into(),
                     }],
@@ -743,7 +743,7 @@ mod tests {
 
     #[test]
     fn declared_versions_held_to_version_type() {
-        let good_ver = Declaration::new(
+        let good_ver = Attribute::new(
             "version",
             Some(Tuple::from_named([(
                 "version".into(),
@@ -751,9 +751,9 @@ mod tests {
             )])),
             None,
         );
-        assert!(check_declarations(&[good_ver], Host::Tmt).is_empty());
+        assert!(check_attributes(&[good_ver], Host::Tmt).is_empty());
 
-        let good_prerelease = Declaration::new(
+        let good_prerelease = Attribute::new(
             "version",
             Some(Tuple::from_named([(
                 "version".into(),
@@ -761,9 +761,9 @@ mod tests {
             )])),
             None,
         );
-        assert!(check_declarations(&[good_prerelease], Host::Tmt).is_empty());
+        assert!(check_attributes(&[good_prerelease], Host::Tmt).is_empty());
 
-        let bad_ver = Declaration::new(
+        let bad_ver = Attribute::new(
             "version",
             Some(Tuple::from_named([(
                 "version".into(),
@@ -771,11 +771,11 @@ mod tests {
             )])),
             None,
         );
-        let problems = check_declarations(&[bad_ver], Host::Tmt);
+        let problems = check_attributes(&[bad_ver], Host::Tmt);
         assert_eq!(problems.len(), 1);
         assert!(matches!(
             &problems[0].1,
-            Problem::InvalidDefinition { declaration: "version", name, .. } if name == "version"
+            Problem::InvalidDefinition { attribute: "version", name, .. } if name == "version"
         ));
     }
 
@@ -792,7 +792,7 @@ mod tests {
             assert_eq!(
                 bad(name, "abc"),
                 [Problem::InvalidDefinition {
-                    declaration: if name == "vocabulary" {
+                    attribute: if name == "vocabulary" {
                         "vocabulary"
                     } else {
                         "blueprint"
@@ -817,11 +817,11 @@ mod tests {
             "::blueprint(note){ version: $(expr.ver) }\n",
         ] {
             let doc = parse(src);
-            let decls: Vec<_> = declarations(&doc)
+            let decls: Vec<_> = attributes(&doc)
                 .into_iter()
-                .map(|f| f.declaration)
+                .map(|f| f.attribute)
                 .collect();
-            assert!(check_declarations(&decls, Host::Tmt).is_empty(), "{src}");
+            assert!(check_attributes(&decls, Host::Tmt).is_empty(), "{src}");
         }
     }
 
@@ -830,11 +830,11 @@ mod tests {
         let doc = parse(
             "::macro(ok: [ @card(title: $(1))[ $(who) ] ], bad: [ $(a.b) and $f(1) $(1) ])\n",
         );
-        let decls: Vec<_> = declarations(&doc)
+        let decls: Vec<_> = attributes(&doc)
             .into_iter()
-            .map(|f| f.declaration)
+            .map(|f| f.attribute)
             .collect();
-        let problems = check_declarations(&decls, Host::Tmt);
+        let problems = check_attributes(&decls, Host::Tmt);
         assert_eq!(problems.len(), 1, "{problems:?}");
         let Problem::InvalidDefinition { name, reason, .. } = &problems[0].1 else {
             panic!("expected an invalid definition, got {:?}", problems[0].1);
@@ -854,11 +854,11 @@ mod tests {
              bad_body: @card(title: $(1)){ k: $(x.y) }[ $f(1) $(2) ]\n\
              )\n",
         );
-        let decls: Vec<_> = declarations(&doc)
+        let decls: Vec<_> = attributes(&doc)
             .into_iter()
-            .map(|f| f.declaration)
+            .map(|f| f.attribute)
             .collect();
-        let problems = check_declarations(&decls, Host::Tmt);
+        let problems = check_attributes(&decls, Host::Tmt);
         assert_eq!(problems.len(), 2, "{problems:?}");
         let Problem::InvalidDefinition {
             name: n0,
@@ -884,7 +884,7 @@ mod tests {
 
     #[test]
     fn macros_and_vars_checks() {
-        let bad_macro = Declaration::new(
+        let bad_macro = Attribute::new(
             "macro",
             Some(Tuple::from_named([(
                 "gh".into(),
@@ -892,12 +892,12 @@ mod tests {
             )])),
             None,
         );
-        let problems = check_declarations(&[bad_macro], Host::Tmt);
+        let problems = check_attributes(&[bad_macro], Host::Tmt);
         assert_eq!(problems.len(), 1);
         assert_eq!(
             problems[0].1,
             Problem::InvalidDefinition {
-                declaration: "macro",
+                attribute: "macro",
                 name: "gh".into(),
                 reason: "a macro is a string template, such as `\"https://x/$(1)\"`, block \
                          content, such as `[ @card[ $(1) ] ]`, or an element, such as \
@@ -906,7 +906,7 @@ mod tests {
             }
         );
 
-        let bad_var = Declaration::new(
+        let bad_var = Attribute::new(
             "var",
             Some(Tuple::from_named([(
                 "n".into(),
@@ -917,12 +917,12 @@ mod tests {
             )])),
             None,
         );
-        let problems = check_declarations(&[bad_var], Host::Tmt);
+        let problems = check_attributes(&[bad_var], Host::Tmt);
         assert_eq!(problems.len(), 1);
         assert_eq!(
             problems[0].1,
             Problem::InvalidDefinition {
-                declaration: "var",
+                attribute: "var",
                 name: "n".into(),
                 reason: "`default` is not a value of `type: int`: the text \"3\" is not an integer"
                     .into(),
@@ -933,16 +933,16 @@ mod tests {
     #[test]
     fn parsed_document_checked_through_declarations() {
         let doc = parse("::kind(note, abc)\n::use(deck, 1, 2)\n");
-        let found = declarations(&doc);
-        let decls: Vec<_> = found.into_iter().map(|f| f.declaration).collect();
-        let problems = check_declarations(&decls, Host::Tmt);
+        let found = attributes(&doc);
+        let decls: Vec<_> = found.into_iter().map(|f| f.attribute).collect();
+        let problems = check_attributes(&decls, Host::Tmt);
         assert_eq!(problems.len(), 2);
         assert_eq!(
             problems[0],
             (
                 0,
                 Problem::InvalidDefinition {
-                    declaration: "kind",
+                    attribute: "kind",
                     name: "version".into(),
                     reason: "the text \"abc\" is not a version such as `1.10.0`".into(),
                 }
@@ -953,7 +953,7 @@ mod tests {
             (
                 1,
                 Problem::TooManyArguments {
-                    declaration: "use",
+                    attribute: "use",
                     takes: 2,
                 }
             )
@@ -962,7 +962,7 @@ mod tests {
 
     #[test]
     fn scope_checks_for_host() {
-        let use_decl = Declaration::new(
+        let use_decl = Attribute::new(
             "use",
             Some(Tuple::from_named([(
                 "target".into(),
@@ -971,10 +971,10 @@ mod tests {
             None,
         );
         // `use` is Scope::Both
-        assert!(check_declarations(std::slice::from_ref(&use_decl), Host::Tmt).is_empty());
-        assert!(check_declarations(&[use_decl], Host::Ctmt).is_empty());
+        assert!(check_attributes(std::slice::from_ref(&use_decl), Host::Tmt).is_empty());
+        assert!(check_attributes(&[use_decl], Host::Ctmt).is_empty());
 
-        let export_decl = Declaration::new(
+        let export_decl = Attribute::new(
             "export",
             Some(Tuple::from_named([(
                 "type".into(),
@@ -983,13 +983,13 @@ mod tests {
             None,
         );
         // `export` is Scope::Tmt
-        assert!(check_declarations(std::slice::from_ref(&export_decl), Host::Tmt).is_empty());
-        let problems = check_declarations(&[export_decl], Host::Ctmt);
+        assert!(check_attributes(std::slice::from_ref(&export_decl), Host::Tmt).is_empty());
+        let problems = check_attributes(&[export_decl], Host::Ctmt);
         assert_eq!(problems.len(), 1);
         assert_eq!(
             problems[0].1,
             Problem::NotForThisHost {
-                declaration: "export",
+                attribute: "export",
                 scope: Scope::Tmt,
             }
         );
@@ -997,28 +997,28 @@ mod tests {
 
     #[test]
     fn repeated_singletons_are_reported() {
-        let meta1 = Declaration::new(
+        let meta1 = Attribute::new(
             "id",
             Some(Tuple::from_unnamed([Value::Scalar(Scalar::Text(
                 "a".into(),
             ))])),
             None,
         );
-        let meta2 = Declaration::new(
+        let meta2 = Attribute::new(
             "id",
             Some(Tuple::from_unnamed([Value::Scalar(Scalar::Text(
                 "b".into(),
             ))])),
             None,
         );
-        let problems = check_declarations(&[meta1, meta2], Host::Ctmt);
+        let problems = check_attributes(&[meta1, meta2], Host::Ctmt);
         assert_eq!(problems.len(), 1);
         assert_eq!(
             problems[0],
             (
                 1,
                 Problem::Repeated {
-                    declaration: "id",
+                    attribute: "id",
                     first: 0,
                 }
             )
@@ -1029,7 +1029,7 @@ mod tests {
         );
 
         // Many cardinality is allowed to repeat
-        let use1 = Declaration::new(
+        let use1 = Attribute::new(
             "use",
             Some(Tuple::from_named([(
                 "target".into(),
@@ -1037,7 +1037,7 @@ mod tests {
             )])),
             None,
         );
-        let use2 = Declaration::new(
+        let use2 = Attribute::new(
             "use",
             Some(Tuple::from_named([(
                 "target".into(),
@@ -1045,7 +1045,7 @@ mod tests {
             )])),
             None,
         );
-        let problems = check_declarations(&[use1, use2], Host::Tmt);
+        let problems = check_attributes(&[use1, use2], Host::Tmt);
         assert!(problems.is_empty());
     }
 
@@ -1059,7 +1059,7 @@ mod tests {
         assert!(matches!(
             &invalid[0],
             Problem::InvalidDefinition {
-                declaration: "field",
+                attribute: "field",
                 name,
                 reason,
             } if name == "owner" && reason.contains("`person` is not a type")
@@ -1090,7 +1090,7 @@ mod tests {
                 matches!(
                     &invalid[0],
                     Problem::InvalidDefinition {
-                        declaration: "field",
+                        attribute: "field",
                         name,
                         reason,
                     } if name == expected_name && reason.contains("`unknown` is not a type")
@@ -1114,20 +1114,20 @@ mod tests {
     #[test]
     fn a_brace_body_is_refused_on_every_declaration_that_takes_none() {
         let src = |name: &str| format!("::{name}(){{ a: 1 }}\n");
-        for kind in DeclKind::ALL {
+        for kind in AttributeKind::ALL {
             let found = problems_of(&src(kind.name()));
-            let unexpected = Problem::UnexpectedData {
-                declaration: kind.name(),
+            let unexpected = Problem::UnexpectedMeta {
+                attribute: kind.name(),
             };
             assert_eq!(
                 found.contains(&unexpected),
-                kind.shape() != Shape::ArgsAndData,
+                kind.shape() != Shape::ArgsAndMeta,
                 "{kind}: {found:?}"
             );
         }
         assert_eq!(
-            Problem::UnexpectedData {
-                declaration: "meta"
+            Problem::UnexpectedMeta {
+                attribute: "meta"
             }
             .to_string(),
             "`::meta` takes no `{...}`; write its entries in the parentheses, `::meta(name: value)`"
@@ -1146,8 +1146,8 @@ mod tests {
         let found = problems_of("::dictionary(tomet){ \"a\": @term[x] }\n");
         assert_eq!(
             found,
-            [Problem::UnexpectedData {
-                declaration: "dictionary"
+            [Problem::UnexpectedMeta {
+                attribute: "dictionary"
             }]
         );
         assert_eq!(
@@ -1174,7 +1174,7 @@ mod tests {
         assert_eq!(
             problems_of("::vocabulary(deck: @file(deck.vocabulary.tmt))\n"),
             [Problem::InvalidDefinition {
-                declaration: "vocabulary",
+                attribute: "vocabulary",
                 name: "deck".into(),
                 reason: "a vocabulary registration takes `@file(...)` entries without keys, as \
                          `::vocabulary(@file(...))` -- the vocabulary file names its own namespace"
@@ -1238,7 +1238,7 @@ mod tests {
         assert_eq!(
             problems_of("::blueprint(a)\n::blueprint(b)\n"),
             [Problem::Repeated {
-                declaration: "blueprint",
+                attribute: "blueprint",
                 first: 0
             }]
         );
@@ -1248,7 +1248,7 @@ mod tests {
 
     #[test]
     fn a_prose_goes_where_it_describes_something() {
-        // Nowhere to attach it when placed directly on a declaration head.
+        // Nowhere to attach it when placed directly on an attribute head.
         for src in [
             "::field(author: (type: string))[ x ]\n",
             "::kind(note)[ x ]\n",
@@ -1275,9 +1275,9 @@ mod tests {
         let decls: Vec<_> = doc
             .header
             .iter()
-            .filter_map(Declaration::from_ast)
+            .filter_map(Attribute::from_ast)
             .collect();
-        let found = check_declarations(&decls, Host::Tmt);
+        let found = check_attributes(&decls, Host::Tmt);
         assert_eq!(
             found,
             [
@@ -1310,14 +1310,14 @@ mod tests {
         assert_eq!(
             problems_of("::cache(dir: \".tomet/cache\")\n::cache(local: true)\n"),
             [Problem::Repeated {
-                declaration: "cache",
+                attribute: "cache",
                 first: 0,
             }]
         );
         assert_eq!(
             problems_of("::cache(\"not-an-entry\")\n"),
             [Problem::ExpectedEntries {
-                declaration: "cache",
+                attribute: "cache",
             }]
         );
     }

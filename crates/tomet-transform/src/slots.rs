@@ -1,6 +1,6 @@
-//! Filling the type seats of a blueprint: what a document made from it holds where it has one.
+//! Filling the type slots of a blueprint: what a document made from it holds where it has one.
 //!
-//! A type seat (`<$uuid(default: auto)>`, `<$int(default: 3)>`) says what goes where it stands,
+//! A type slot (`<$uuid(default: auto)>`, `<$int(default: 3)>`) says what goes where it stands,
 //! and where the value comes from. A document made from a blueprint has no seat left, so every
 //! one is filled from its source, and a seat that has none stops the making:
 //!
@@ -14,7 +14,7 @@
 //!
 //! =[ Everything or nothing ]
 //!
-//! The seats are all read and every one that cannot be filled is reported ([`SeatProblem`]) before
+//! The seats are all read and every one that cannot be filled is reported ([`SlotProblem`]) before
 //! the first is replaced, so a blueprint that cannot be made into a document is left as it was and
 //! says everything that is wrong with it at once.
 
@@ -33,20 +33,20 @@ use tomet_type::{AutoFill, Datum, Kind, Type};
 
 use crate::source::Source;
 
-/// A type seat that cannot be filled, and where it is in the blueprint.
+/// A type slot that cannot be filled, and where it is in the blueprint.
 #[derive(Debug, Clone, PartialEq)]
-pub struct SeatProblem {
+pub struct SlotProblem {
     /// The seat as written: `<$uuid(default: auto)>`.
-    pub seat: String,
+    pub slot: String,
     /// Where it is in the document that was passed in.
     pub span: Span,
     /// Why it cannot be filled.
-    pub reason: SeatReason,
+    pub reason: SlotReason,
 }
 
-/// Why a type seat cannot be filled.
+/// Why a type slot cannot be filled.
 #[derive(Debug, Clone, PartialEq)]
-pub enum SeatReason {
+pub enum SlotReason {
     /// What is written in the seat is not a type, or is not a well formed one: an unknown name,
     /// an argument the type does not take, `default: auto` for a type that makes no value up.
     NotAType(EvalError),
@@ -64,55 +64,55 @@ pub enum SeatReason {
     Left,
 }
 
-impl fmt::Display for SeatReason {
+impl fmt::Display for SlotReason {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            SeatReason::NotAType(error) => write!(f, "{error}"),
-            SeatReason::DefaultNotOfType(mismatch) => write!(f, "`default`: {mismatch}"),
-            SeatReason::NoIdForm { ty } => write!(
+            SlotReason::NotAType(error) => write!(f, "{error}"),
+            SlotReason::DefaultNotOfType(mismatch) => write!(f, "`default`: {mismatch}"),
+            SlotReason::NoIdForm { ty } => write!(
                 f,
                 "`{ty}` is not the type of an id, so `default: auto` has none to draw"
             ),
-            SeatReason::NoValueSource => write!(
+            SlotReason::NoValueSource => write!(
                 f,
-                "this seat has no value source: it has no `default`, so nothing says what goes in it"
+                "this slot has no value source: it has no `default`, so nothing says what goes in it"
             ),
-            SeatReason::NoPlaceInText { found } => write!(
+            SlotReason::NoPlaceInText { found } => write!(
                 f,
                 "its value is {found}, which has no place in running text; \
                  write the seat where a value goes, such as `::meta(key: <$...>)`"
             ),
-            SeatReason::Left => write!(f, "the seat is still in the document after it was filled"),
+            SlotReason::Left => write!(f, "the slot is still in the document after it was filled"),
         }
     }
 }
 
 /// One line, without where the seat is: the seat as written, then why it cannot be filled.
-impl fmt::Display for SeatProblem {
+impl fmt::Display for SlotProblem {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "type seat `{}`: {}", self.seat, self.reason)
+        write!(f, "type slot `{}`: {}", self.slot, self.reason)
     }
 }
 
-impl std::error::Error for SeatProblem {}
+impl std::error::Error for SlotProblem {}
 
-/// Fills every type seat of `doc` from its source, or leaves `doc` as it was and returns every
+/// Fills every type slot of `doc` from its source, or leaves `doc` as it was and returns every
 /// seat that has none (see the module documentation).
 ///
 /// `cx` is what the written types are evaluated in, and `source` is the one place the clock and the
 /// random source are read: the moment is read once, so every seat of a document agrees on it.
-pub(crate) fn fill_seats(
+pub(crate) fn fill_slots(
     doc: &mut Document,
     cx: &EvalContext,
     source: &dyn Source,
-) -> Result<usize, Vec<SeatProblem>> {
+) -> Result<usize, Vec<SlotProblem>> {
     let filler = Filler {
         cx,
         source,
         moment: OnceCell::new(),
     };
     let mut values: Vec<(Span, Value)> = Vec::new();
-    let mut problems: Vec<SeatProblem> = Vec::new();
+    let mut problems: Vec<SlotProblem> = Vec::new();
     for_each_node(doc, |node| {
         let Some(seat) = node.type_slot() else { return };
         let in_text = matches!(node, Node::Block(_) | Node::Inline(_));
@@ -134,17 +134,17 @@ pub(crate) fn fill_seats(
     Ok(filled)
 }
 
-/// Every type seat still in `doc`, as a problem each. A document made from a blueprint has none,
+/// Every type slot still in `doc`, as a problem each. A document made from a blueprint has none,
 /// so any that is left means the filling missed it.
-pub(crate) fn seats_left(doc: &Document) -> Vec<SeatProblem> {
+pub(crate) fn slots_left(doc: &Document) -> Vec<SlotProblem> {
     let mut left = Vec::new();
-    for_each_type_slot(doc, |seat| left.push(problem(seat, SeatReason::Left)));
+    for_each_type_slot(doc, |seat| left.push(problem(seat, SlotReason::Left)));
     left
 }
 
-fn problem(seat: &TypeSlot, reason: SeatReason) -> SeatProblem {
-    SeatProblem {
-        seat: seat.to_string(),
+fn problem(seat: &TypeSlot, reason: SlotReason) -> SlotProblem {
+    SlotProblem {
+        slot: seat.to_string(),
         span: seat.span,
         reason,
     }
@@ -160,11 +160,11 @@ struct Filler<'a> {
 impl Filler<'_> {
     /// The value `seat` is filled with. `in_text` is whether it stands in running text or as a
     /// block of its own, where only a value with a text can go.
-    fn value_of(&self, seat: &TypeSlot, in_text: bool) -> Result<Value, SeatReason> {
-        let ty = evaluate_type(&seat.expr, self.cx).map_err(SeatReason::NotAType)?;
+    fn value_of(&self, seat: &TypeSlot, in_text: bool) -> Result<Value, SlotReason> {
+        let ty = evaluate_type(&seat.expr, self.cx).map_err(SlotReason::NotAType)?;
         let value = self.source_of(&ty)?;
         if in_text && value.as_scalar().and_then(|s| s.text()).is_none() {
-            return Err(SeatReason::NoPlaceInText {
+            return Err(SlotReason::NoPlaceInText {
                 found: describe(&value),
             });
         }
@@ -172,11 +172,11 @@ impl Filler<'_> {
     }
 
     /// What the type's `default` says goes in the seat.
-    fn source_of(&self, ty: &Type) -> Result<Value, SeatReason> {
+    fn source_of(&self, ty: &Type) -> Result<Value, SlotReason> {
         match (ty.auto(), ty.default()) {
             (Some(AutoFill::Id), _) => {
                 let spec =
-                    IdSpec::new(ty).ok_or_else(|| SeatReason::NoIdForm { ty: ty.to_string() })?;
+                    IdSpec::new(ty).ok_or_else(|| SlotReason::NoIdForm { ty: ty.to_string() })?;
                 Ok(Value::Scalar(Scalar::Text(self.source.id(&spec))))
             }
             (Some(AutoFill::Now), _) => {
@@ -187,10 +187,10 @@ impl Filler<'_> {
                 })))
             }
             (None, Some(datum)) if *datum != Datum::Scalar(Scalar::Auto) => {
-                admits_default(ty).map_err(SeatReason::DefaultNotOfType)?;
+                admits_default(ty).map_err(SlotReason::DefaultNotOfType)?;
                 Ok(datum_value(datum))
             }
-            (None, _) => Err(SeatReason::NoValueSource),
+            (None, _) => Err(SlotReason::NoValueSource),
         }
     }
 }
@@ -275,7 +275,7 @@ mod tests {
         src: &str,
         vars: EvalValue,
         source: &dyn Source,
-    ) -> Result<(Document, Instantiated), Vec<SeatProblem>> {
+    ) -> Result<(Document, Instantiated), Vec<SlotProblem>> {
         let mut doc = parse(src);
         let macros = HashMap::new();
         let cx = EvalContext {
@@ -323,7 +323,7 @@ mod tests {
         Value::Scalar(Scalar::Text(value.to_string()))
     }
 
-    fn problems(src: &str) -> Vec<SeatProblem> {
+    fn problems(src: &str) -> Vec<SlotProblem> {
         made(
             src,
             EvalValue::Scalar(Scalar::None),
@@ -521,7 +521,7 @@ mod tests {
         let mut left = Vec::new();
         tomet_tree::for_each_type_slot(&doc, |seat| left.push(seat.to_string()));
         assert!(left.is_empty(), "{left:?}");
-        assert!(seats_left(&doc).is_empty());
+        assert!(slots_left(&doc).is_empty());
     }
 
     #[test]
@@ -529,12 +529,12 @@ mod tests {
         let src = "::blueprint(note)\n::meta(title: <$string>)\n";
         let found = problems(src);
         assert_eq!(found.len(), 1, "{found:?}");
-        assert_eq!(found[0].seat, "<$string>");
-        assert_eq!(found[0].reason, SeatReason::NoValueSource);
+        assert_eq!(found[0].slot, "<$string>");
+        assert_eq!(found[0].reason, SlotReason::NoValueSource);
         assert!(src[found[0].span.start..].starts_with("<$string>"));
         assert_eq!(
             found[0].to_string(),
-            "type seat `<$string>`: this seat has no value source: it has no `default`, \
+            "type slot `<$string>`: this slot has no value source: it has no `default`, \
              so nothing says what goes in it"
         );
     }
@@ -547,9 +547,9 @@ mod tests {
         let reasons: Vec<&str> = found
             .iter()
             .map(|p| match &p.reason {
-                SeatReason::NoValueSource => "no source",
-                SeatReason::NotAType(_) => "not a type",
-                SeatReason::DefaultNotOfType(_) => "default not of type",
+                SlotReason::NoValueSource => "no source",
+                SlotReason::NotAType(_) => "not a type",
+                SlotReason::DefaultNotOfType(_) => "default not of type",
                 other => panic!("{other:?}"),
             })
             .collect();
@@ -569,7 +569,7 @@ mod tests {
         );
         assert_eq!(
             found[2].to_string(),
-            "type seat `<$int(default: \"three\")>`: `default`: the text \"three\" is not an integer"
+            "type slot `<$int(default: \"three\")>`: `default`: the text \"three\" is not an integer"
         );
         assert!(
             found[3]
@@ -598,7 +598,7 @@ mod tests {
             assert_eq!(found.len(), 1, "{src}: {found:?}");
             assert_eq!(
                 found[0].reason,
-                SeatReason::NoPlaceInText { found: "a list" }
+                SlotReason::NoPlaceInText { found: "a list" }
             );
             assert!(
                 found[0]
@@ -676,36 +676,36 @@ mod tests {
         .unwrap_err();
         for (reason, said) in [
             (
-                SeatReason::NotAType(EvalError::BadType(tomet_type::TypeError::Unknown(
+                SlotReason::NotAType(EvalError::BadType(tomet_type::TypeError::Unknown(
                     "person".into(),
                 ))),
                 "`person` is not a type; the types are",
             ),
             (
-                SeatReason::DefaultNotOfType(mismatch),
+                SlotReason::DefaultNotOfType(mismatch),
                 "`default`: the text \"x\" is not an integer",
             ),
             (
-                SeatReason::NoIdForm { ty: "int".into() },
+                SlotReason::NoIdForm { ty: "int".into() },
                 "`int` is not the type of an id, so `default: auto` has none to draw",
             ),
-            (SeatReason::NoValueSource, "this seat has no value source"),
+            (SlotReason::NoValueSource, "this slot has no value source"),
             (
-                SeatReason::NoPlaceInText { found: "a list" },
+                SlotReason::NoPlaceInText { found: "a list" },
                 "its value is a list, which has no place in running text",
             ),
             (
-                SeatReason::Left,
-                "the seat is still in the document after it was filled",
+                SlotReason::Left,
+                "the slot is still in the document after it was filled",
             ),
         ] {
-            let line = SeatProblem {
-                seat: "<$x>".into(),
+            let line = SlotProblem {
+                slot: "<$x>".into(),
                 span: Span::dummy(),
                 reason,
             }
             .to_string();
-            assert!(line.starts_with("type seat `<$x>`: "), "{line}");
+            assert!(line.starts_with("type slot `<$x>`: "), "{line}");
             assert!(line.contains(said), "{line}");
             assert!(!line.contains('\n'), "{line}");
         }

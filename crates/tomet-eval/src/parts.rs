@@ -192,7 +192,7 @@ fn part_field(doc: &DocRef, part: &Part, member: &str) -> Option<EvalValue> {
             {
                 return Some(EvalValue::from_ast(&val, doc));
             }
-            if let Some(view) = tomet_semantics::declaration_args_view(d)
+            if let Some(view) = tomet_semantics::attribute_args_view(d)
                 && let Some(val) = view.get(member)
             {
                 return Some(EvalValue::from_ast(val, doc));
@@ -443,10 +443,10 @@ pub(crate) fn document_connect(
             .resolver
             .meta(doc)
             .map_err(|why| EvalError::Unresolved(format!("metadata of `{}`: {why}", doc.0))),
-        "kind" => Ok(tomet_declaration::document_kind(&*load(doc, cx)?)
+        "kind" => Ok(tomet_attribute::document_kind(&*load(doc, cx)?)
             .map(|s| EvalValue::Scalar(Scalar::Text(s.to_string())))
             .unwrap_or(EvalValue::Scalar(Scalar::None))),
-        "id" => Ok(tomet_declaration::document_id(&*load(doc, cx)?)
+        "id" => Ok(tomet_attribute::document_id(&*load(doc, cx)?)
             .map(|s| EvalValue::Scalar(Scalar::Text(s.to_string())))
             .unwrap_or(EvalValue::Scalar(Scalar::None))),
         "doc" => Ok(EvalValue::Document(doc.clone())),

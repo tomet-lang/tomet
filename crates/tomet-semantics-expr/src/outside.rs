@@ -105,11 +105,11 @@ impl OwnNames {
     /// The macros and variables `doc` itself declares.
     pub fn of_document<B>(doc: &Document<B>) -> OwnNames {
         OwnNames {
-            macros: tomet_declaration::document_macros(doc)
+            macros: tomet_attribute::document_macros(doc)
                 .into_iter()
                 .map(|(name, _)| name)
                 .collect(),
-            vars: tomet_declaration::document_vars(doc)
+            vars: tomet_attribute::document_vars(doc)
                 .into_iter()
                 .map(|(name, _)| name)
                 .collect(),

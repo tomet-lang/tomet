@@ -3,7 +3,7 @@
 use std::fmt;
 
 use tomet_ast::{Tuple, Value};
-use tomet_declaration::document_kind;
+use tomet_attribute::document_kind;
 use tomet_position::LineIndex;
 use tomet_scalar::Scalar;
 use tomet_span::Span;

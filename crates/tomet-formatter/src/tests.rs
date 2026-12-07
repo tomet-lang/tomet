@@ -559,7 +559,7 @@ fn a_document_that_does_not_parse_is_left_alone() {
 fn aligned(src: &str) -> String {
     let config = PrinterConfig {
         format: FormatConfig {
-            map_align_values: true,
+            tuple_align_values: true,
             ..Default::default()
         },
         ..Default::default()
@@ -678,8 +678,8 @@ fn a_key_wider_than_the_limit_is_left_out_of_the_alignment() {
     // With the limit raised it is aligned to like any other.
     let config = PrinterConfig {
         format: FormatConfig {
-            map_align_values: true,
-            map_max_key_width: Some(40),
+            tuple_align_values: true,
+            tuple_max_key_width: Some(40),
             ..Default::default()
         },
         ..Default::default()
@@ -696,8 +696,8 @@ fn a_key_wider_than_the_limit_is_left_out_of_the_alignment() {
     // And lowered, only the keys that fit are aligned.
     let config = PrinterConfig {
         format: FormatConfig {
-            map_align_values: true,
-            map_max_key_width: Some(1),
+            tuple_align_values: true,
+            tuple_max_key_width: Some(1),
             ..Default::default()
         },
         ..Default::default()
@@ -832,10 +832,10 @@ fn a_namespaced_declaration_keeps_its_spelling() {
 }
 
 #[test]
-fn declaration_blank_lines_format_source_with_config() {
+fn attribute_blank_lines_format_source_with_config() {
     let mut config = PrinterConfig::default();
-    config.format.declaration_blank_between = Some(false);
-    config.format.declaration_blank_after = Some(true);
+    config.format.attribute_blank_between = Some(false);
+    config.format.attribute_blank_after = Some(true);
 
     let src = "::kind(fixture)\n\n::meta(x: 1)\nSome paragraph text.\n";
     let formatted = format_source_with_config(src, &config);
@@ -869,8 +869,8 @@ fn collapse_closing_parens_format_source_with_config() {
 
     let config = PrinterConfig {
         format: FormatConfig {
-            map_align_values: true,
-            map_collapse_closing_parens: Some(ClosingParens::Tight),
+            tuple_align_values: true,
+            tuple_collapse_closing_parens: Some(ClosingParens::Tight),
             ..Default::default()
         },
         ..Default::default()
@@ -896,8 +896,8 @@ fn collapse_closing_parens_format_source_with_config() {
 
     let aligned_config = PrinterConfig {
         format: FormatConfig {
-            map_align_values: true,
-            map_collapse_closing_parens: Some(ClosingParens::Aligned),
+            tuple_align_values: true,
+            tuple_collapse_closing_parens: Some(ClosingParens::Aligned),
             ..Default::default()
         },
         ..Default::default()
@@ -959,9 +959,9 @@ fn multiline_comma_integrates_with_meta_align_and_collapse_parens() {
     // Never + align + collapse_closing_parens + meta.always_newline:
     let mut cfg_never = PrinterConfig::default();
     cfg_never.meta.field_layout = Some(tomet_style::GroupLayout::OnePerLine);
-    cfg_never.format.map_align_values = true;
-    cfg_never.format.map_collapse_closing_parens = Some(tomet_style::ClosingParens::Tight);
-    cfg_never.format.map_multiline_comma = Some(MultilineComma::Never);
+    cfg_never.format.tuple_align_values = true;
+    cfg_never.format.tuple_collapse_closing_parens = Some(tomet_style::ClosingParens::Tight);
+    cfg_never.format.tuple_multiline_comma = Some(MultilineComma::Never);
     check(
         &cfg_never,
         "\
@@ -985,7 +985,7 @@ fn multiline_comma_integrates_with_meta_align_and_collapse_parens() {
     // Between + align + collapse_closing_parens + meta.always_newline:
     // Trailing entries omit `,` so their closing `)` lines still collapse cleanly.
     let mut cfg_between = cfg_never.clone();
-    cfg_between.format.map_multiline_comma = Some(MultilineComma::Between);
+    cfg_between.format.tuple_multiline_comma = Some(MultilineComma::Between);
     check(
         &cfg_between,
         "\
@@ -1009,7 +1009,7 @@ fn multiline_comma_integrates_with_meta_align_and_collapse_parens() {
     // Always + align + collapse_closing_parens + meta.always_newline:
     // Every closing `)` line carries `,`, so collapse_closing_parens leaves them separate.
     let mut cfg_always = cfg_never.clone();
-    cfg_always.format.map_multiline_comma = Some(MultilineComma::Always);
+    cfg_always.format.tuple_multiline_comma = Some(MultilineComma::Always);
     check(
         &cfg_always,
         "\

@@ -30,7 +30,7 @@
 use std::collections::BTreeMap;
 
 use tomet_ast::{Block, Element, Document, Placement};
-use tomet_declaration::{DeclKind, dictionary_name};
+use tomet_attribute::{AttributeKind, dictionary_name};
 use tomet_span::Span;
 use tomet_tree::ValueExt;
 
@@ -84,7 +84,7 @@ impl Definitions {
     /// The definitions of `doc`: none when it declares no `::dictionary(name)`.
     pub fn of(doc: &Document) -> Self {
         let mut found = Vec::new();
-        if tomet_declaration::document_dictionary(doc).is_some() {
+        if tomet_attribute::document_dictionary(doc).is_some() {
             definitions_in(&doc.body, &mut found);
         }
         Definitions {
@@ -271,22 +271,22 @@ impl LoadedDictionaries {
     /// the term is left out for a `@term` block with no name, a name defined twice and an
     /// identifier used twice.
     pub fn add(&mut self, label: &str, doc: &Document) {
-        let Some(found) = tomet_declaration::declarations(doc)
+        let Some(found) = tomet_attribute::attributes(doc)
             .into_iter()
-            .find(|found| found.kind == DeclKind::Dictionary && found.declaration.is_own_header())
+            .find(|found| found.kind == AttributeKind::Dictionary && found.attribute.is_own_header())
         else {
             self.errors.push(format!(
                 "declared dictionary {label}: it does not declare a ::dictionary(name)"
             ));
             return;
         };
-        let Some(name) = dictionary_name(&found.declaration) else {
+        let Some(name) = dictionary_name(&found.attribute) else {
             self.errors.push(format!(
                 "declared dictionary {label}: ::dictionary(name) names no dictionary"
             ));
             return;
         };
-        if found.declaration.data.is_some() {
+        if found.attribute.meta.is_some() {
             self.errors.push(format!(
                 "declared dictionary {label}: `::dictionary({name}){{...}}` is retired; write each term \
                  as a block of the document, `;@term(\"word\")[meaning]#(id)`"

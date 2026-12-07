@@ -20,14 +20,14 @@ fn conflict_is_a_warning() {
 
 /// Both take either shape: a gap is sometimes a whole missing section
 /// and sometimes a phrase inside a sentence, so neither placement is
-/// a `ShapeMismatch`.
+/// a `PlacementMismatch`.
 #[test]
 fn an_unfinished_marker_is_not_a_shape_error_in_either_position() {
     let doc = parse("::kind(note)\n\n@draft[ 節まるごと ]\n\n文の途中の @draft[ 一語 ] も可。\n");
     assert!(
         !validate_document(&doc)
             .iter()
-            .any(|d| matches!(d, Diagnostic::ShapeMismatch { .. })),
+            .any(|d| matches!(d, Diagnostic::PlacementMismatch { .. })),
         "{:?}",
         validate_document(&doc)
     );

@@ -13,7 +13,7 @@ use std::collections::HashMap;
 use tomet_ast::{
     BinaryOp, Block, Document, Expr, ExprKind, Placement, Tuple, TupleEntry, Value,
 };
-use tomet_declaration::{Arity, Placeholder, is_ident_placeholder, placeholder_of};
+use tomet_attribute::{Arity, Placeholder, is_ident_placeholder, placeholder_of};
 use tomet_expr::{
     CacheRequest, Closure, DirRef, DocRef, Env, EvalContext, EvalError, EvalValue, Namespace,
     RESERVED_VALUES, construct_with, datetime_member, evaluate_type_with, is_constructor,
@@ -22,7 +22,7 @@ use tomet_expr::{
 use tomet_scalar::Scalar;
 use tomet_span::Span;
 use tomet_transform::{
-    ApplyOutcome, Evaluator, Instantiated, SeatProblem, Source, Unresolved, apply_blueprint_with,
+    ApplyOutcome, Evaluator, Instantiated, SlotProblem, Source, Unresolved, apply_blueprint_with,
     instantiate_blueprint_with, resolve_expressions_where_with, resolve_expressions_with,
 };
 use tomet_tree::fill_exprs;
@@ -79,7 +79,7 @@ pub fn instantiate_blueprint(
     doc: &mut Document,
     cx: &EvalContext,
     source: &dyn Source,
-) -> Result<Instantiated, Vec<SeatProblem>> {
+) -> Result<Instantiated, Vec<SlotProblem>> {
     instantiate_blueprint_with(doc, cx, source, &Engine)
 }
 
@@ -89,7 +89,7 @@ pub fn apply_blueprint(
     blueprint: &Document,
     cx: &EvalContext,
     source: &dyn Source,
-) -> Result<ApplyOutcome, Vec<SeatProblem>> {
+) -> Result<ApplyOutcome, Vec<SlotProblem>> {
     apply_blueprint_with(doc, blueprint, cx, source, &Engine)
 }
 
@@ -109,7 +109,7 @@ fn refers_to_vault(value: &EvalValue) -> bool {
     match value {
         EvalValue::Document(_) | EvalValue::Directory(_) | EvalValue::Part { .. } => true,
         EvalValue::Tuple(tuple) => tuple.values().any(refers_to_vault),
-        EvalValue::Call(_, args) => args.values().any(refers_to_vault),
+        EvalValue::Constructor(_, args) => args.values().any(refers_to_vault),
         _ => false,
     }
 }

@@ -268,7 +268,7 @@ version = "0.5.0"
 dependencies = [
  "tomet-ast",
  "tomet-ast-parser",
- "tomet-declaration",
+ "tomet-attribute",
  "tomet-eval",
  "tomet-expr",
  "tomet-position",
@@ -1244,8 +1244,8 @@ version = "0.5.0"
 dependencies = [
  "tomet-ast",
  "tomet-ast-parser",
+ "tomet-attribute",
  "tomet-config",
- "tomet-declaration",
  "tomet-deps",
  "tomet-edit",
  "tomet-formatter",
@@ -1301,6 +1301,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "tomet-attribute"
+version = "0.5.0"
+dependencies = [
+ "tomet-ast",
+ "tomet-ast-parser",
+ "tomet-scalar",
+ "tomet-semantics-core",
+ "tomet-span",
+ "tomet-tree",
+ "tomet-type",
+]
+
+[[package]]
 name = "tomet-benches"
 version = "0.5.0"
 dependencies = [
@@ -1323,7 +1336,7 @@ dependencies = [
  "sha2",
  "tomet-ast",
  "tomet-ast-parser",
- "tomet-declaration",
+ "tomet-attribute",
  "tomet-expr",
  "tomet-position",
  "tomet-scalar",
@@ -1347,9 +1360,9 @@ dependencies = [
  "serde_json",
  "tomet-ast",
  "tomet-ast-parser",
+ "tomet-attribute",
  "tomet-cache",
  "tomet-config",
- "tomet-declaration",
  "tomet-formatter",
  "tomet-indexer",
  "tomet-links",
@@ -1373,7 +1386,7 @@ version = "0.5.0"
 dependencies = [
  "tomet-ast",
  "tomet-ast-parser",
- "tomet-declaration",
+ "tomet-attribute",
  "tomet-scalar",
  "tomet-semantics",
  "tomet-semantics-core",
@@ -1395,19 +1408,6 @@ version = "0.5.0"
 dependencies = [
  "tomet-cst",
  "tomet-lexer",
-]
-
-[[package]]
-name = "tomet-declaration"
-version = "0.5.0"
-dependencies = [
- "tomet-ast",
- "tomet-ast-parser",
- "tomet-scalar",
- "tomet-semantics-core",
- "tomet-span",
- "tomet-tree",
- "tomet-type",
 ]
 
 [[package]]
@@ -1442,7 +1442,7 @@ version = "0.5.0"
 dependencies = [
  "tomet-ast",
  "tomet-ast-parser",
- "tomet-declaration",
+ "tomet-attribute",
  "tomet-expr",
  "tomet-query",
  "tomet-scalar",
@@ -1460,7 +1460,7 @@ dependencies = [
  "time",
  "tomet-ast",
  "tomet-ast-parser",
- "tomet-declaration",
+ "tomet-attribute",
  "tomet-scalar",
  "tomet-semantics",
  "tomet-semantics-core",
@@ -1520,8 +1520,8 @@ dependencies = [
  "ignore",
  "tomet-ast",
  "tomet-ast-parser",
+ "tomet-attribute",
  "tomet-config",
- "tomet-declaration",
  "tomet-load-config",
  "tomet-scalar",
  "tomet-semantics",
@@ -1560,9 +1560,9 @@ dependencies = [
  "directories",
  "tomet-ast",
  "tomet-ast-parser",
+ "tomet-attribute",
  "tomet-cache",
  "tomet-config",
- "tomet-declaration",
  "tomet-eval",
  "tomet-expr",
  "tomet-indexer",
@@ -1663,7 +1663,7 @@ dependencies = [
  "tomet-address",
  "tomet-ast",
  "tomet-ast-parser",
- "tomet-declaration",
+ "tomet-attribute",
  "tomet-scalar",
  "tomet-semantics-core",
  "tomet-span",
@@ -1735,8 +1735,8 @@ version = "0.5.0"
 dependencies = [
  "tomet-ast",
  "tomet-ast-parser",
+ "tomet-attribute",
  "tomet-config",
- "tomet-declaration",
  "tomet-eval",
  "tomet-expr",
  "tomet-printer",
@@ -1854,9 +1854,9 @@ version = "0.5.0"
 dependencies = [
  "tomet-ast",
  "tomet-ast-parser",
+ "tomet-attribute",
  "tomet-cst",
  "tomet-cst-parser",
- "tomet-declaration",
  "tomet-position",
  "tomet-scalar",
  "tomet-semantics",
@@ -1894,8 +1894,8 @@ dependencies = [
  "tomet-address",
  "tomet-ast",
  "tomet-ast-parser",
+ "tomet-attribute",
  "tomet-cst",
- "tomet-declaration",
  "tomet-expr",
  "tomet-position",
  "tomet-scalar",
@@ -1913,7 +1913,7 @@ version = "0.5.0"
 dependencies = [
  "tomet-ast",
  "tomet-ast-parser",
- "tomet-declaration",
+ "tomet-attribute",
  "tomet-expr",
  "tomet-semantics",
  "tomet-span",
@@ -1940,8 +1940,8 @@ version = "0.5.0"
 dependencies = [
  "tomet-ast",
  "tomet-ast-parser",
+ "tomet-attribute",
  "tomet-config",
- "tomet-declaration",
  "tomet-expr",
  "tomet-scalar",
  "tomet-semantics",
@@ -1958,8 +1958,8 @@ dependencies = [
  "anyhow",
  "tomet-ast",
  "tomet-ast-parser",
+ "tomet-attribute",
  "tomet-config",
- "tomet-declaration",
  "tomet-eval",
  "tomet-expr",
  "tomet-indexer",

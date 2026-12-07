@@ -9,11 +9,11 @@
 //!   | It performs zero I/O and does not depend on `tomet-parser`, allowing downstream
 //!   | consumers (the converters of `tomet-convert`, `tomet-links`, `tomet-lsp`) to
 //!   | classify elements without pulling in the parser.
-//! - (Declarations are not here)
-//!   | What `::kind`, `::meta`, `::macro`, `::var` and the other standard declarations *mean* --
+//! - (Attributes are not here)
+//!   | What `::kind`, `::meta`, `::macro`, `::var` and the other standard attributes *mean* --
 //!   | their slots, how often each may be written, what reading one gives -- is
-//!   | `tomet-declaration`'s, so a `.ctmt` file reads them the same way. This crate keeps
-//!   | what only a tomet document does with them: [`ElementKind::Declaration`] classifies one,
+//!   | `tomet-attribute`'s, so a `.ctmt` file reads them the same way. This crate keeps
+//!   | what only a tomet document does with them: [`ElementKind::Attribute`] classifies one,
 //!   | [`DocumentConfig`] fills the export settings from `::export`, and a vocabulary
 //!   | binds through `::use`. Which elements carry an address (`@link`, `@embed`, `@file`,
 //!   | `@dir`) is `tomet-address`'s.
@@ -77,26 +77,26 @@ pub use flatten::{
     value_to_json,
 };
 pub use kind::{
-    ContentShape, ElementKind, Shape, UnknownName, builtin_content_shape, builtin_kinds,
-    classify_declaration, classify_declaration_lenient, classify_std, classify_std_attribute_name,
-    classify_std_lenient, classify_std_name, is_directive, is_written_in_std, required_shape,
-    shape_mismatch,
+    ContentShape, ElementKind, UnknownName, builtin_content_shape, builtin_kinds,
+    classify_attribute, classify_attribute_lenient, classify_std, classify_std_attribute_name,
+    classify_std_lenient, classify_std_name, is_attribute, is_written_in_std, required_placement,
+    placement_mismatch,
 };
 pub use positional::{
     LIST_MARKER_POSITIONAL_KEY, builtin_positional_arg_keys, constructor_args_view,
-    declaration_args_view, declaration_args_view_in, element_args_view, element_args_view_in,
+    attribute_args_view, attribute_args_view_in, element_args_view, element_args_view_in,
     list_marker_view,
 };
 pub use rebase::{directory, rebase_relative_links, relative_to, set_target};
-pub use tomet_declaration::DeclKind;
+pub use tomet_attribute::AttributeKind;
 /// The view the `*_args_view` functions return, so a caller can name it without the core crate.
 pub use tomet_semantics_core::TupleView;
 pub use tomet_tree::{ElementExt, ValueExt};
 pub use vocabulary::{
-    ATTRIBUTE_KEYS, AttributeDecl, Bindings, CONSTRUCTOR_KEYS, CallError, Constructed,
+    ATTRIBUTE_KEYS, AttributeDecl, Bindings, CONSTRUCTOR_KEYS, ConstructorError, Constructed,
     ConstructorDecl, ContentAllow, ELEMENT_KEYS, ElementDecl, EntryProblem, HOST_VALUES,
     LoadedVocabularies, PARAM_KEYS, ParamDecl, RESERVED_ELEMENT_NAMES, RESERVED_NAMESPACES, TABLES,
     USE_ARGS, Use, UseProblem, VersionMismatch, Vocabulary, builtin_doc_vocabularies,
-    check_call_params, entry_problems_in, is_alias, is_reserved_element_name, read_call,
+    check_constructor_params, entry_problems_in, is_alias, is_reserved_element_name, read_constructor,
     use_problems, uses,
 };

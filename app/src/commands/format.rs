@@ -20,8 +20,8 @@ enum FormatWriteResult {
 /// through `tomet_load_config::config_for`.
 ///
 /// A `.ctmt` is formatted via [`tomet_formatter::format_data_source_with_config`],
-/// applying whitespace hygiene along with `::meta` layout, `map.multiline_comma`,
-/// and `map.align_values` while preserving comments, string literals, and parsed
+/// applying whitespace hygiene along with `::meta` layout, `tuple.multiline_comma`,
+/// and `tuple.align_values` while preserving comments, string literals, and parsed
 /// AST equivalence.
 fn format_file(path: &Path, src: &str) -> String {
     let config = tomet_load_config::config_for(Some(path), src);
@@ -323,7 +323,7 @@ mod tests {
         let _ = fs::create_dir_all(&vault);
         fs::write(
             vault.join(tomet_load_config::VAULT_CONFIG_FILE),
-            "::kind(config)\n::format(map: (align_values: true, multiline_comma: always))\n",
+            "::kind(config)\n::format(tuple: (align_values: true, multiline_comma: always))\n",
         )
         .unwrap();
 

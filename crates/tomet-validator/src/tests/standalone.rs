@@ -36,7 +36,7 @@ fn a_retired_plural_declaration_is_reported_once_with_its_replacement() {
         let errors = validate_document(&parse(src));
         assert_eq!(errors.len(), 1, "{src}: {errors:?}");
         assert!(
-            matches!(&errors[0], Diagnostic::RetiredDeclaration { written: w, instead: i, .. }
+            matches!(&errors[0], Diagnostic::RetiredAttribute { written: w, instead: i, .. }
                 if w == written && *i == instead),
             "{src}: {errors:?}"
         );

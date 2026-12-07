@@ -1,5 +1,5 @@
 //! Collapsing consecutive standalone closing `)` lines of nested `(...)` groups according to
-//! `map.collapse_closing_parens`.
+//! `tuple.collapse_closing_parens`.
 
 use std::collections::HashSet;
 
@@ -13,7 +13,7 @@ use crate::clean::collect_raw_spans;
 use crate::edit::{Edit, apply_keeping_the_document, is_formattable_args_group};
 
 /// Collapses consecutive standalone closing `)` lines of nested `(...)` groups onto a single
-/// standalone line according to `map.collapse_closing_parens`:
+/// standalone line according to `tuple.collapse_closing_parens`:
 ///
 /// - `None`: `src` is returned unchanged.
 /// - `Some(ClosingParens::Tight)`: collapses onto a single line without spaces (`))))`), aligned
@@ -29,7 +29,7 @@ use crate::edit::{Edit, apply_keeping_the_document, is_formattable_args_group};
 /// AST equivalence is verified after editing: if re-parsing fails or changes the `File`, `src` is
 /// returned unchanged.
 pub fn format_closing_parens(src: &str, config: &PrinterConfig) -> String {
-    let Some(style) = config.format.map_collapse_closing_parens else {
+    let Some(style) = config.format.tuple_collapse_closing_parens else {
         return src.to_string();
     };
     let Ok(doc) = parse_document(src) else {
@@ -148,7 +148,7 @@ mod tests {
     fn collapsed_with(src: &str, style: ClosingParens) -> String {
         let config = PrinterConfig {
             format: FormatConfig {
-                map_collapse_closing_parens: Some(style),
+                tuple_collapse_closing_parens: Some(style),
                 ..Default::default()
             },
             ..Default::default()
@@ -421,7 +421,7 @@ mod tests {
         let src = "::format(\n  a: (\n    b: 1\n";
         let config = PrinterConfig {
             format: FormatConfig {
-                map_collapse_closing_parens: Some(ClosingParens::Tight),
+                tuple_collapse_closing_parens: Some(ClosingParens::Tight),
                 ..Default::default()
             },
             ..Default::default()

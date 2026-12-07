@@ -9,17 +9,18 @@
 
 pub mod diagnostic;
 pub mod id;
-pub mod seats;
+pub mod slots;
 
 pub use diagnostic::{CstValidationError, Diagnostic, Severity};
 pub use id::{collect_ids, collect_ids_cst};
-pub use seats::{check_ctmt_type_seats, check_type_seats};
+pub use slots::{check_ctmt_type_slots, check_type_slots};
 
 use tomet_ast::{Block, ElementView, Document, Inline};
 use tomet_cst::{SyntaxNode, TextRange};
-use tomet_declaration::Host;
-use tomet_semantics::DeclKind;
-use tomet_semantics::{Bindings, Shape};
+use tomet_attribute::Host;
+use tomet_semantics::AttributeKind;
+use tomet_ast::Placement;
+use tomet_semantics::Bindings;
 use tomet_semantics_core::is_placeholder;
 use tomet_span::Span;
 use tomet_tree::{Node, Place, Visit};
@@ -62,10 +63,10 @@ pub fn child_kind_name(
     }
 }
 
-pub fn shape_str(shape: Shape) -> &'static str {
-    match shape {
-        Shape::Block => "a block element",
-        Shape::Inline => "an inline element",
+pub fn placement_str(placement: Placement) -> &'static str {
+    match placement {
+        Placement::Block => "a block element",
+        Placement::Inline => "an inline element",
     }
 }
 
@@ -93,11 +94,11 @@ pub fn validate_core(doc: &Document, bindings: &Bindings, errors: &mut Vec<Diagn
             });
             return;
         }
-        if let Some((found, expected)) = tomet_semantics::shape_mismatch(el) {
-            errors.push(Diagnostic::ShapeMismatch {
+        if let Some((found, expected)) = tomet_semantics::placement_mismatch(el) {
+            errors.push(Diagnostic::PlacementMismatch {
                 name: el.name.to_string(),
-                found: shape_str(found),
-                expected: shape_str(expected),
+                found: placement_str(found),
+                expected: placement_str(expected),
                 span: el.span,
             });
         }
@@ -105,9 +106,9 @@ pub fn validate_core(doc: &Document, bindings: &Bindings, errors: &mut Vec<Diagn
 
     check_header(&doc.header, bindings, Host::Tmt, errors);
     check_singletons(doc, bindings, errors);
-    check_document_declarations(doc, errors);
+    check_document_attributes(doc, errors);
     check_vocabulary_params(doc, errors);
-    check_type_seats(doc, errors);
+    check_type_slots(doc, errors);
     check_arguments(doc, bindings, errors);
     check_unfinished(doc, errors);
     check_content_shape(doc, bindings, errors);
@@ -134,7 +135,7 @@ pub fn validate_core(doc: &Document, bindings: &Bindings, errors: &mut Vec<Diagn
 /// [`Diagnostic::UnknownAttribute`]; one that is an element is a [`Diagnostic::WrongSigil`]. A
 /// vocabulary's attribute is then held to what its entry declares: `host:` (where it may be
 /// written), `singleton:` and `args:`. The standard declarations are checked, and counted, by
-/// [`check_document_declarations`] and [`check_ctmt_declarations`].
+/// [`check_document_attributes`] and [`check_ctmt_attributes`].
 ///
 /// A retired plural (`::fields`) is not unknown: it is reported as retired, with the name to
 /// write instead, by those two.
@@ -152,7 +153,7 @@ pub fn check_header(
     for mismatch in &bindings.version_mismatches {
         if let Some(decl) = header.get(mismatch.declaration_index) {
             errors.push(Diagnostic::VocabularyVersionMismatch {
-                declaration: mismatch.declaration,
+                attribute: mismatch.declaration,
                 namespace: mismatch.namespace.clone(),
                 requested: mismatch.requested.to_string(),
                 available: mismatch
@@ -180,7 +181,7 @@ pub fn check_header(
         let name = &declaration.name;
         let span = declaration.span;
         let head = name.to_string();
-        if tomet_semantics::is_written_in_std(name) && DeclKind::retired(&name.name).is_some() {
+        if tomet_semantics::is_written_in_std(name) && AttributeKind::retired(&name.name).is_some() {
             continue;
         }
         let resolved = match bindings.classify_attribute(name) {
@@ -208,7 +209,7 @@ pub fn check_header(
         };
         if !attribute.host.allows(host) {
             errors.push(Diagnostic::NotForThisHost {
-                declaration: head,
+                attribute: head,
                 only_in: attribute.host.files(),
                 span,
             });
@@ -227,7 +228,7 @@ pub fn check_header(
             }
         }
         if !attribute.params.is_empty() {
-            let args = tomet_semantics::declaration_args_view_in(declaration, bindings);
+            let args = tomet_semantics::attribute_args_view_in(declaration, bindings);
             check_params_of(&head, &attribute.params, args.as_ref(), span, errors);
         }
     }
@@ -250,7 +251,7 @@ pub fn check_singletons(doc: &Document, bindings: &Bindings, errors: &mut Vec<Di
             // a name nothing declares: reported as unknown elsewhere
             return;
         }
-        if !bindings.declaration(view.name).is_some_and(|d| d.singleton) {
+        if !bindings.element(view.name).is_some_and(|d| d.singleton) {
             return;
         }
         let name = view.name.to_string();
@@ -356,7 +357,7 @@ pub fn check_arguments(doc: &Document, bindings: &Bindings, errors: &mut Vec<Dia
         );
     });
     tomet_tree::for_each_constructor(doc, |head, args, span| {
-        check_call(head, args, span, bindings, errors);
+        check_constructor(head, args, span, bindings, errors);
     });
 }
 
@@ -369,7 +370,7 @@ fn check_arguments_of(
     bindings: &Bindings,
     errors: &mut Vec<Diagnostic>,
 ) {
-    let Some(decl) = bindings.declaration(name) else {
+    let Some(decl) = bindings.element(name) else {
         return;
     };
     if decl.params.is_empty() {
@@ -381,7 +382,7 @@ fn check_arguments_of(
 /// Checks a written call (`Value::Constructor`) against its vocabulary constructor definition when its
 /// head is namespaced (`namespace.name`). Bare heads (`list`, `string`, `int`, `enum`, ...) are
 /// not constructor calls and are left untouched.
-pub fn check_call(
+pub fn check_constructor(
     head: &str,
     args: &tomet_ast::Tuple,
     span: Span,
@@ -423,11 +424,11 @@ pub fn check_ctmt_calls(
 ) {
     for decl in &file.header {
         tomet_tree::for_each_constructor_in_attribute(decl, |head, args, span| {
-            check_call(head, args, span, bindings, errors);
+            check_constructor(head, args, span, bindings, errors);
         });
     }
     tomet_tree::for_each_constructor_in_value(&file.body, |head, args, span| {
-        check_call(head, args, span, bindings, errors);
+        check_constructor(head, args, span, bindings, errors);
     });
 }
 
@@ -438,18 +439,18 @@ fn check_params_of(
     span: Span,
     errors: &mut Vec<Diagnostic>,
 ) {
-    use tomet_semantics::CallError;
+    use tomet_semantics::ConstructorError;
 
-    for problem in tomet_semantics::check_call_params(element, params, view) {
+    for problem in tomet_semantics::check_constructor_params(element, params, view) {
         match problem {
-            CallError::DuplicateArgument { call, argument } => {
+            ConstructorError::DuplicateArgument { call, argument } => {
                 errors.push(Diagnostic::DuplicateArgument {
                     element: call,
                     argument,
                     span,
                 });
             }
-            CallError::TooManyPositionalArguments { call, slots, given } => {
+            ConstructorError::TooManyPositionalArguments { call, slots, given } => {
                 errors.push(Diagnostic::TooManyPositionalArguments {
                     element: call,
                     slots,
@@ -457,21 +458,21 @@ fn check_params_of(
                     span,
                 });
             }
-            CallError::UnknownArgument { call, argument } => {
+            ConstructorError::UnknownArgument { call, argument } => {
                 errors.push(Diagnostic::UnknownArgument {
                     element: call,
                     argument,
                     span,
                 });
             }
-            CallError::MissingRequiredArgument { call, argument } => {
+            ConstructorError::MissingRequiredArgument { call, argument } => {
                 errors.push(Diagnostic::MissingRequiredArgument {
                     element: call,
                     argument,
                     span,
                 });
             }
-            CallError::InvalidArgument {
+            ConstructorError::InvalidArgument {
                 call,
                 argument,
                 ty,
@@ -485,58 +486,58 @@ fn check_params_of(
                     span,
                 });
             }
-            CallError::NotACall
-            | CallError::WrongNamespace { .. }
-            | CallError::UnboundNamespace { .. }
-            | CallError::UnknownConstructor { .. } => {}
+            ConstructorError::NotAConstructor
+            | ConstructorError::WrongNamespace { .. }
+            | ConstructorError::UnboundNamespace { .. }
+            | ConstructorError::UnknownConstructor { .. } => {}
         }
     }
 }
 
-/// Runs checks on the standard declarations in `doc`, mapping each [`tomet_declaration::Problem`]
+/// Runs checks on the standard declarations in `doc`, mapping each [`tomet_attribute::Problem`]
 /// back to a [`Diagnostic`] with the declaration element's span.
-pub fn check_document_declarations(doc: &Document, errors: &mut Vec<Diagnostic>) {
-    use tomet_declaration::{Declaration, Problem, check_declarations};
+pub fn check_document_attributes(doc: &Document, errors: &mut Vec<Diagnostic>) {
+    use tomet_attribute::{Attribute, Problem, check_attributes};
 
     // Every declaration written, not only the standard ones: a retired spelling is reported by
     // what it was, and the check skips a name that is nobody's.
     let (decls, spans): (Vec<_>, Vec<_>) = doc
         .header
         .iter()
-        .filter_map(|written| Declaration::from_ast(written).map(|d| (d, written.span)))
+        .filter_map(|written| Attribute::from_ast(written).map(|d| (d, written.span)))
         .unzip();
-    for (idx, problem) in check_declarations(&decls, Host::Tmt) {
+    for (idx, problem) in check_attributes(&decls, Host::Tmt) {
         let span = spans[idx];
         match problem {
-            Problem::TooManyArguments { declaration, takes } => {
+            Problem::TooManyArguments { attribute, takes } => {
                 errors.push(Diagnostic::TooManyArguments {
-                    element: declaration.to_string(),
+                    element: attribute.to_string(),
                     takes,
                     span,
                 });
             }
             Problem::InvalidDefinition {
-                declaration,
+                attribute,
                 name,
                 reason,
             } => {
                 errors.push(Diagnostic::InvalidDefinition {
-                    declaration,
+                    attribute,
                     name,
                     reason,
                     span,
                 });
             }
-            Problem::NotForThisHost { declaration, scope } => {
+            Problem::NotForThisHost { attribute, scope } => {
                 errors.push(Diagnostic::NotForThisHost {
-                    declaration: declaration.to_string(),
+                    attribute: attribute.to_string(),
                     only_in: scope.files(),
                     span,
                 });
             }
-            Problem::Repeated { declaration, first } => {
+            Problem::Repeated { attribute, first } => {
                 errors.push(Diagnostic::DuplicateSingleton {
-                    name: declaration.to_string(),
+                    name: attribute.to_string(),
                     first: spans[first],
                     duplicate: span,
                 });
@@ -544,24 +545,24 @@ pub fn check_document_declarations(doc: &Document, errors: &mut Vec<Diagnostic>)
             Problem::MetaIdMoved => {
                 errors.push(Diagnostic::MetaIdMoved { span });
             }
-            Problem::UnexpectedData { declaration } => {
-                errors.push(Diagnostic::UnexpectedDeclarationData { declaration, span });
+            Problem::UnexpectedMeta { attribute } => {
+                errors.push(Diagnostic::UnexpectedAttributeMeta { attribute, span });
             }
-            Problem::ExpectedEntries { declaration } => {
-                errors.push(Diagnostic::ExpectedEntries { declaration, span });
+            Problem::ExpectedEntries { attribute } => {
+                errors.push(Diagnostic::ExpectedEntries { attribute, span });
             }
             Problem::UnexpectedProse {
-                declaration,
+                attribute,
                 reason,
             } => {
-                errors.push(Diagnostic::UnexpectedDeclarationProse {
-                    declaration,
+                errors.push(Diagnostic::UnexpectedAttributeProse {
+                    attribute,
                     reason,
                     span,
                 });
             }
             Problem::Retired { written, instead } => {
-                errors.push(Diagnostic::RetiredDeclaration {
+                errors.push(Diagnostic::RetiredAttribute {
                     written,
                     instead,
                     span,
@@ -574,39 +575,39 @@ pub fn check_document_declarations(doc: &Document, errors: &mut Vec<Diagnostic>)
 /// A declaration paired with its source span.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Declared {
-    pub declaration: tomet_declaration::Declaration,
+    pub attribute: tomet_attribute::Attribute,
     pub span: Span,
 }
 
 impl Declared {
-    pub fn new(declaration: tomet_declaration::Declaration, span: Span) -> Self {
-        Declared { declaration, span }
+    pub fn new(attribute: tomet_attribute::Attribute, span: Span) -> Self {
+        Declared { attribute, span }
     }
 }
 
 /// Validates the standard declarations of a `.ctmt` file header against
-/// [`tomet_declaration::Host::Ctmt`].
+/// [`tomet_attribute::Host::Ctmt`].
 ///
 /// Reports host restrictions, duplicate singletons, version format errors,
 /// too many arguments, and invalid macro/var definitions. Names that are not standard are
 /// [`check_header`]'s: a vocabulary's attribute, or unknown.
-pub fn check_ctmt_declarations(declarations: &[Declared], errors: &mut Vec<Diagnostic>) {
-    use tomet_declaration::{Problem, check_declarations};
+pub fn check_ctmt_attributes(declarations: &[Declared], errors: &mut Vec<Diagnostic>) {
+    use tomet_attribute::{Problem, check_attributes};
 
-    let decls: Vec<_> = declarations.iter().map(|d| d.declaration.clone()).collect();
-    for (idx, problem) in check_declarations(&decls, Host::Ctmt) {
+    let decls: Vec<_> = declarations.iter().map(|d| d.attribute.clone()).collect();
+    for (idx, problem) in check_attributes(&decls, Host::Ctmt) {
         let span = declarations[idx].span;
         match problem {
-            Problem::NotForThisHost { declaration, scope } => {
+            Problem::NotForThisHost { attribute, scope } => {
                 errors.push(Diagnostic::NotForThisHost {
-                    declaration: declaration.to_string(),
+                    attribute: attribute.to_string(),
                     only_in: scope.files(),
                     span,
                 });
             }
-            Problem::Repeated { declaration, first } => {
+            Problem::Repeated { attribute, first } => {
                 errors.push(Diagnostic::DuplicateSingleton {
-                    name: declaration.to_string(),
+                    name: attribute.to_string(),
                     first: declarations[first].span,
                     duplicate: span,
                 });
@@ -614,43 +615,43 @@ pub fn check_ctmt_declarations(declarations: &[Declared], errors: &mut Vec<Diagn
             Problem::MetaIdMoved => {
                 errors.push(Diagnostic::MetaIdMoved { span });
             }
-            Problem::UnexpectedData { declaration } => {
-                errors.push(Diagnostic::UnexpectedDeclarationData { declaration, span });
+            Problem::UnexpectedMeta { attribute } => {
+                errors.push(Diagnostic::UnexpectedAttributeMeta { attribute, span });
             }
-            Problem::ExpectedEntries { declaration } => {
-                errors.push(Diagnostic::ExpectedEntries { declaration, span });
+            Problem::ExpectedEntries { attribute } => {
+                errors.push(Diagnostic::ExpectedEntries { attribute, span });
             }
             Problem::UnexpectedProse {
-                declaration,
+                attribute,
                 reason,
             } => {
-                errors.push(Diagnostic::UnexpectedDeclarationProse {
-                    declaration,
+                errors.push(Diagnostic::UnexpectedAttributeProse {
+                    attribute,
                     reason,
                     span,
                 });
             }
             Problem::Retired { written, instead } => {
-                errors.push(Diagnostic::RetiredDeclaration {
+                errors.push(Diagnostic::RetiredAttribute {
                     written,
                     instead,
                     span,
                 });
             }
-            Problem::TooManyArguments { declaration, takes } => {
+            Problem::TooManyArguments { attribute, takes } => {
                 errors.push(Diagnostic::TooManyArguments {
-                    element: declaration.to_string(),
+                    element: attribute.to_string(),
                     takes,
                     span,
                 });
             }
             Problem::InvalidDefinition {
-                declaration,
+                attribute,
                 name,
                 reason,
             } => {
                 errors.push(Diagnostic::InvalidDefinition {
-                    declaration,
+                    attribute,
                     name,
                     reason,
                     span,
@@ -670,7 +671,7 @@ pub fn check_content_shape(doc: &Document, bindings: &Bindings, errors: &mut Vec
 
         let allow = match &kind {
             tomet_semantics::ElementKind::Custom(_) => bindings
-                .declaration(el.name)
+                .element(el.name)
                 .and_then(|decl| decl.content_allow.clone()),
             _ => match tomet_semantics::builtin_content_shape(&kind) {
                 Some(tomet_semantics::ContentShape::Inline) => {
@@ -742,7 +743,7 @@ fn for_each_direct_content_item<'a>(content: &'a [Block], mut f: impl FnMut(Elem
 pub fn check_vocabulary_params(doc: &Document, errors: &mut Vec<Diagnostic>) {
     for (span, problem) in tomet_semantics::entry_problems_in(doc) {
         errors.push(Diagnostic::InvalidDefinition {
-            declaration: problem.table.name(),
+            attribute: problem.table.name(),
             name: problem.name,
             reason: problem.reason,
             span,
@@ -750,17 +751,17 @@ pub fn check_vocabulary_params(doc: &Document, errors: &mut Vec<Diagnostic>) {
     }
 }
 
-/// Reports each top-level declaration only the vault config may write (`DeclKind::is_vault_only`).
+/// Reports each top-level declaration only the vault config may write (`AttributeKind::is_vault_only`).
 ///
 /// The caller decides whether the document is allowed to write them (the vault config is; a folder
 /// config and an ordinary document are not), because that takes the path, which this crate never has.
-pub fn check_vault_only_declarations(doc: &Document, errors: &mut Vec<Diagnostic>) {
+pub fn check_vault_only_attributes(doc: &Document, errors: &mut Vec<Diagnostic>) {
     for declaration in &doc.header {
-        if let tomet_semantics::ElementKind::Declaration(kind) =
-            tomet_semantics::classify_declaration_lenient(declaration)
+        if let tomet_semantics::ElementKind::Attribute(kind) =
+            tomet_semantics::classify_attribute_lenient(declaration)
             && kind.is_vault_only()
         {
-            errors.push(Diagnostic::VaultOnlyDeclaration {
+            errors.push(Diagnostic::VaultOnlyAttribute {
                 name: kind.name().to_string(),
                 span: declaration.span,
             });
@@ -790,11 +791,11 @@ pub fn check_field_types(
     let mut checked_meta = false;
     let mut checked_id = false;
     for declaration in &doc.header {
-        match tomet_semantics::classify_declaration_lenient(declaration) {
-            tomet_semantics::ElementKind::Declaration(DeclKind::Meta) if !checked_meta => {
+        match tomet_semantics::classify_attribute_lenient(declaration) {
+            tomet_semantics::ElementKind::Attribute(AttributeKind::Meta) if !checked_meta => {
                 checked_meta = true;
                 let Some(Value::Tuple(entries)) =
-                    tomet_semantics::data::declaration_entries(declaration)
+                    tomet_semantics::data::attribute_entries(declaration)
                 else {
                     continue;
                 };
@@ -804,9 +805,9 @@ pub fn check_field_types(
             }
             // The identity of a document is the field `id` of its vault's settings, wherever
             // it is written: `meta: { id: { type: uuid } }` holds `::id(...)` to a UUID.
-            tomet_semantics::ElementKind::Declaration(DeclKind::Id) if !checked_id => {
+            tomet_semantics::ElementKind::Attribute(AttributeKind::Id) if !checked_id => {
                 checked_id = true;
-                let Some(value) = tomet_semantics::declaration_args_view(declaration)
+                let Some(value) = tomet_semantics::attribute_args_view(declaration)
                     .and_then(|args| args.get("id").cloned())
                 else {
                     return;

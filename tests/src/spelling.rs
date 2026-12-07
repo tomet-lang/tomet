@@ -170,7 +170,7 @@ fn assert_none(what: &str, bad: &[String]) {
 /// Parses `src`, prints it, parses the print; `Err` says which of the three failed or differed.
 fn through_printer(src: &str) -> Result<(), String> {
     let before: Document = tomet_ast_parser::parse_document(src).map_err(|e| format!("source: {e}"))?;
-    let printed = tomet_printer::document_to_tm(&before);
+    let printed = tomet_printer::document_to_tmt(&before);
     let after = tomet_ast_parser::parse_document(&printed)
         .map_err(|e| format!("printed {printed:?} does not parse: {e}"))?;
     if before == after {
@@ -406,7 +406,7 @@ fn the_printer_writes_a_call_as_a_call_and_anything_else_in_braces() {
     // The call form is `$callee(args)`; `{$ ... }` opens an expression space, so what is not a call
     // of a name has no other form.
     let printed =
-        |src: &str| tomet_printer::document_to_tm(&tomet_ast_parser::parse_document(src).unwrap());
+        |src: &str| tomet_printer::document_to_tmt(&tomet_ast_parser::parse_document(src).unwrap());
     let mut bad = Vec::new();
     for (src, written) in [
         ("::x(v: $macro.gh(1))\n", "::x(v: $macro.gh(1))\n"),
@@ -447,7 +447,7 @@ fn a_call_is_written_as_a_call_exactly_when_the_parser_reads_the_name() {
             continue;
         };
         tried += 1;
-        let printed = tomet_printer::document_to_tm(&before);
+        let printed = tomet_printer::document_to_tmt(&before);
         let call_form = format!("see ${name}(1) now\n");
         let reads_as_call = matches!(
             tomet_ast_parser::parse_document(&call_form),

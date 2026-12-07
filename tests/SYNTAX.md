@@ -1070,7 +1070,7 @@ Paragraph
         Text "b"
 ```
 
-### パーサーは種類を知らずに `\` を解釈するので、既に解析済みのどんな `Block::Element`（水平線など）も同じように畳み込める。ただし `hr` は `required_shape` が常に `Block` なので、`tomet check` の `shape_mismatch` に引っかかる -- 稀にしか起きない、明示的な誤用でしかない
+### パーサーは種類を知らずに `\` を解釈するので、既に解析済みのどんな `Block::Element`（水平線など）も同じように畳み込める。ただし `hr` は `required_placement` が常に `Block` なので、`tomet check` の `shape_mismatch` に引っかかる -- 稀にしか起きない、明示的な誤用でしかない
 
 ```tmt
 text
@@ -1581,7 +1581,7 @@ TypeSlot <$
 検証:
 
 ```
-`<$uuid>` is a type seat, and type seats belong in a blueprint (`::blueprint(...)`): a document made from one has none
+`<$uuid>` is a type slot, and type slots belong in a blueprint (`::blueprint(...)`): a document made from one has none
 ```
 
 ### 空の `()` は空の呼び出しとして残る。名前だけの `<$uuid>` とは木が違う
@@ -1598,7 +1598,7 @@ TypeSlot <$
 検証:
 
 ```
-`<$uuid()>` is a type seat, and type seats belong in a blueprint (`::blueprint(...)`): a document made from one has none
+`<$uuid()>` is a type slot, and type slots belong in a blueprint (`::blueprint(...)`): a document made from one has none
 ```
 
 ### `(args)` は型の引数。名前付きの引数も、入れ子の型も書ける
@@ -1615,7 +1615,7 @@ TypeSlot <$
 検証:
 
 ```
-`<$list(string, length: 6)>` is a type seat, and type seats belong in a blueprint (`::blueprint(...)`): a document made from one has none
+`<$list(string, length: 6)>` is a type slot, and type slots belong in a blueprint (`::blueprint(...)`): a document made from one has none
 ```
 
 ### `default: auto` や文字列の引数
@@ -1632,7 +1632,7 @@ TypeSlot <$
 検証:
 
 ```
-`<$nanoid(length: 8, prefix: "note-", default: auto)>` is a type seat, and type seats belong in a blueprint (`::blueprint(...)`): a document made from one has none
+`<$nanoid(length: 8, prefix: "note-", default: auto)>` is a type slot, and type slots belong in a blueprint (`::blueprint(...)`): a document made from one has none
 ```
 
 ### 引数は行をまたげる
@@ -1652,7 +1652,7 @@ TypeSlot <$
 検証:
 
 ```
-`<$list(string, length: 6)>` is a type seat, and type seats belong in a blueprint (`::blueprint(...)`): a document made from one has none
+`<$list(string, length: 6)>` is a type slot, and type slots belong in a blueprint (`::blueprint(...)`): a document made from one has none
 ```
 
 ### 地の文の中にも置ける。行の頭でなければ段落の一部
@@ -1672,7 +1672,7 @@ Paragraph
 検証:
 
 ```
-`<$uuid>` is a type seat, and type seats belong in a blueprint (`::blueprint(...)`): a document made from one has none
+`<$uuid>` is a type slot, and type slots belong in a blueprint (`::blueprint(...)`): a document made from one has none
 ```
 
 ### 見出しの中にも置ける
@@ -1692,7 +1692,7 @@ Section level=1
 検証:
 
 ```
-`<$string>` is a type seat, and type seats belong in a blueprint (`::blueprint(...)`): a document made from one has none
+`<$string>` is a type slot, and type slots belong in a blueprint (`::blueprint(...)`): a document made from one has none
 ```
 
 ### 値の位置の座: `(args)` の値
@@ -1710,7 +1710,7 @@ Block  @memo
 
 ```
 unknown element `memo`: only `std` and this document's own `::kind` may be written bare; namespace it (`@ns.memo`), or declare the vocabulary that has it and bind it with `::use`
-`<$int>` is a type seat, and type seats belong in a blueprint (`::blueprint(...)`): a document made from one has none
+`<$int>` is a type slot, and type slots belong in a blueprint (`::blueprint(...)`): a document made from one has none
 ```
 
 ### 値の位置の座: `key: value` の値
@@ -1728,7 +1728,7 @@ Block  @memo
 
 ```
 unknown element `memo`: only `std` and this document's own `::kind` may be written bare; namespace it (`@ns.memo`), or declare the vocabulary that has it and bind it with `::use`
-`<$uuid(default: auto)>` is a type seat, and type seats belong in a blueprint (`::blueprint(...)`): a document made from one has none
+`<$uuid(default: auto)>` is a type slot, and type slots belong in a blueprint (`::blueprint(...)`): a document made from one has none
 ```
 
 ### 値の位置の座: `{value}` の中と列の中
@@ -1749,9 +1749,9 @@ Block  @memo
 
 ```
 unknown element `memo`: only `std` and this document's own `::kind` may be written bare; namespace it (`@ns.memo`), or declare the vocabulary that has it and bind it with `::use`
-`<$string>` is a type seat, and type seats belong in a blueprint (`::blueprint(...)`): a document made from one has none
-`<$string>` is a type seat, and type seats belong in a blueprint (`::blueprint(...)`): a document made from one has none
-`<$int>` is a type seat, and type seats belong in a blueprint (`::blueprint(...)`): a document made from one has none
+`<$string>` is a type slot, and type slots belong in a blueprint (`::blueprint(...)`): a document made from one has none
+`<$string>` is a type slot, and type slots belong in a blueprint (`::blueprint(...)`): a document made from one has none
+`<$int>` is a type slot, and type slots belong in a blueprint (`::blueprint(...)`): a document made from one has none
 ```
 
 ### 値の位置の座: 文書の宣言の中
@@ -1768,7 +1768,7 @@ Attribute ::meta
 検証:
 
 ```
-`<$string>` is a type seat, and type seats belong in a blueprint (`::blueprint(...)`): a document made from one has none
+`<$string>` is a type slot, and type slots belong in a blueprint (`::blueprint(...)`): a document made from one has none
 ```
 
 ### 閉じるのは `()` と文字列の外の最初の `>`。文字列の中の `>` は何も閉じない
@@ -1785,7 +1785,7 @@ TypeSlot <$
 検証:
 
 ```
-`<$string(prefix: ">", suffix: ")>")>` is a type seat, and type seats belong in a blueprint (`::blueprint(...)`): a document made from one has none
+`<$string(prefix: ">", suffix: ")>")>` is a type slot, and type slots belong in a blueprint (`::blueprint(...)`): a document made from one has none
 ```
 
 ### `()` の中の `>` は比較で、これも何も閉じない
@@ -1802,7 +1802,7 @@ TypeSlot <$
 検証:
 
 ```
-`<$int(min: a > b)>` is a type seat, and type seats belong in a blueprint (`::blueprint(...)`): a document made from one has none
+`<$int(min: a > b)>` is a type slot, and type slots belong in a blueprint (`::blueprint(...)`): a document made from one has none
 ```
 
 ### 最初の `>` で座は終わり、そのあとは文字
@@ -1826,9 +1826,9 @@ Paragraph
 検証:
 
 ```
-`<$x>` is a type seat, and type seats belong in a blueprint (`::blueprint(...)`): a document made from one has none
-`<$x(a)>` is a type seat, and type seats belong in a blueprint (`::blueprint(...)`): a document made from one has none
-`<$y>` is a type seat, and type seats belong in a blueprint (`::blueprint(...)`): a document made from one has none
+`<$x>` is a type slot, and type slots belong in a blueprint (`::blueprint(...)`): a document made from one has none
+`<$x(a)>` is a type slot, and type slots belong in a blueprint (`::blueprint(...)`): a document made from one has none
+`<$y>` is a type slot, and type slots belong in a blueprint (`::blueprint(...)`): a document made from one has none
 ```
 
 ### 内容は取らない。`>` の直後の `[...]` は座のものではない（穴 `<?x>[...]` とは違う）
@@ -1847,7 +1847,7 @@ Paragraph
 検証:
 
 ```
-`<$x>` is a type seat, and type seats belong in a blueprint (`::blueprint(...)`): a document made from one has none
+`<$x>` is a type slot, and type slots belong in a blueprint (`::blueprint(...)`): a document made from one has none
 ```
 
 ### 名前が無ければ文字
@@ -1886,7 +1886,7 @@ TypeSlot <$
 検証:
 
 ```
-`<$x.y>` is a type seat, and type seats belong in a blueprint (`::blueprint(...)`): a document made from one has none
+`<$x.y>` is a type slot, and type slots belong in a blueprint (`::blueprint(...)`): a document made from one has none
 ```
 
 ### `>` の前に空白があれば座ではなく文字。`(args)` の後なら、`$x(a)` が補間として読まれる
@@ -2346,7 +2346,7 @@ unknown attribute `x`: only `std` and this document's own `::kind` may be writte
 ::vocabulary(@file(v.tmt))
 ::dictionary(d: "d.tmt")
 ::migration(m: 1)
-::element(card: (display: block))
+::element(card: (placement: block))
 ```
 
 ```
@@ -2373,7 +2373,7 @@ Attribute ::dictionary
 Attribute ::migration
   args    {m: 1}
 Attribute ::element
-  args    {card: {display: "block"}}
+  args    {card: {placement: "block"}}
 ```
 
 ### `::vocabulary(ns){ ... }` と `::blueprint(kind){ ... }` はもともと `(...)` を持つので、`{...}` の本体をそのまま取る。辞書の語は本文のブロック（`;@term("語")[説明]`）で、`::dictionary(name)` は `{...}` を取らない

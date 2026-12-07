@@ -2,14 +2,14 @@
 
 use super::*;
 
-/// The type seat diagnostics of `src`.
+/// The type slot diagnostics of `src`.
 fn seat_diagnostics(src: &str) -> Vec<Diagnostic> {
     validate_document(&parse(src))
         .into_iter()
         .filter(|d| {
             matches!(
                 d,
-                Diagnostic::TypeSeatOutsideBlueprint { .. } | Diagnostic::InvalidTypeSeat { .. }
+                Diagnostic::TypeSlotOutsideBlueprint { .. } | Diagnostic::InvalidTypeSlot { .. }
             )
         })
         .collect()
@@ -35,7 +35,7 @@ fn a_type_seat_outside_a_blueprint_is_an_error_wherever_it_sits() {
         let found = seat_diagnostics(src);
         assert_eq!(found.len(), 1, "{src}: {found:?}");
         assert!(
-            matches!(&found[0], Diagnostic::TypeSeatOutsideBlueprint { seat: s, .. } if s == seat),
+            matches!(&found[0], Diagnostic::TypeSlotOutsideBlueprint { slot: s, .. } if s == seat),
             "{src}: {found:?}"
         );
         assert_eq!(found[0].severity(), Severity::Error);
@@ -49,7 +49,7 @@ fn a_type_seat_outside_a_blueprint_says_where_it_belongs() {
     let found = seat_diagnostics("::kind(note)\n\n<$string>\n");
     assert_eq!(
         found[0].to_string(),
-        "`<$string>` is a type seat, and type seats belong in a blueprint (`::blueprint(...)`): \
+        "`<$string>` is a type slot, and type slots belong in a blueprint (`::blueprint(...)`): \
          a document made from one has none"
     );
 }
@@ -90,14 +90,14 @@ fn a_type_seat_that_is_not_a_type_is_an_error_in_the_type_crates_words() {
         ("<$nanoid(length: 0)>", "`nanoid`: `length` takes"),
         (
             "<$add(1, 2)>",
-            "a type seat holds a type, and `add(1, 2)` is",
+            "a type slot holds a type, and `add(1, 2)` is",
         ),
     ] {
         let src = format!("::blueprint(note)\n::meta(x: {seat})\n");
         let found = seat_diagnostics(&src);
         assert_eq!(found.len(), 1, "{seat}: {found:?}");
-        let Diagnostic::InvalidTypeSeat {
-            seat: written,
+        let Diagnostic::InvalidTypeSlot {
+            slot: written,
             reason,
             span,
         } = &found[0]
@@ -109,7 +109,7 @@ fn a_type_seat_that_is_not_a_type_is_an_error_in_the_type_crates_words() {
         assert!(src[span.start..].starts_with(seat), "{seat}: {span:?}");
         assert_eq!(
             found[0].to_string(),
-            format!("type seat `{seat}`: {reason}")
+            format!("type slot `{seat}`: {reason}")
         );
     }
 }
@@ -142,7 +142,7 @@ fn a_type_seat_default_that_is_not_of_its_type_is_an_error() {
         let found = seat_diagnostics(&format!("::blueprint(note)\n::meta(x: {seat})\n"));
         assert_eq!(found.len(), 1, "{seat}: {found:?}");
         assert!(
-            matches!(&found[0], Diagnostic::InvalidTypeSeat { reason, .. } if reason.contains(needle)),
+            matches!(&found[0], Diagnostic::InvalidTypeSlot { reason, .. } if reason.contains(needle)),
             "{seat}: {found:?}"
         );
     }

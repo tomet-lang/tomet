@@ -63,7 +63,7 @@ pub use tomet_validator::Diagnostic;
 
 /// Whether `doc` promises `::profile(standalone)`, which is a promise to be read without a vault.
 fn reads_alone<B>(doc: &Document<B>) -> bool {
-    tomet_declaration::document_profiles(doc).contains(&tomet_declaration::Profile::Standalone)
+    tomet_attribute::document_profiles(doc).contains(&tomet_attribute::Profile::Standalone)
 }
 
 /// Validates `source` the way a host with no disk can: what `tomet check` says
@@ -198,7 +198,7 @@ impl Vault {
             return Cow::Borrowed(&self.dictionaries);
         }
         let mut own = LoadedDictionaries::default();
-        if tomet_declaration::document_dictionary(doc).is_some() {
+        if tomet_attribute::document_dictionary(doc).is_some() {
             own.add("", doc);
         }
         Cow::Owned(own)
@@ -289,10 +289,10 @@ impl Vault {
             .collect();
         tomet_validator::check_field_types(doc, &field_types, &mut diagnostics);
 
-        if let Some(kind) = tomet_declaration::document_kind(doc)
+        if let Some(kind) = tomet_attribute::document_kind(doc)
             && kind != "blueprint"
             && let Some(blueprint) = blueprints.iter().find(|b| {
-                tomet_declaration::document_blueprint(b).as_deref() == Some(kind.as_str())
+                tomet_attribute::document_blueprint(b).as_deref() == Some(kind.as_str())
             })
         {
             diagnostics.extend(tomet_validator::validate_against_blueprint_with(
@@ -308,7 +308,7 @@ impl Vault {
     fn unresolved_terms(&self, doc: &Document) -> Vec<Diagnostic> {
         use tomet_semantics::{Definitions, ElementKind, TermRef, ValueExt};
 
-        let own = tomet_declaration::document_dictionary(doc);
+        let own = tomet_attribute::document_dictionary(doc);
         let dictionaries = self.dictionaries_for(doc);
         let definitions = Definitions::of(doc);
         let mut unresolved = Vec::new();
@@ -415,7 +415,7 @@ impl Vault {
         if dictionaries.is_empty() {
             return;
         }
-        let own = tomet_declaration::document_dictionary(doc);
+        let own = tomet_attribute::document_dictionary(doc);
         let definitions = Definitions::of(doc);
         tomet_tree::for_each_element_mut(doc, |el| {
             let view = el.as_view();

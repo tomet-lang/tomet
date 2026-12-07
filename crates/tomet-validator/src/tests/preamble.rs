@@ -116,7 +116,7 @@ fn a_vocabulary_attribute_is_held_to_its_entry() {
     let errors = validate_document_with(&parse("::kind(deck)\n::page()\n\ntext\n"), &bindings);
     assert!(
         errors.iter().any(
-            |e| matches!(e, Diagnostic::NotForThisHost { declaration, .. } if declaration == "page")
+            |e| matches!(e, Diagnostic::NotForThisHost { attribute, .. } if attribute == "page")
         ),
         "{errors:?}"
     );

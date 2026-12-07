@@ -11,7 +11,7 @@
 //! text takes, is `tomet-type`'s to say.
 
 use tomet_ast::{Tuple, TupleEntry, Value};
-use tomet_declaration::VarDecl;
+use tomet_attribute::VarDecl;
 use tomet_scalar::Scalar;
 use tomet_type::{Kind, Type, Version};
 

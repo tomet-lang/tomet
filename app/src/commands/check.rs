@@ -26,7 +26,7 @@ enum CheckFileResult {
 ///
 /// A `.ctmt` is a standalone cotomet file, not a document: it is parsed as
 /// cotomet and must be `key: value` entries, with its header
-/// declarations validated against [`tomet_declaration::Host::Ctmt`].
+/// declarations validated against [`tomet_attribute::Host::Ctmt`].
 ///
 /// Checking is not parsing: a document that parses is not thereby OK --
 /// two `::meta`, or an element name that exists nowhere, fail.
@@ -284,7 +284,7 @@ fn format_diagnostics(
 
 /// Check a standalone cotomet file (`.ctmt`).
 ///
-/// Declarations at the top are validated by `check_ctmt_declarations` (the standard ones) and
+/// Declarations at the top are validated by `check_ctmt_attributes` (the standard ones) and
 /// `check_header` (every name is an attribute in scope, held to its vocabulary entry). If the
 /// evaluator also reports errors within header declarations (such as a malformed
 /// `::var` or `::macro` entry), those duplicates are dropped in favor of the
@@ -301,29 +301,29 @@ fn check_ctmt(file: &Path, src: &str, vault: &tomet_load::Vault, json: bool) -> 
         .header
         .iter()
         .filter_map(|d| {
-            tomet_declaration::Declaration::from_ast(d)
+            tomet_attribute::Attribute::from_ast(d)
                 .map(|decl| tomet_validator::Declared::new(decl, d.span))
         })
         .collect();
     let mut diagnostics = Vec::new();
-    tomet_validator::check_ctmt_declarations(&declared, &mut diagnostics);
+    tomet_validator::check_ctmt_attributes(&declared, &mut diagnostics);
     let bindings = vault.bindings(&parsed);
     tomet_validator::check_header(
         &parsed.header,
         &bindings,
-        tomet_declaration::Host::Ctmt,
+        tomet_attribute::Host::Ctmt,
         &mut diagnostics,
     );
 
-    let is_blueprint = tomet_declaration::document_kind(&parsed).as_deref() == Some("blueprint");
+    let is_blueprint = tomet_attribute::document_kind(&parsed).as_deref() == Some("blueprint");
     let eval_errors: Vec<_> = if is_blueprint {
         diagnostics.extend(tomet_validator::validate_ctmt_blueprint(&parsed, &bindings));
         Vec::new()
     } else {
-        tomet_validator::check_ctmt_type_seats(&parsed, &mut diagnostics);
+        tomet_validator::check_ctmt_type_slots(&parsed, &mut diagnostics);
         tomet_validator::check_ctmt_calls(&parsed, &bindings, &mut diagnostics);
 
-        if let Some(kind) = tomet_declaration::document_kind(&parsed)
+        if let Some(kind) = tomet_attribute::document_kind(&parsed)
             && let Some(bp_path) =
                 tomet_workspace::blueprint::find_blueprint(&vault.root, &kind, &vault.config)
             && tomet_indexer::is_ctmt_file(&bp_path)
@@ -1023,7 +1023,7 @@ mod tests {
                 assert!(
                     stderr_lines
                         .iter()
-                        .any(|l| l.contains("is a type seat, and type seats belong in a blueprint")),
+                        .any(|l| l.contains("is a type slot, and type slots belong in a blueprint")),
                     "{stderr_lines:?}"
                 );
             }

@@ -22,17 +22,17 @@
 //! [`format_source_with_config`] formats tables according to `PrinterConfig`
 //! (e.g. `element.table.adjust_width`, `element.table.max_col_width`, `element.table.align`), sets paragraphs
 //! off by a blank line or a `;` (`paragraph.separator`, [`format_paragraph_separators`]),
-//! aligns the values of multi-line `(...)`, `{...}`, and `name { ... }` groups (`map.align_values`,
+//! aligns the values of multi-line `(...)`, `{...}`, and `name { ... }` groups (`tuple.align_values`,
 //! [`format_map_alignment`]), formats optional commas in multi-line `(...)`, `{...}`, and
-//! `name { ... }` groups (`map.multiline_comma`, [`format_multiline_commas`]), collapses consecutive standalone closing
-//! `)` lines of nested `(...)` groups (`map.collapse_closing_parens`, [`format_closing_parens`]),
+//! `name { ... }` groups (`tuple.multiline_comma`, [`format_multiline_commas`]), collapses consecutive standalone closing
+//! `)` lines of nested `(...)` groups (`tuple.collapse_closing_parens`, [`format_closing_parens`]),
 //! lays out the content of a
 //! callout or a list item that runs over several
 //! lines (`element.callout.style.content`, `list.multiline.style.content`, [`format_content_layouts`]), formats
 //! section titles and bracket spacing (`section.title`, `section.space_inside_brackets`, [`format_section_titles`],
 //! [`format_section_brackets`]), spaces the colon of a link's `target` (`element.link.no_space`, [`format_link_targets`]),
 //! spaces blank lines around sections (`section.blank_before`, `section.blank_after`, [`format_section_blank_lines`]) and
-//! preamble declarations (`declaration.blank_between`, `declaration.blank_after`, [`format_declaration_blank_lines`]),
+//! preamble declarations (`attribute.blank_between`, `attribute.blank_after`, [`format_attribute_blank_lines`]),
 //! formats fenced code block body lines (`code.fence.lines`, [`format_fence_lines`]),
 //! lays the fields of a `::meta` out (`meta.always_newline`, [`format_meta_layout`]) and applies
 //! [`format_source`]. It never changes what document metadata (`::meta`) says -- a field's type, format
@@ -46,7 +46,7 @@ pub mod align;
 pub mod clean;
 pub mod comma;
 pub mod data;
-pub mod declaration;
+pub mod attribute;
 mod edit;
 pub mod fence;
 pub mod heading;
@@ -66,7 +66,7 @@ pub use align::{format_data_map_alignment, format_map_alignment};
 pub use clean::clean_whitespace;
 pub use comma::{format_data_multiline_commas, format_multiline_commas};
 pub use data::{format_data_source, format_data_source_with_config};
-pub use declaration::format_declaration_blank_lines;
+pub use attribute::format_attribute_blank_lines;
 pub use fence::format_fence_lines;
 pub use heading::format_heading_blank_lines;
 pub use layout::format_content_layouts;
@@ -108,7 +108,7 @@ pub fn format_source_with_config(src: &str, config: &PrinterConfig) -> String {
     let titled = section::format_section_titles(&collapsed, config);
     let headed = section::format_section_brackets(&titled, config);
     let linked = spacing::format_link_targets(&headed, config);
-    let decl_blanks = declaration::format_declaration_blank_lines(&linked, config);
+    let decl_blanks = attribute::format_attribute_blank_lines(&linked, config);
     let heading_blanks = section::format_section_blank_lines(&decl_blanks, config);
     format_source(&heading_blanks)
 }

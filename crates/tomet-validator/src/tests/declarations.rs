@@ -94,7 +94,7 @@ fn declarations_are_checked() {
         let errors = validate_document(&parse(src));
         assert_eq!(errors.len(), 1, "{src}: {errors:?}");
         assert!(
-            matches!(&errors[0], Diagnostic::InvalidDefinition { declaration: "field", name, .. } if name == "owner"),
+            matches!(&errors[0], Diagnostic::InvalidDefinition { attribute: "field", name, .. } if name == "owner"),
             "{src}: {errors:?}"
         );
     }

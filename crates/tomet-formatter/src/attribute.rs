@@ -1,5 +1,5 @@
 //! Blank line formatting around preamble declarations according to
-//! `declaration.blank_between` and `declaration.blank_after`.
+//! `attribute.blank_between` and `attribute.blank_after`.
 
 use tomet_config::PrinterConfig;
 use tomet_cst::{SyntaxElement, SyntaxKind as K, SyntaxNode};
@@ -8,9 +8,9 @@ use tomet_cst_parser::parse_cst;
 use crate::edit::{Edit, apply_keeping_the_document};
 
 /// Formats blank lines around declarations according to configuration.
-pub fn format_declaration_blank_lines(src: &str, config: &PrinterConfig) -> String {
-    let between_opt = config.format.declaration_blank_between;
-    let after_opt = config.format.declaration_blank_after;
+pub fn format_attribute_blank_lines(src: &str, config: &PrinterConfig) -> String {
+    let between_opt = config.format.attribute_blank_between;
+    let after_opt = config.format.attribute_blank_after;
     if between_opt.is_none() && after_opt.is_none() {
         return src.to_string();
     }
@@ -57,7 +57,7 @@ pub fn format_declaration_blank_lines(src: &str, config: &PrinterConfig) -> Stri
 
     let mut edits = Vec::new();
 
-    // 1. Blank lines between declarations (`declaration.blank_between`)
+    // 1. Blank lines between declarations (`attribute.blank_between`)
     if let Some(want_blank) = between_opt {
         for i in 0..ranges.len().saturating_sub(1) {
             let a = ranges[i].end + 1;
@@ -70,7 +70,7 @@ pub fn format_declaration_blank_lines(src: &str, config: &PrinterConfig) -> Stri
         }
     }
 
-    // 2. Blank line after the preamble declarations (`declaration.blank_after`)
+    // 2. Blank line after the preamble declarations (`attribute.blank_after`)
     if let Some(want_blank) = after_opt
         && let Some(last) = ranges.last()
     {
@@ -219,9 +219,9 @@ mod tests {
 
     fn format_with(between: Option<bool>, after: Option<bool>, src: &str) -> String {
         let mut config = PrinterConfig::default();
-        config.format.declaration_blank_between = between;
-        config.format.declaration_blank_after = after;
-        format_declaration_blank_lines(src, &config)
+        config.format.attribute_blank_between = between;
+        config.format.attribute_blank_after = after;
+        format_attribute_blank_lines(src, &config)
     }
 
     #[test]
@@ -259,14 +259,14 @@ mod tests {
         let tight = "::kind(fixture)\n=[ Title ]\n";
         let spaced = "::kind(fixture)\n\n=[ Title ]\n";
 
-        // When section.blank_before is Some, it takes precedence (declaration.blank_after is ignored).
+        // When section.blank_before is Some, it takes precedence (attribute.blank_after is ignored).
         let mut cfg = PrinterConfig::default();
         cfg.format.section_blank_before = Some(true);
-        cfg.format.declaration_blank_after = Some(false);
-        // format_declaration_blank_lines skips because section_blank_before is configured
-        assert_eq!(format_declaration_blank_lines(tight, &cfg), tight);
+        cfg.format.attribute_blank_after = Some(false);
+        // format_attribute_blank_lines skips because section_blank_before is configured
+        assert_eq!(format_attribute_blank_lines(tight, &cfg), tight);
 
-        // When section.blank_before is None, declaration.blank_after applies.
+        // When section.blank_before is None, attribute.blank_after applies.
         assert_eq!(format_with(None, Some(true), tight), spaced);
         assert_eq!(format_with(None, Some(false), spaced), tight);
     }

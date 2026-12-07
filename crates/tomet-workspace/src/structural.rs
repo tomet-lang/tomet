@@ -3,7 +3,7 @@
 use std::fs;
 use std::path::Path;
 
-use tomet_printer::document_to_tm;
+use tomet_printer::document_to_tmt;
 use tomet_query::{StructuralQuery, count_structural_matches};
 use tomet_transform::{StructuralAction, apply_structural_action};
 use tomet_vault::Vault;
@@ -43,7 +43,7 @@ impl StructuralEngine {
                 let count = apply_structural_action(&mut doc, &bindings, action);
                 if count > 0 {
                     m.changes_count = count;
-                    m.modified_src = document_to_tm(&doc);
+                    m.modified_src = document_to_tmt(&doc);
                 }
             }
         }

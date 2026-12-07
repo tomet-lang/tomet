@@ -22,9 +22,9 @@ use tomet_ast::Document;
 use tomet_config::PrinterConfig;
 
 /// Serialize a [`Document`] AST into Tomet (`.tmt`) source string using document-level config or defaults.
-pub fn document_to_tm(doc: &Document) -> String {
+pub fn document_to_tmt(doc: &Document) -> String {
     let config = PrinterConfig::from_doc(doc);
-    document_to_tm_with_config(doc, &config)
+    document_to_tmt_with_config(doc, &config)
 }
 
 /// A [`tomet_ast::Hole`] as the box it was written as, `<?matcher(args){value}>[content]`,
@@ -36,7 +36,7 @@ pub fn hole_to_tm(hole: &tomet_ast::Hole) -> String {
     element::render_hole(hole, &PrinterConfig::default())
 }
 
-pub fn document_to_tm_with_config(doc: &Document, config: &PrinterConfig) -> String {
+pub fn document_to_tmt_with_config(doc: &Document, config: &PrinterConfig) -> String {
     let mut out = String::new();
     block::render_file(doc, config, &mut out);
     out

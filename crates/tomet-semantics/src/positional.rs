@@ -9,7 +9,7 @@ use crate::vocabulary::{AttributeDecl, Bindings, ConstructorDecl, ElementDecl};
 ///
 /// Shape comes from position, so keying on anything but the name would let two spellings of one
 /// element disagree about whether `x` means `target`. A standard declaration's slots are the
-/// declaration's own ([`tomet_declaration::DeclKind::positional_keys`]), the same ones for every
+/// declaration's own ([`tomet_attribute::AttributeKind::positional_keys`]), the same ones for every
 /// host that reads it, and are not here: `::kind` and `@kind` are looked up in different tables.
 pub fn builtin_positional_arg_keys(name: &Name) -> &'static [&'static str] {
     if !name.is_bare() {
@@ -105,7 +105,7 @@ fn element_slots(name: &Name, bindings: &Bindings) -> Slots<'static> {
         return Slots::Borrowed(builtin);
     }
     let keys = bindings
-        .declaration(name)
+        .element(name)
         .map(ElementDecl::positional_keys)
         .unwrap_or_default();
     Slots::Owned(keys)
@@ -115,7 +115,7 @@ fn element_slots(name: &Name, bindings: &Bindings) -> Slots<'static> {
 /// the `::attribute` entry in scope declares.
 fn attribute_slots(name: &Name, bindings: &Bindings) -> Slots<'static> {
     if crate::kind::is_written_in_std(name)
-        && let Some(declaration) = tomet_declaration::DeclKind::from_name(&name.name)
+        && let Some(declaration) = tomet_attribute::AttributeKind::from_name(&name.name)
     {
         return Slots::Borrowed(declaration.positional_keys());
     }
@@ -141,13 +141,13 @@ pub fn element_args_view_in<'a>(
 }
 
 /// Arguments view for a declaration: `::kind(config, 2)` views `kind` and `version`.
-pub fn declaration_args_view(declaration: &Attribute) -> Option<TupleView<'_, 'static>> {
-    declaration_args_view_in(declaration, &Bindings::default())
+pub fn attribute_args_view(declaration: &Attribute) -> Option<TupleView<'_, 'static>> {
+    attribute_args_view_in(declaration, &Bindings::default())
 }
 
-/// [`declaration_args_view`], plus the positional slots the `::attribute` entry in scope
+/// [`attribute_args_view`], plus the positional slots the `::attribute` entry in scope
 /// declares.
-pub fn declaration_args_view_in<'a>(
+pub fn attribute_args_view_in<'a>(
     declaration: &'a Attribute,
     bindings: &Bindings,
 ) -> Option<TupleView<'a, 'static>> {
@@ -226,14 +226,14 @@ mod tests {
         for (name, name_key) in [("kind", "kind"), ("use", "target")] {
             let mut decl = tomet_tree::attribute_new(name);
             decl.data.args = Some(Tuple::from_unnamed([s("deck"), i(2)]));
-            let view = declaration_args_view(&decl).unwrap();
+            let view = attribute_args_view(&decl).unwrap();
             assert_eq!(view.get(name_key), Some(&s("deck")), "::{name}(deck, 2)");
             assert_eq!(view.get("version"), Some(&i(2)));
             assert_eq!(view.tuple(), decl.data.args.as_ref().unwrap());
 
             // the version may be left out
             decl.data.args = Some(Tuple::from_unnamed([s("deck")]));
-            let view = declaration_args_view(&decl).unwrap();
+            let view = attribute_args_view(&decl).unwrap();
             assert_eq!(view.get(name_key), Some(&s("deck")), "::{name}(deck)");
             assert_eq!(view.get("version"), None);
             assert_eq!(view.tuple(), decl.data.args.as_ref().unwrap());

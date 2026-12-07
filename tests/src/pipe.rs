@@ -178,7 +178,7 @@ fn the_printer_expands_a_marked_run_into_brackets() {
     for (label, marked, bracketed) in SAME {
         let from_marked = parse_document(marked).unwrap();
         let from_brackets = parse_document(bracketed).unwrap();
-        let expanded = tomet_printer::document_to_tm(&from_marked);
+        let expanded = tomet_printer::document_to_tmt(&from_marked);
 
         assert!(
             !expanded.contains('|'),
@@ -186,11 +186,11 @@ fn the_printer_expands_a_marked_run_into_brackets() {
         );
         assert_eq!(
             expanded,
-            tomet_printer::document_to_tm(&from_brackets),
+            tomet_printer::document_to_tmt(&from_brackets),
             "{label}: the expansion is not what the explicit form prints"
         );
 
-        let explicit_round_trips = parse_document(&tomet_printer::document_to_tm(&from_brackets))
+        let explicit_round_trips = parse_document(&tomet_printer::document_to_tmt(&from_brackets))
             .is_ok_and(|back| back == from_brackets);
         if explicit_round_trips {
             assert_eq!(

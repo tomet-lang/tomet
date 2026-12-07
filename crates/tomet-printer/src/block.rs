@@ -14,7 +14,7 @@ use crate::inline::{render_content_blocks, render_inlines};
 use crate::value::render_args;
 
 pub(crate) fn render_file(file: &tomet_ast::Document, config: &PrinterConfig, out: &mut String) {
-    let blank_between = config.format.declaration_blank_between.unwrap_or(true);
+    let blank_between = config.format.attribute_blank_between.unwrap_or(true);
     for (i, decl) in file.header.iter().enumerate() {
         if i > 0 && blank_between {
             out.push('\n');
@@ -29,9 +29,9 @@ pub(crate) fn render_file(file: &tomet_ast::Document, config: &PrinterConfig, ou
                 Block::Section(_) => config
                     .format
                     .section_blank_before
-                    .or(config.format.declaration_blank_after)
+                    .or(config.format.attribute_blank_after)
                     .unwrap_or(true),
-                _ => config.format.declaration_blank_after.unwrap_or(true),
+                _ => config.format.attribute_blank_after.unwrap_or(true),
             };
             if want_blank {
                 out.push('\n');

@@ -1,5 +1,5 @@
 use tomet_ast::{ElementView, Name, Placement};
-use tomet_declaration::DeclKind;
+use tomet_attribute::AttributeKind;
 
 /// What a parsed `Element` officially means, in one place, and not an
 /// ad-hoc stringly-typed `kind: String` that each writer computes
@@ -14,14 +14,14 @@ use tomet_declaration::DeclKind;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ElementKind {
     /// A standard declaration about the document: `::kind`, `::meta`, `::macro`, `::use` and the
-    /// rest (`DeclKind`).
+    /// rest (`AttributeKind`).
     ///
     /// What each one *is* -- its positional slots, how often it may be written, whether a `.ctmt`
-    /// may have it, what reading it gives -- is `tomet-declaration`'s. What `use`, `blueprint`,
+    /// may have it, what reading it gives -- is `tomet-attribute`'s. What `use`, `blueprint`,
     /// `config` and the vocabulary pair *do* is this crate's and `tomet-config`'s, which match on
-    /// the `DeclKind`. A variant per declaration would be a second
+    /// the `AttributeKind`. A variant per declaration would be a second
     /// table of the same names.
-    Declaration(DeclKind),
+    Attribute(AttributeKind),
     /// `@data(){...}` -- the description of an element's `{...}` slot.
     /// Declared by no vocabulary yet.
     Data,
@@ -174,7 +174,7 @@ impl ElementKind {
     /// }`. `Custom(name)` returns `name` itself.
     pub fn as_str(&self) -> &str {
         match self {
-            ElementKind::Declaration(declaration) => declaration.name(),
+            ElementKind::Attribute(declaration) => declaration.name(),
             ElementKind::Data => "data",
             ElementKind::Draft => "draft",
             ElementKind::Fixme => "fixme",
@@ -209,7 +209,7 @@ impl ElementKind {
 /// `classify_std`'s name -> variant match and `ElementKind::as_str`'s variant
 /// -> name match can't silently drift apart (see
 /// `builtin_kind_round_trips_through_as_str` below, which checks every
-/// entry here). The declarations are not here: `tomet-declaration`'s `DeclKind` is their
+/// entry here). The declarations are not here: `tomet-attribute`'s `AttributeKind` is their
 /// one list, and [`builtin_kinds`] puts the two together.
 ///
 /// This is the `std` namespace. `@link` is shorthand for `@std.link`, and
@@ -269,14 +269,14 @@ const BODY_KINDS: [(&str, ElementKind); 25] = [
 
 /// Every recognized bare name and what it is: the standard declarations, then the body elements.
 pub fn builtin_kinds() -> impl Iterator<Item = (&'static str, ElementKind)> + Clone {
-    DeclKind::ALL
+    AttributeKind::ALL
         .into_iter()
-        .map(|kind| (kind.name(), ElementKind::Declaration(kind)))
+        .map(|kind| (kind.name(), ElementKind::Attribute(kind)))
         .chain(BODY_KINDS.iter().cloned())
 }
 
 /// The `std` body element a bare name stands for: `link` is [`ElementKind::Link`]. A standard
-/// declaration's name is not one ([`DeclKind::from_name`] is that table).
+/// declaration's name is not one ([`AttributeKind::from_name`] is that table).
 pub(crate) fn body_kind(name: &str) -> Option<ElementKind> {
     BODY_KINDS
         .iter()
@@ -310,21 +310,21 @@ pub fn classify_std_name(name: &Name) -> Result<ElementKind, UnknownName> {
         return Ok(ElementKind::Custom(name.to_string()));
     }
     body_kind(&name.name).ok_or_else(|| UnknownName {
-        wrong_sigil: DeclKind::from_name(&name.name).is_some(),
+        wrong_sigil: AttributeKind::from_name(&name.name).is_some(),
         ..UnknownName::element(name)
     })
 }
 
 /// Classifies an attribute name (`::name`) against the `std` vocabulary alone: its standard
-/// declarations ([`DeclKind`]). The counterpart of [`classify_std_name`], with the same reading
+/// declarations ([`AttributeKind`]). The counterpart of [`classify_std_name`], with the same reading
 /// of a namespaced name; a body element's name (`::callout`) is unknown here, written with the
 /// wrong sigil.
 pub fn classify_std_attribute_name(name: &Name) -> Result<ElementKind, UnknownName> {
     if !is_written_in_std(name) {
         return Ok(ElementKind::Custom(name.to_string()));
     }
-    DeclKind::from_name(&name.name)
-        .map(ElementKind::Declaration)
+    AttributeKind::from_name(&name.name)
+        .map(ElementKind::Attribute)
         .ok_or_else(|| UnknownName {
             wrong_sigil: body_kind(&name.name).is_some(),
             ..UnknownName::attribute(name)
@@ -456,7 +456,7 @@ impl std::error::Error for UnknownName {}
 ///
 /// The name goes through [`classify_std_name`] and nothing else is read. Where the element sits is
 /// `Element::placement`, and a placement that disagrees with the kind's
-/// definition is reported separately by [`shape_mismatch`].
+/// definition is reported separately by [`placement_mismatch`].
 ///
 /// No inference from `args` happens here -- `@(url:...)`-style key-based
 /// guessing does not exist; the only way to get `ElementKind::Link` is to
@@ -482,16 +482,16 @@ pub fn classify_std_lenient(el: ElementView<'_>) -> ElementKind {
 /// counterpart of [`classify_std`], with the same caveat that a user
 /// vocabulary's attributes are unknown here (`Bindings::classify_attribute` knows them).
 /// See [`classify_std_attribute_name`].
-pub fn classify_declaration(
+pub fn classify_attribute(
     declaration: &tomet_ast::Attribute,
 ) -> Result<ElementKind, UnknownName> {
     classify_std_attribute_name(&declaration.name)
 }
 
-/// [`classify_declaration`], falling back to `Custom` for an unknown name:
+/// [`classify_attribute`], falling back to `Custom` for an unknown name:
 /// the counterpart of [`classify_std_lenient`].
-pub fn classify_declaration_lenient(declaration: &tomet_ast::Attribute) -> ElementKind {
-    classify_declaration(declaration).unwrap_or_else(|e| ElementKind::Custom(e.name))
+pub fn classify_attribute_lenient(declaration: &tomet_ast::Attribute) -> ElementKind {
+    classify_attribute(declaration).unwrap_or_else(|e| ElementKind::Custom(e.name))
 }
 
 /// Whether a kind is a directive -- an element that configures or
@@ -500,8 +500,8 @@ pub fn classify_declaration_lenient(declaration: &tomet_ast::Attribute) -> Eleme
 /// Every writer needs this, so it is kept once: a copy of the list in each
 /// writer would miss the kinds that join [`builtin_kinds`] later, and
 /// `::settings(file:...)` would export as a stray `<div>`.
-pub fn is_directive(kind: &ElementKind) -> bool {
-    matches!(kind, ElementKind::Declaration(_))
+pub fn is_attribute(kind: &ElementKind) -> bool {
+    matches!(kind, ElementKind::Attribute(_))
 }
 
 /// The shape a built-in element must take.
@@ -511,14 +511,14 @@ pub fn is_directive(kind: &ElementKind) -> bool {
 /// parser decides placement from position without consulting this.
 ///
 /// `None` means either shape is legal.
-pub fn required_shape(kind: &ElementKind) -> Option<Shape> {
+pub fn required_placement(kind: &ElementKind) -> Option<Placement> {
     use ElementKind::*;
     Some(match kind {
-        Declaration(_) | Hr | Callout | Card | Table | Heading | Data => Shape::Block,
-        Em | Strong | Mark | Strikeout | Ruby => Shape::Inline,
+        Attribute(_) | Hr | Callout | Card | Table | Heading | Data => Placement::Block,
+        Em | Strong | Mark | Strikeout | Ruby => Placement::Inline,
         // Either shape. A link or an embed alone on a line is not a
         // structural error -- it is how you show one file or one image.
-        // What `shape_mismatch` is for is the case that breaks something:
+        // What `placement_mismatch` is for is the case that breaks something:
         // a `heading` inside a paragraph, or `*emphasis*` standing as a
         // block. Constraining these caught nothing but ordinary writing,
         // in this repository's own `.writ.tmt` among other places.
@@ -553,22 +553,6 @@ pub fn required_shape(kind: &ElementKind) -> Option<Shape> {
     })
 }
 
-/// Whether an element stands on its own or belongs to running text.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Shape {
-    Block,
-    Inline,
-}
-
-impl From<Placement> for Shape {
-    fn from(placement: Placement) -> Self {
-        match placement {
-            Placement::Block => Shape::Block,
-            Placement::Inline => Shape::Inline,
-        }
-    }
-}
-
 /// What a built-in kind's `[content]`/`|content` (`Vec<Block>`, see
 /// `tmtroot/docs/spec/feature/content-shape.tmt`) may hold.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -597,7 +581,7 @@ pub fn builtin_content_shape(kind: &ElementKind) -> Option<ContentShape> {
     match kind {
         // Directives and vocabulary-document bookkeeping: `{data}`/
         // `(args)` only, no `[content]`.
-        Declaration(_) | Data => None,
+        Attribute(_) | Data => None,
         // Self-closing; a fenced/backtick code body's `[content]` is
         // synthesized by the parser itself, not shaped
         // by an author, so there is nothing here for a shape check to
@@ -632,7 +616,7 @@ pub fn builtin_content_shape(kind: &ElementKind) -> Option<ContentShape> {
 /// middle of a paragraph, or a `heading` standing as a block inside one.
 ///
 /// The comparison is between the element's *placement*, which the parser
-/// derived from position, and [`required_shape`]; comparing the
+/// derived from position, and [`required_placement`]; comparing the
 /// author's sigil against the same table would make the report about
 /// spelling (`#em`) rather than about the document.
 ///
@@ -650,10 +634,10 @@ pub fn builtin_content_shape(kind: &ElementKind) -> Option<ContentShape> {
 /// exactly as wrong as always.
 ///
 /// Returns `Some((found, expected))` when they disagree.
-pub fn shape_mismatch(el: ElementView<'_>) -> Option<(Shape, Shape)> {
-    let found = Shape::from(el.placement);
+pub fn placement_mismatch(el: ElementView<'_>) -> Option<(Placement, Placement)> {
+    let found = el.placement;
     let kind = classify_std(el).ok()?;
-    let expected = required_shape(&kind)?;
+    let expected = required_placement(&kind)?;
     (found != expected).then_some((found, expected))
 }
 
@@ -669,7 +653,7 @@ mod tests {
         for (name, kind) in builtin_kinds() {
             assert_eq!(kind.as_str(), name, "as_str() mismatch for {name:?}");
             let classified = match kind {
-                ElementKind::Declaration(_) => classify_std_attribute_name(&Name::bare(name)),
+                ElementKind::Attribute(_) => classify_std_attribute_name(&Name::bare(name)),
                 _ => classify_std_name(&Name::bare(name)),
             };
             assert_eq!(classified, Ok(kind.clone()), "mismatch for {name:?}");
@@ -713,7 +697,7 @@ mod tests {
             "vocabulary",
         ] {
             assert!(
-                classify_declaration(&attribute_new(name)).is_ok(),
+                classify_attribute(&attribute_new(name)).is_ok(),
                 "::{name}"
             );
             let err = classify_std(element_new(Name::bare(name)).as_view()).unwrap_err();
@@ -730,14 +714,14 @@ mod tests {
         }
         // content keeps its sigil, and is refused the other one
         assert!(classify_std(element_new(Name::bare("callout")).as_view()).is_ok());
-        let err = classify_declaration(&attribute_new("callout")).unwrap_err();
+        let err = classify_attribute(&attribute_new("callout")).unwrap_err();
         assert!(err.wrong_sigil && err.attribute);
         assert!(err.to_string().contains("write `@callout`"), "{err}");
     }
 
     #[test]
     fn an_unknown_double_colon_name_is_an_unknown_attribute() {
-        let err = classify_declaration(&attribute_new("upstream")).unwrap_err();
+        let err = classify_attribute(&attribute_new("upstream")).unwrap_err();
         assert!(!err.wrong_sigil);
         assert!(
             err.to_string().starts_with("unknown attribute `upstream`"),
@@ -783,8 +767,8 @@ mod tests {
     fn a_declaration_is_recognized_by_its_name() {
         let declaration = attribute_new("meta");
         assert_eq!(
-            classify_declaration_lenient(&declaration),
-            ElementKind::Declaration(DeclKind::Meta)
+            classify_attribute_lenient(&declaration),
+            ElementKind::Attribute(AttributeKind::Meta)
         );
     }
 
@@ -804,7 +788,7 @@ mod tests {
         assert_eq!(classify_std_lenient(el.as_view()), ElementKind::Conflict);
         // Either shape, and no `[content]`/`|content` concept of its own
         // -- `a`/`b` live in `(args)` instead.
-        assert_eq!(required_shape(&ElementKind::Conflict), None);
+        assert_eq!(required_placement(&ElementKind::Conflict), None);
         assert_eq!(builtin_content_shape(&ElementKind::Conflict), None);
     }
 
@@ -812,7 +796,7 @@ mod tests {
     fn named_at_sigil_with_task_name_is_recognized() {
         let el = element_new(Name::bare("task"));
         assert_eq!(classify_std_lenient(el.as_view()), ElementKind::Task);
-        assert_eq!(required_shape(&ElementKind::Task), None);
+        assert_eq!(required_placement(&ElementKind::Task), None);
         assert_eq!(
             builtin_content_shape(&ElementKind::Task),
             Some(ContentShape::Block)
@@ -823,7 +807,7 @@ mod tests {
     fn named_at_sigil_with_comment_name_is_recognized() {
         let el = element_new(Name::bare("comment"));
         assert_eq!(classify_std_lenient(el.as_view()), ElementKind::Comment);
-        assert_eq!(required_shape(&ElementKind::Comment), None);
+        assert_eq!(required_placement(&ElementKind::Comment), None);
         assert_eq!(
             builtin_content_shape(&ElementKind::Comment),
             Some(ContentShape::Block)
@@ -836,7 +820,7 @@ mod tests {
         for (name, kind) in builtin_kinds() {
             let name = Name::namespaced("std", name);
             let classified = match kind {
-                ElementKind::Declaration(_) => classify_std_attribute_name(&name),
+                ElementKind::Attribute(_) => classify_std_attribute_name(&name),
                 _ => classify_std_name(&name),
             };
             assert_eq!(classified, Ok(kind), "for {name}");
@@ -867,24 +851,24 @@ mod tests {
             Value::Scalar(Scalar::Text("かんじ".to_string())),
         )]));
         assert_eq!(classify_std_lenient(el.as_view()), ElementKind::Ruby);
-        assert_eq!(required_shape(&ElementKind::Ruby), Some(Shape::Inline));
+        assert_eq!(required_placement(&ElementKind::Ruby), Some(Placement::Inline));
     }
 
     #[test]
-    fn shape_mismatch_reports_a_block_element_put_in_running_text() {
+    fn placement_mismatch_reports_a_block_element_put_in_running_text() {
         let el = element_new(Name::bare("hr")).with_placement(Placement::Inline);
         assert_eq!(
-            shape_mismatch(el.as_view()),
-            Some((Shape::Inline, Shape::Block))
+            placement_mismatch(el.as_view()),
+            Some((Placement::Inline, Placement::Block))
         );
     }
 
     #[test]
-    fn shape_mismatch_reports_an_inline_element_standing_as_a_block() {
+    fn placement_mismatch_reports_an_inline_element_standing_as_a_block() {
         let el = element_new(Name::bare("em")).with_placement(Placement::Block);
         assert_eq!(
-            shape_mismatch(el.as_view()),
-            Some((Shape::Block, Shape::Inline))
+            placement_mismatch(el.as_view()),
+            Some((Placement::Block, Placement::Inline))
         );
     }
 
@@ -892,8 +876,8 @@ mod tests {
     fn a_correctly_placed_element_has_no_mismatch() {
         let hr = element_new(Name::bare("hr")).with_placement(Placement::Block);
         let em = element_new(Name::bare("em")).with_placement(Placement::Inline);
-        assert_eq!(shape_mismatch(hr.as_view()), None);
-        assert_eq!(shape_mismatch(em.as_view()), None);
+        assert_eq!(placement_mismatch(hr.as_view()), None);
+        assert_eq!(placement_mismatch(em.as_view()), None);
     }
 
     #[test]
@@ -901,7 +885,7 @@ mod tests {
         let name = Name::namespaced("deck", "card");
         let block = element_new(name.clone()).with_placement(Placement::Block);
         let inline = element_new(name).with_placement(Placement::Inline);
-        assert_eq!(shape_mismatch(block.as_view()), None);
-        assert_eq!(shape_mismatch(inline.as_view()), None);
+        assert_eq!(placement_mismatch(block.as_view()), None);
+        assert_eq!(placement_mismatch(inline.as_view()), None);
     }
 }

@@ -5,7 +5,7 @@
 //! A template is a [`Value`]. A string is a text macro, and its places are written `$(1)` and
 //! `$(name)` in the text. A `[ ... ]` or an `@element[...]` is a block/element macro, and its
 //! places are the `$(1)` and `$(name)` interpolations written in its tree. Either way a place is
-//! not an expression: it is where an argument goes, and the definition (`check_declarations`) and
+//! not an expression: it is where an argument goes, and the definition (`check_attributes`) and
 //! the call (the evaluator) both ask this module what one is, so they cannot disagree.
 
 use tomet_ast::{ExprKind, Expression, Value};
