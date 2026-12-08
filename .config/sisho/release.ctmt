@@ -6,4 +6,5 @@ packages {
     )
     changelog {
       blueprint: "tmtroot/schema/changelog.blueprint.tmt"
+      index:     "tmtroot/changelog/index.tmt"
 } } }

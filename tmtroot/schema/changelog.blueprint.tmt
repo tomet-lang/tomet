@@ -14,7 +14,8 @@
   path: {$ ("docs/changelog/", var.version, ".md").join("") }
 )
 ::meta(
-  lang: "en"
+  lang:    "en"
+  version: $(var.version)
 )
 
 $macro.generated_by(self::path)

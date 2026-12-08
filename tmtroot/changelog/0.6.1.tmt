@@ -2,7 +2,8 @@
 ::id(changelog-0-6-1)
 ::export(type: commonmark, path: docs/changelog/0.6.1.md)
 ::meta(
-  lang: en
+  lang:    en
+  version: "0.6.1"
 )
 
 $macro.generated_by(self::path)
