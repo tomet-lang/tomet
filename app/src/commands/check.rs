@@ -1,7 +1,6 @@
 use std::io::{self, Write};
 use std::path::Path;
 
-use rayon::prelude::*;
 use tomet_load::{Findings, is_error};
 use tomet_position::LineIndex;
 use tomet_validator::Diagnostic;
@@ -33,8 +32,8 @@ enum CheckFileResult {
 /// Vocabularies have to be read from disk, which is why the resolving
 /// lives here and not in the validator.
 ///
-/// Multi-file checking runs in parallel across rayon worker threads governed
-/// by the jobserver gate, and produces all output (stderr diagnostics, summary,
+/// Multi-file checking runs in parallel within the jobserver budget
+/// (`jobserver_pool::map`), and produces all output (stderr diagnostics, summary,
 /// and JSON) in file order after every file has completed. Unlike the earlier
 /// serial loop that printed diagnostics as each file was checked, nothing is
 /// printed while files are being processed, and for a large vault with many
@@ -88,75 +87,70 @@ pub(crate) fn check(path: &Path, data: bool, quiet: bool, json: bool) -> anyhow:
         Vec::with_capacity(if json { files.len() } else { 0 });
 
     // Phase 1: Per-file, in parallel, pure
-    let results: Vec<CheckFileResult> = files
-        .par_iter()
-        .map(|file| {
-            let _token = jobserver_gate::acquire();
-            let Ok(src) = std::fs::read_to_string(file) else {
-                return CheckFileResult::ReadError;
-            };
+    let results: Vec<CheckFileResult> = jobserver_pool::map(&files, |file| {
+        let Ok(src) = std::fs::read_to_string(file) else {
+            return CheckFileResult::ReadError;
+        };
 
-            if tomet_indexer::is_ctmt_file(file) {
-                return check_ctmt(file, &src, &vault, json);
+        if tomet_indexer::is_ctmt_file(file) {
+            return check_ctmt(file, &src, &vault, json);
+        }
+
+        let doc = match tomet_ast_parser::parse_document(&src) {
+            Ok(doc) => doc,
+            Err(err) => return parse_failure(file, &src, &err, json),
+        };
+
+        let findings = vault.findings(file, &doc);
+        let index = LineIndex::new(&src);
+        let warnings = findings.warnings();
+        let has_errors = findings.has_errors();
+        let Findings {
+            diagnostics,
+            unresolved,
+        } = findings;
+
+        let mut stderr_lines = Vec::new();
+        let mut json_entries = Vec::new();
+
+        if json {
+            for u in &unresolved {
+                json_entries.push(serde_json::json!({
+                    "file": file.display().to_string(),
+                    "errors": [{
+                        "message": u.message(),
+                        "severity": "warning",
+                    }],
+                }));
             }
-
-            let doc = match tomet_ast_parser::parse_document(&src) {
-                Ok(doc) => doc,
-                Err(err) => return parse_failure(file, &src, &err, json),
-            };
-
-            let findings = vault.findings(file, &doc);
-            let index = LineIndex::new(&src);
-            let warnings = findings.warnings();
-            let has_errors = findings.has_errors();
-            let Findings {
-                diagnostics,
-                unresolved,
-            } = findings;
-
-            let mut stderr_lines = Vec::new();
-            let mut json_entries = Vec::new();
-
-            if json {
-                for u in &unresolved {
-                    json_entries.push(serde_json::json!({
-                        "file": file.display().to_string(),
-                        "errors": [{
-                            "message": u.message(),
-                            "severity": "warning",
-                        }],
-                    }));
-                }
-            } else {
-                for u in &unresolved {
-                    stderr_lines.push(format!(
-                        "{}:{}: warning: {}",
-                        file.display(),
-                        index.line_col(u.span.start).line,
-                        u.message()
-                    ));
-                }
+        } else {
+            for u in &unresolved {
+                stderr_lines.push(format!(
+                    "{}:{}: warning: {}",
+                    file.display(),
+                    index.line_col(u.span.start).line,
+                    u.message()
+                ));
             }
+        }
 
-            format_diagnostics(
-                file,
-                &diagnostics,
-                &[],
-                &index,
-                json,
-                &mut stderr_lines,
-                &mut json_entries,
-            );
+        format_diagnostics(
+            file,
+            &diagnostics,
+            &[],
+            &index,
+            json,
+            &mut stderr_lines,
+            &mut json_entries,
+        );
 
-            CheckFileResult::Checked {
-                warnings,
-                has_errors,
-                stderr_lines,
-                json_entries,
-            }
-        })
-        .collect();
-    jobserver_gate::reclaim_implicit_token();
+        CheckFileResult::Checked {
+            warnings,
+            has_errors,
+            stderr_lines,
+            json_entries,
+        }
+    });
 
     // Phase 2: In order, serial
     let mut err_out = io::stderr().lock();

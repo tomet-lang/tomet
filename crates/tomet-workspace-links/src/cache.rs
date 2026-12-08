@@ -390,7 +390,8 @@ mod tests {
         // granularity (avoids 1-second-resolution flakiness).
         fs::write(&a, "@link(z.md)\n[A updated]\n").unwrap();
         let new_mtime = SystemTime::now() + std::time::Duration::from_secs(2);
-        let file = fs::File::open(&a).unwrap();
+        // Changing the mtime needs write access on Windows.
+        let file = fs::OpenOptions::new().write(true).open(&a).unwrap();
         file.set_modified(new_mtime).unwrap();
 
         let outcome_a = cache.links_for(&a).unwrap();

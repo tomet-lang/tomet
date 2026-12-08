@@ -434,7 +434,7 @@ fn test_jobserver_identical_output() {
 
         let baseline = run_cmd(&bin, &full_args);
 
-        let client = jobserver::Client::new(1).unwrap();
+        let client = jobserver_pool::Client::new(1).unwrap();
         let mut cmd = Command::new(&bin);
         cmd.args(&full_args);
         client.configure(&mut cmd);
@@ -529,7 +529,7 @@ fn test_inherited_jobserver_does_not_leak_tokens() {
         let mut full_args = subcmd.to_vec();
         full_args.push(vault_str);
 
-        let client = jobserver::Client::new(1).unwrap();
+        let client = jobserver_pool::Client::new(1).unwrap();
         let mut cmd = Command::new(&bin);
         cmd.args(&full_args);
         client.configure(&mut cmd);

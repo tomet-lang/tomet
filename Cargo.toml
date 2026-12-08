@@ -190,7 +190,7 @@ tomet-load        = { path = "crates/tomet-load", version = "0.6.0" }
 tomet-load-config = { path = "crates/tomet-load-config", version = "0.6.0" }
 tomet-workspace   = { path = "crates/tomet-workspace", version = "0.6.0" }
 #---
-jobserver-gate = { git = "https://github.com/tomet-lang/jobserver-gate.git" }
+jobserver-pool = { git = "https://github.com/tomet-lang/jobserver-pool.git" }
 tomet-synth    = { git = "https://github.com/tomet-lang/tomet-corpus.git" }
 # No plotters/rayon: the benches are for numbers and CI baselines, not HTML reports.
 criterion = { version = "0.8", default-features = false, features = [
@@ -207,12 +207,10 @@ cxx                  = "1"
 directories          = "6.0"
 divan                = "0.1"
 ignore               = "0.4"
-jobserver            = "0.1"
 mimalloc             = { version = "0.1", default-features = false }
 nanoid               = "0.4"
 proc-macro2          = "1.0"
 quote                = "1.0"
-rayon                = "1"
 rowan                = "0.16"
 rusqlite             = { version = "0.31", features = ["bundled"] }
 serde                = { version = "1", features = ["derive"] }

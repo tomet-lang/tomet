@@ -3,7 +3,6 @@ use std::fmt::Write as _;
 use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
 
-use rayon::prelude::*;
 use tomet_stats::{LinkKind, Stats, measure};
 
 enum StatsFileResult {
@@ -103,8 +102,8 @@ impl Report {
 /// the way `check` does. Returns the report and how many files were looked
 /// at.
 ///
-/// Multi-file stats run per-file measurements in parallel across rayon worker
-/// threads governed by the jobserver gate. Results are collected into memory
+/// Multi-file stats run per-file measurements in parallel within the jobserver
+/// budget (`jobserver_pool::map`). Results are collected into memory
 /// and merged in file order to build the final report; output is produced only
 /// after all files have completed.
 ///
@@ -123,33 +122,28 @@ fn collect_report(path: &Path) -> anyhow::Result<(Report, usize)> {
     };
 
     // Phase 1: Per-file, in parallel, pure
-    let results: Vec<StatsFileResult> = files
-        .par_iter()
-        .map(|file| {
-            let _token = jobserver_gate::acquire();
-            let Ok(src) = std::fs::read_to_string(file) else {
-                return StatsFileResult::Unreadable;
-            };
-            let doc = match tomet_ast_parser::parse_document(&src) {
-                Ok(doc) => doc,
-                Err(err) => return StatsFileResult::ParseError(err),
-            };
+    let results: Vec<StatsFileResult> = jobserver_pool::map(&files, |file| {
+        let Ok(src) = std::fs::read_to_string(file) else {
+            return StatsFileResult::Unreadable;
+        };
+        let doc = match tomet_ast_parser::parse_document(&src) {
+            Ok(doc) => doc,
+            Err(err) => return StatsFileResult::ParseError(err),
+        };
 
-            let findings = vault.findings(file, &doc);
-            let warnings = findings.warnings();
-            let has_errors = findings.has_errors();
-            let kind = tomet_attribute::document_kind(&doc);
-            let stats = measure(&doc);
+        let findings = vault.findings(file, &doc);
+        let warnings = findings.warnings();
+        let has_errors = findings.has_errors();
+        let kind = tomet_attribute::document_kind(&doc);
+        let stats = measure(&doc);
 
-            StatsFileResult::Measured {
-                warnings,
-                has_errors,
-                kind,
-                stats,
-            }
-        })
-        .collect();
-    jobserver_gate::reclaim_implicit_token();
+        StatsFileResult::Measured {
+            warnings,
+            has_errors,
+            kind,
+            stats,
+        }
+    });
 
     // Phase 2: In order, serial
     let mut by_kind: BTreeMap<Option<String>, Stats> = BTreeMap::new();

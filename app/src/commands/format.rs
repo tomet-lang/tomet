@@ -2,8 +2,6 @@ use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
-use rayon::prelude::*;
-
 enum FormatWriteResult {
     Unchanged,
     Written,
@@ -63,12 +61,12 @@ fn collect_dir(dir: &Path, force: bool) -> Vec<PathBuf> {
 
 /// Formats one or more files or directories.
 ///
-/// Under `--check`, formatting checks run in parallel across rayon worker threads
-/// governed by the jobserver gate, reporting unformatted files in file order, or
+/// Under `--check`, formatting checks run in parallel within the jobserver budget
+/// (`jobserver_pool::map`), reporting unformatted files in file order, or
 /// aborting on the first unreadable file in file order.
 ///
-/// Under `-i` (write), files are formatted and written in parallel across worker
-/// threads governed by the jobserver gate. Every file is written first, and the
+/// Under `-i` (write), files are formatted and written in parallel within the
+/// jobserver budget. Every file is written first, and the
 /// file listing is printed afterwards, so a failed write to standard output (for
 /// example piped to `head`) does not stop the loop at that file and leave
 /// subsequent files unformatted.
@@ -120,16 +118,11 @@ pub(crate) fn format_cmd(
 
     if check {
         // Phase 1: Per-file, in parallel, pure
-        let results: Vec<io::Result<bool>> = files
-            .par_iter()
-            .map(|file| {
-                let _token = jobserver_gate::acquire();
-                let src = fs::read_to_string(file)?;
-                let is_unformatted = format_file(file, &src) != src;
-                Ok(is_unformatted)
-            })
-            .collect();
-        jobserver_gate::reclaim_implicit_token();
+        let results: Vec<io::Result<bool>> = jobserver_pool::map(&files, |file| {
+            let src = fs::read_to_string(file)?;
+            let is_unformatted = format_file(file, &src) != src;
+            Ok(is_unformatted)
+        });
 
         // Phase 2: In order, serial
         let mut unformatted = Vec::new();
@@ -155,27 +148,21 @@ pub(crate) fn format_cmd(
 
     if write {
         // Phase 1: Per-file, in parallel, writes directly
-        let results: Vec<FormatWriteResult> = files
-            .par_iter()
-            .map(|file| {
-                let _token = jobserver_gate::acquire();
-                match fs::read_to_string(file) {
-                    Ok(src) => {
-                        let formatted = format_file(file, &src);
-                        if formatted == src {
-                            FormatWriteResult::Unchanged
-                        } else {
-                            match fs::write(file, formatted) {
-                                Ok(()) => FormatWriteResult::Written,
-                                Err(e) => FormatWriteResult::WriteError(e),
-                            }
+        let results: Vec<FormatWriteResult> =
+            jobserver_pool::map(&files, |file| match fs::read_to_string(file) {
+                Ok(src) => {
+                    let formatted = format_file(file, &src);
+                    if formatted == src {
+                        FormatWriteResult::Unchanged
+                    } else {
+                        match fs::write(file, formatted) {
+                            Ok(()) => FormatWriteResult::Written,
+                            Err(e) => FormatWriteResult::WriteError(e),
                         }
                     }
-                    Err(e) => FormatWriteResult::ReadError(e),
                 }
-            })
-            .collect();
-        jobserver_gate::reclaim_implicit_token();
+                Err(e) => FormatWriteResult::ReadError(e),
+            });
 
         // Phase 2: In order, serial
         let mut changed = 0;

@@ -35,13 +35,11 @@ tomet-workspace   = { workspace = true }
 #--- Crates.io ---
 anyhow         = { workspace = true }
 clap           = { workspace = true }
-jobserver-gate = { workspace = true }
+jobserver-pool = { workspace = true }
 mimalloc       = { workspace = true }
-rayon          = { workspace = true }
 serde_json     = { workspace = true }
 
 [dev-dependencies]
-jobserver   = { workspace = true }
 nanoid      = { workspace = true }
 tomet-cache = { workspace = true }
 uuid        = { workspace = true }

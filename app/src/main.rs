@@ -41,7 +41,13 @@ use commands::roundtrip::roundtrip;
 use commands::stats::stats_cmd;
 
 fn main() -> ExitCode {
-    jobserver_gate::init_from_env();
+    // SAFETY: first thing in `main`, before any other descriptor is opened or
+    // any other thread is started.
+    if let Err(err) = unsafe { jobserver_pool::init_from_env(None) } {
+        eprintln!(
+            "warning: no jobserver could be set up, so files are handled one at a time: {err}"
+        );
+    }
 
     let cli = Cli::parse();
 
