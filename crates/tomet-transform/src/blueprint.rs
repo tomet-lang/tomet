@@ -310,7 +310,14 @@ pub fn apply_blueprint_with(
     if let Some(bp_meta) = bp_meta_decl {
         let bp_entries: Vec<(String, Value)> = tomet_semantics::data::attribute_entries(bp_meta)
             .and_then(|v| match v {
-                Value::Tuple(tuple) => Some(tuple.into_named().collect()),
+                Value::Tuple(tuple) => Some(
+                    tuple
+                        .into_parts()
+                        .1
+                        .into_entries()
+                        .filter_map(|(k, m)| Some((k.as_name()?.to_string(), m.into_value()?)))
+                        .collect(),
+                ),
                 _ => None,
             })
             .unwrap_or_default();
@@ -464,7 +471,14 @@ pub fn apply_blueprint_with(
         let filled_entries: Vec<(String, Value)> =
             tomet_semantics::data::attribute_entries(patch_meta)
                 .and_then(|v| match v {
-                    Value::Tuple(tuple) => Some(tuple.into_named().collect()),
+                    Value::Tuple(tuple) => Some(
+                        tuple
+                            .into_parts()
+                            .1
+                            .into_entries()
+                            .filter_map(|(k, m)| Some((k.as_name()?.to_string(), m.into_value()?)))
+                            .collect(),
+                    ),
                     _ => None,
                 })
                 .unwrap_or_default();

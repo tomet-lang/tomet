@@ -242,7 +242,19 @@ fn rename_arg_key(data: &mut Data, ident: &str) {
         rename_tuple_keys(args, ident);
     }
     if let Some(meta) = &mut data.meta {
-        rename_tuple_keys(meta, ident);
+        rename_bindings_keys(meta, ident);
+    }
+}
+
+fn rename_bindings_keys(bindings: &mut tomet_ast::Bindings, ident: &str) {
+    bindings
+        .rename(ident, PLACEHOLDER)
+        .expect("the placeholder is not a key of the vocabulary");
+    for member in bindings.members_mut() {
+        match member {
+            tomet_ast::Member::Value(value) => rename_keys(value, ident),
+            tomet_ast::Member::Scope(scope) => rename_bindings_keys(scope.bindings_mut(), ident),
+        }
     }
 }
 
@@ -250,8 +262,14 @@ fn rename_tuple_keys(tuple: &mut Tuple, ident: &str) {
     tuple
         .rename(ident, PLACEHOLDER)
         .expect("the placeholder is not a key of the vocabulary");
-    for value in tuple.values_mut() {
+    for value in tuple.items_mut() {
         rename_keys(value, ident);
+    }
+    for (_, member) in tuple.binding_entries_mut() {
+        match member {
+            tomet_ast::Member::Value(value) => rename_keys(value, ident),
+            tomet_ast::Member::Scope(scope) => rename_bindings_keys(scope.bindings_mut(), ident),
+        }
     }
 }
 

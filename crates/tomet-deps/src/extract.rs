@@ -44,11 +44,20 @@ pub fn extract_exports_hash(doc: &Document) -> u64 {
     for declaration in &doc.header {
         hash_bytes.extend_from_slice(declaration.name.name.as_bytes());
         if let Some(args) = &declaration.args {
-            for entry in args.entries() {
-                if let Some(name) = entry.name() {
+            for item in args.items() {
+                if let Some(text) = item.as_scalar().and_then(|s| s.text()) {
+                    hash_bytes.extend_from_slice(text.as_bytes());
+                }
+            }
+            for (key, member) in args.bindings().entries() {
+                if let Some(name) = key.as_name() {
                     hash_bytes.extend_from_slice(name.as_bytes());
                 }
-                if let Some(text) = entry.value().as_scalar().and_then(|s| s.text()) {
+                if let Some(text) = member
+                    .as_value()
+                    .and_then(|v| v.as_scalar())
+                    .and_then(|s| s.text())
+                {
                     hash_bytes.extend_from_slice(text.as_bytes());
                 }
             }

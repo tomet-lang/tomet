@@ -3,7 +3,7 @@
 //! Provides pure in-memory querying over Tomet AST elements by tag,
 //! attribute/property key, and value content.
 
-use tomet_ast::{Attribute, Document, Element, Tuple, Value};
+use tomet_ast::{Attribute, Bindings as AstBindings, Document, Element, Member, Tuple, Value};
 use tomet_scalar::Scalar;
 use tomet_semantics::Bindings;
 use tomet_span::Span;
@@ -34,7 +34,8 @@ pub struct StructuralMatch {
 pub fn matches_query(el: &Element, bindings: &Bindings, query: &StructuralQuery) -> bool {
     matches_parts(
         bindings.classify_lenient(&el.name).as_str(),
-        [el.data.meta.as_ref(), el.data.args.as_ref()],
+        el.data.meta.as_ref(),
+        el.data.args.as_ref(),
         query,
     )
 }
@@ -49,14 +50,19 @@ pub fn matches_declaration_query(
         bindings
             .classify_attribute_lenient(&declaration.name)
             .as_str(),
-        [None, declaration.args.as_ref()],
+        None,
+        declaration.args.as_ref(),
         query,
     )
 }
 
 /// Whether `tag` and the node's groups, `{meta}` then `(args)`, match `query`.
-fn matches_parts(tag: &str, groups: [Option<&Tuple>; 2], query: &StructuralQuery) -> bool {
-    let groups = || groups.into_iter().flatten();
+fn matches_parts(
+    tag: &str,
+    meta: Option<&AstBindings>,
+    args: Option<&Tuple>,
+    query: &StructuralQuery,
+) -> bool {
     if let Some(target_tag) = &query.tag
         && !target_tag.is_empty()
         && !tag.eq_ignore_ascii_case(target_tag)
@@ -66,14 +72,16 @@ fn matches_parts(tag: &str, groups: [Option<&Tuple>; 2], query: &StructuralQuery
 
     if let Some(target_key) = &query.key
         && !target_key.is_empty()
-        && !groups().any(|group| group.contains_key(target_key))
+        && !meta.is_some_and(|m| m.contains_key(target_key))
+        && !args.is_some_and(|a| a.contains_key(target_key))
     {
         return false;
     }
 
     if let Some(sub) = &query.value_contains
         && !sub.is_empty()
-        && !groups().any(|group| tuple_contains_str(group, sub))
+        && !meta.is_some_and(|m| bindings_contains_str(m, sub))
+        && !args.is_some_and(|a| tuple_contains_str(a, sub))
     {
         return false;
     }
@@ -122,10 +130,19 @@ pub fn find_structural_matches(
     matches
 }
 
-fn tuple_contains_str(tuple: &Tuple, sub: &str) -> bool {
-    tuple.entries().any(|e| {
-        e.name().is_some_and(|name| name.contains(sub)) || value_contains_str(e.value(), sub)
+fn bindings_contains_str(bindings: &AstBindings, sub: &str) -> bool {
+    bindings.entries().any(|(k, m)| {
+        k.as_name().is_some_and(|name| name.contains(sub))
+            || match m {
+                Member::Value(v) => value_contains_str(v, sub),
+                Member::Scope(s) => bindings_contains_str(s.bindings(), sub),
+            }
     })
+}
+
+fn tuple_contains_str(tuple: &Tuple, sub: &str) -> bool {
+    tuple.items().iter().any(|v| value_contains_str(v, sub))
+        || bindings_contains_str(tuple.bindings(), sub)
 }
 
 #[deny(clippy::wildcard_enum_match_arm)]

@@ -537,7 +537,7 @@ impl Vocabulary {
                         continue;
                     };
                     if let Some(tuple) = entries.as_tuple() {
-                        for (name, decl) in tuple.named() {
+                        for (name, decl) in tuple.bindings().named_values() {
                             vocab
                                 .elements
                                 .insert(name.to_string(), decl_from_value(decl));
@@ -549,7 +549,7 @@ impl Vocabulary {
                         continue;
                     };
                     if let Some(tuple) = entries.as_tuple() {
-                        for (name, decl) in tuple.named() {
+                        for (name, decl) in tuple.bindings().named_values() {
                             vocab
                                 .attributes
                                 .insert(name.to_string(), attribute_from_value(decl));
@@ -561,7 +561,7 @@ impl Vocabulary {
                         continue;
                     };
                     if let Some(tuple) = entries.as_tuple() {
-                        for (name, decl) in tuple.named() {
+                        for (name, decl) in tuple.bindings().named_values() {
                             vocab
                                 .constructors
                                 .insert(name.to_string(), constructor_from_value(decl));
@@ -756,12 +756,12 @@ pub fn check_constructor_params(
     };
 
     let tuple = view.tuple();
-    let unnamed_count = tuple.entries().filter(|e| e.name().is_none()).count();
+    let unnamed_count = tuple.items().len();
     let slots = view.slots();
     let mut has_duplicate_positional = false;
     for i in 0..unnamed_count.min(slots.len()) {
         if let Some(slot) = slots.get(i)
-            && tuple.entries().any(|e| e.name() == Some(slot))
+            && tuple.bindings().contains_key(slot)
         {
             has_duplicate_positional = true;
             errors.push(ConstructorError::DuplicateArgument {
@@ -781,7 +781,7 @@ pub fn check_constructor_params(
         });
     }
 
-    for (key, _) in tuple.named() {
+    for (key, _) in tuple.bindings().named() {
         if !key.is_empty() && !params.iter().any(|p| p.name == key) {
             errors.push(ConstructorError::UnknownArgument {
                 call: call.to_string(),
@@ -793,15 +793,11 @@ pub fn check_constructor_params(
     for param in params {
         let value = if has_duplicate_positional {
             let pos_idx = (0..slots.len()).find(|&i| slots.get(i) == Some(param.name.as_str()));
-            tuple
-                .entries()
-                .find(|e| e.name() == Some(param.name.as_str()))
-                .map(|e| e.value())
-                .or_else(|| {
-                    pos_idx
-                        .filter(|&i| i < unnamed_count)
-                        .and_then(|i| tuple.nth_unnamed(i))
-                })
+            tuple.bindings().get_value(param.name.as_str()).or_else(|| {
+                pos_idx
+                    .filter(|&i| i < unnamed_count)
+                    .and_then(|i| tuple.nth_unnamed(i))
+            })
         } else {
             view.get(&param.name)
         };
@@ -1553,10 +1549,15 @@ pub fn use_problems(header: &[tomet_ast::Attribute]) -> Vec<(usize, UseProblem)>
         let Some(args) = declaration.args.as_ref() else {
             continue;
         };
-        for (name, value) in args.named() {
+        for (name, member) in args.bindings().named() {
             if !USE_ARGS.contains(&name) {
                 problems.push((idx, UseProblem::UnknownArgument(name.to_string())));
-            } else if name == "as" && !value.as_str().is_some_and(is_alias) {
+            } else if name == "as"
+                && !member
+                    .as_value()
+                    .and_then(|v| v.as_str())
+                    .is_some_and(is_alias)
+            {
                 problems.push((idx, UseProblem::NotAnAlias));
             }
         }
@@ -1718,7 +1719,7 @@ pub fn entry_problems_in<B>(doc: &Document<B>) -> Vec<(tomet_span::Span, EntryPr
         let Some(tuple) = entries.as_tuple() else {
             continue;
         };
-        if !tuple.has_no_unnamed() {
+        if !tuple.has_no_items() {
             continue;
         }
         let mut report = |name: String, reason: String| {
@@ -1731,11 +1732,15 @@ pub fn entry_problems_in<B>(doc: &Document<B>) -> Vec<(tomet_span::Span, EntryPr
                 },
             ));
         };
-        for (entry, decl) in tuple.named() {
+        for (entry, member) in tuple.bindings().named() {
             if !seen.insert((table, entry.to_string())) {
                 report(entry.to_string(), format!("duplicate {table} `{entry}`"));
             }
-            let Some(fields) = decl.as_tuple().filter(|t| t.has_no_unnamed()) else {
+            let Some(fields) = member
+                .as_value()
+                .and_then(|v| v.as_tuple())
+                .filter(|t| t.has_no_items())
+            else {
                 report(
                     entry.to_string(),
                     format!(
@@ -1745,7 +1750,7 @@ pub fn entry_problems_in<B>(doc: &Document<B>) -> Vec<(tomet_span::Span, EntryPr
                 );
                 continue;
             };
-            for (field, value) in fields.named() {
+            for (field, value) in fields.bindings().named_values() {
                 if !table_keys(table).contains(&field) {
                     report(
                         entry.to_string(),
@@ -1796,16 +1801,20 @@ fn article(table: AttributeKind) -> String {
 
 /// The problems in an entry's `args:` map, reported as `entry.param`.
 fn param_problems(entry: &str, args: &Value, report: &mut impl FnMut(String, String)) {
-    let Some(args) = args.as_tuple().filter(|t| t.has_no_unnamed()) else {
+    let Some(args) = args.as_tuple().filter(|t| t.has_no_items()) else {
         report(
             format!("{entry}.args"),
             "`args` is declared as a map: `(name: (type: ..., ...))`".to_string(),
         );
         return;
     };
-    for (param, spec) in args.named() {
+    for (param, member) in args.bindings().named() {
         let target = format!("{entry}.{param}");
-        let Some(fields) = spec.as_tuple().filter(|t| t.has_no_unnamed()) else {
+        let Some(fields) = member
+            .as_value()
+            .and_then(|v| v.as_tuple())
+            .filter(|t| t.has_no_items())
+        else {
             report(
                 target,
                 "an argument is declared as a map: `(type: ..., positional: ..., required: ..., \
@@ -1815,7 +1824,7 @@ fn param_problems(entry: &str, args: &Value, report: &mut impl FnMut(String, Str
             continue;
         };
         let mut parsed_ty: Option<Result<Type, TypeError>> = None;
-        for (key, value) in fields.named() {
+        for (key, value) in fields.bindings().named_values() {
             match key {
                 "type" => {
                     let res = parse_type_spec(value);
@@ -1862,7 +1871,7 @@ fn content_allow_from_value(content: &Value) -> Option<ContentAllow> {
             _ => None,
         }
     } else if let Value::Tuple(tuple) = allow {
-        if tuple.has_no_named() {
+        if tuple.has_no_bindings() {
             let mut names = Vec::with_capacity(tuple.len());
             for item in tuple.unnamed() {
                 names.push(name_from_dotted(item.as_str()?));
@@ -1898,7 +1907,8 @@ fn params_from_value(args: &Value) -> Vec<ParamDecl> {
         return Vec::new();
     };
     tuple
-        .named()
+        .bindings()
+        .named_values()
         .map(|(name, spec)| ParamDecl {
             name: name.to_string(),
             ty: spec.get("type").map(parse_type_spec),

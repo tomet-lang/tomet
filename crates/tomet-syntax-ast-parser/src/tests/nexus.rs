@@ -455,7 +455,7 @@ fn meta_connects_work_on_a_valid_owner() {
     assert!(el.data.args.is_some());
     assert_eq!(
         el.data.meta,
-        Some(Tuple::from_named(vec![(
+        Some(Bindings::from_named(vec![(
             "b".into(),
             Value::Scalar(Scalar::Int(2))
         )]))

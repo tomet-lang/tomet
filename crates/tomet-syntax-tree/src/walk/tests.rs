@@ -98,7 +98,7 @@ fn macro_body(doc: &mut Document) -> &mut Value {
     let Some(args) = &mut doc.header[0].args else {
         panic!("expected `(name: template)` entries");
     };
-    args.nth_mut(0).expect("entry").value_mut()
+    args.get_mut("m").expect("entry")
 }
 
 /// Two blocks: an element on a line of its own, then a `$(2)` on a line of its own.

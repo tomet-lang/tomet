@@ -299,7 +299,7 @@ fn check_vocabulary(
         return;
     };
     if decl.is_own_header() {
-        for (key, _) in tuple.named() {
+        for (key, _) in tuple.bindings().named() {
             if !matches!(key, "namespace" | "version" | "open") {
                 problems.push((
                     idx,
@@ -313,7 +313,7 @@ fn check_vocabulary(
             }
         }
     } else {
-        for (key, _) in tuple.named() {
+        for (key, _) in tuple.bindings().named() {
             problems.push((
                 idx,
                 Problem::InvalidDefinition {
@@ -392,8 +392,14 @@ fn check_macros(
     name: &'static str,
     problems: &mut Vec<(usize, Problem)>,
 ) {
-    for (macro_name, template) in crate::read::entries(decl) {
-        if let Some(reason) = macro_problem(&template) {
+    for (macro_name, member) in crate::read::entries(decl) {
+        let reason = match member {
+            tomet_ast::Member::Value(template) => macro_problem(&template),
+            tomet_ast::Member::Scope(_) => {
+                Some("a macro template is a string, `[ ... ]`, or an `@element[...]`".to_string())
+            }
+        };
+        if let Some(reason) = reason {
             problems.push((
                 idx,
                 Problem::InvalidDefinition {
@@ -470,13 +476,20 @@ fn check_fields(
     name: &'static str,
     problems: &mut Vec<(usize, Problem)>,
 ) {
-    for (field_name, field_def) in &crate::read::entries(decl) {
-        check_field_entry(idx, name, field_name, field_def, problems);
+    for (field_name, member) in &crate::read::entries(decl) {
+        match member {
+            tomet_ast::Member::Value(field_def) => {
+                check_field_entry(idx, name, field_name, field_def, problems);
+            }
+            tomet_ast::Member::Scope(scope) => {
+                check_field_bindings(idx, name, field_name, scope.bindings(), problems);
+            }
+        }
     }
 }
 
 fn is_nested_field_scope(value: &Value) -> bool {
-    matches!(value, Value::Tuple(tuple) if tuple.is_empty() || !tuple.has_no_named())
+    matches!(value, Value::Tuple(tuple) if tuple.is_empty() || !tuple.has_no_bindings())
 }
 
 fn check_field_entry(
@@ -489,21 +502,39 @@ fn check_field_entry(
     let Value::Tuple(props) = value else {
         return;
     };
-    for (k, v) in props.named() {
-        if is_nested_field_scope(v) {
-            let child_path = format!("{field_path}.{k}");
-            check_field_entry(idx, attribute, &child_path, v, problems);
-        } else if k == "type"
-            && let Err(e) = tomet_semantics_core::parse_type_spec(v)
-        {
-            problems.push((
-                idx,
-                Problem::InvalidDefinition {
-                    attribute,
-                    name: field_path.to_string(),
-                    reason: e.to_string(),
-                },
-            ));
+    check_field_bindings(idx, attribute, field_path, props.bindings(), problems);
+}
+
+fn check_field_bindings(
+    idx: usize,
+    attribute: &'static str,
+    field_path: &str,
+    bindings: &tomet_ast::Bindings,
+    problems: &mut Vec<(usize, Problem)>,
+) {
+    for (k, member) in bindings.named() {
+        match member {
+            tomet_ast::Member::Scope(scope) => {
+                let child_path = format!("{field_path}.{k}");
+                check_field_bindings(idx, attribute, &child_path, scope.bindings(), problems);
+            }
+            tomet_ast::Member::Value(v) => {
+                if is_nested_field_scope(v) {
+                    let child_path = format!("{field_path}.{k}");
+                    check_field_entry(idx, attribute, &child_path, v, problems);
+                } else if k == "type"
+                    && let Err(e) = tomet_semantics_core::parse_type_spec(v)
+                {
+                    problems.push((
+                        idx,
+                        Problem::InvalidDefinition {
+                            attribute,
+                            name: field_path.to_string(),
+                            reason: e.to_string(),
+                        },
+                    ));
+                }
+            }
         }
     }
 }
@@ -620,7 +651,7 @@ mod tests {
             ("version".into(), Value::Scalar(Scalar::Int(1))),
         ]);
         too_many_tuple
-            .try_push_unnamed(Value::Scalar(Scalar::Int(2)))
+            .try_push_item(Value::Scalar(Scalar::Int(2)))
             .unwrap();
         let too_many_args = Attribute::new("use", Some(too_many_tuple));
         let problems = check_attributes(&[too_many_args], Host::Tmt);

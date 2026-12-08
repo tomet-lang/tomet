@@ -1,5 +1,5 @@
 use serde::ser::{self, Serialize};
-use tomet_ast::cotomet::{Tuple, TupleEntry, Value};
+use tomet_ast::cotomet::{Member, Tuple, Value};
 use tomet_scalar::Scalar;
 
 use crate::error::{Error, Result};
@@ -248,10 +248,10 @@ pub struct MapSerializer {
 }
 
 fn finish_map(s: MapSerializer) -> Result<Value> {
-    let tuple = Tuple::try_from_entries(
+    let tuple = Tuple::try_from_bindings(
         s.entries
             .into_iter()
-            .map(|(key, value)| TupleEntry::named(key, value)),
+            .map(|(key, value)| (key, Member::Value(value))),
     )
     .map_err(|e| Error::msg(e.to_string()))?;
     match s.variant {

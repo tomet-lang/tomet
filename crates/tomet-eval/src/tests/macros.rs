@@ -79,7 +79,11 @@ fn block_macro(src: &str) -> Value {
     let Some(args) = &file.header[0].args else {
         panic!("expected `(name: template)` entries");
     };
-    args.nth(0).expect("first entry").value().clone()
+    args.item(0)
+        .expect("first entry")
+        .as_value()
+        .expect("value")
+        .clone()
 }
 
 fn macros_of(entries: &[(&str, Value)]) -> HashMap<String, Value> {

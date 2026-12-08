@@ -5,7 +5,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use tomet_ast::{Block, Document, Tuple, TupleEntry, Value};
+use tomet_ast::{Bindings, Block, Document, EntryKey, Member, Scope, Tuple, Value};
 use tomet_config::{FieldConfig, PrinterConfig};
 use tomet_expr::{
     CacheRequest, DirRef, DocRef, EvalError, EvalValue, PreparedBlocks, Resolver, typed_value,
@@ -54,28 +54,58 @@ fn typed_tuple(
     doc_ref: &DocRef,
     covered: &mut BTreeSet<String>,
 ) -> Tuple<EvalValue> {
-    let mut entries = Vec::with_capacity(tuple.len());
-    for (key, value) in tuple.named() {
+    let bindings = typed_bindings(tuple.bindings(), prefix, fields, doc_ref, covered);
+    Tuple::try_from_bindings(bindings).expect("meta keys are unique")
+}
+
+fn typed_bindings(
+    bindings: &Bindings,
+    prefix: Option<&str>,
+    fields: &BTreeMap<String, FieldConfig>,
+    doc_ref: &DocRef,
+    covered: &mut BTreeSet<String>,
+) -> Bindings<EvalValue> {
+    let mut entries = Vec::with_capacity(bindings.len());
+    for (key, member) in bindings.named() {
         let path = match prefix {
             Some(p) => format!("{p}.{key}"),
             None => key.to_string(),
         };
-        let eval_value = match value {
-            Value::Tuple(sub) if !sub.has_no_named() => {
+        let eval_member = match member {
+            Member::Scope(scope) => {
                 covered.insert(path.clone());
-                EvalValue::Tuple(typed_tuple(sub, Some(&path), fields, doc_ref, covered))
+                Member::Scope(Scope::from_bindings(typed_bindings(
+                    scope.bindings(),
+                    Some(&path),
+                    fields,
+                    doc_ref,
+                    covered,
+                )))
             }
-            _ => match fields.get(&path) {
-                Some(field) => {
-                    covered.insert(path);
-                    typed(field, Some((value, doc_ref)))
-                }
-                None => EvalValue::from_ast(value, doc_ref),
-            },
+            Member::Value(Value::Tuple(sub)) if !sub.has_no_bindings() => {
+                covered.insert(path.clone());
+                Member::Value(EvalValue::Tuple(typed_tuple(
+                    sub,
+                    Some(&path),
+                    fields,
+                    doc_ref,
+                    covered,
+                )))
+            }
+            Member::Value(value) => {
+                let eval_value = match fields.get(&path) {
+                    Some(field) => {
+                        covered.insert(path);
+                        typed(field, Some((value, doc_ref)))
+                    }
+                    None => EvalValue::from_ast(value, doc_ref),
+                };
+                Member::Value(eval_value)
+            }
         };
-        entries.push(TupleEntry::named(key, eval_value));
+        entries.push((EntryKey::Name(key.to_string()), eval_member));
     }
-    Tuple::try_from_entries(entries).expect("meta keys are unique")
+    Bindings::try_from_entries(entries).expect("meta keys are unique")
 }
 
 fn has_child_field(fields: &BTreeMap<String, FieldConfig>, key: &str) -> bool {
@@ -97,7 +127,35 @@ fn insert_missing_field(tuple: &mut Tuple<EvalValue>, segments: &[&str], value: 
         let _ = tuple.try_push_named(*head, EvalValue::Tuple(Tuple::new()));
     }
     if let Some(EvalValue::Tuple(sub)) = tuple.get_mut(head)
-        && (sub.is_empty() || !sub.has_no_named())
+        && (sub.is_empty() || !sub.has_no_bindings())
+    {
+        insert_missing_field(sub, rest, value);
+    } else if let Some(sub_scope) = tuple.get_scope_mut(head) {
+        insert_missing_field_in_bindings(sub_scope.bindings_mut(), rest, value);
+    }
+}
+
+fn insert_missing_field_in_bindings(
+    bindings: &mut Bindings<EvalValue>,
+    segments: &[&str],
+    value: EvalValue,
+) {
+    let [head, rest @ ..] = segments else {
+        return;
+    };
+    if rest.is_empty() {
+        if !bindings.contains_key(head) {
+            bindings.set_value(head, value);
+        }
+        return;
+    }
+    if !bindings.contains_key(head) {
+        bindings.set_scope(head, Scope::new());
+    }
+    if let Some(sub_scope) = bindings.get_scope_mut(head) {
+        insert_missing_field_in_bindings(sub_scope.bindings_mut(), rest, value);
+    } else if let Some(EvalValue::Tuple(sub)) = bindings.get_value_mut(head)
+        && (sub.is_empty() || !sub.has_no_bindings())
     {
         insert_missing_field(sub, rest, value);
     }
@@ -389,22 +447,25 @@ mod tests {
             assert_eq!(field(&meta, "url.meta.created"), None, "{src}");
             assert_eq!(field(&meta, "url.rev"), None, "{src}");
 
-            let url = field(&meta, "url").expect("nested url map");
+            let EvalValue::Tuple(root) = &meta else {
+                panic!("expected tuple root");
+            };
+            let url = root.get_scope("url").expect("nested url scope");
             assert_eq!(
-                field(url, "wiki"),
+                url.get_value("wiki"),
                 Some(&EvalValue::Tuple(Tuple::from_unnamed(vec![
                     EvalValue::Scalar(Scalar::Text("https://example.test".into())),
                 ]))),
                 "{src}"
             );
             assert_eq!(
-                field(url, "rev"),
+                url.get_value("rev"),
                 Some(&EvalValue::Scalar(Scalar::Text("1.10".into()))),
                 "{src}"
             );
-            let nested_meta = field(url, "meta").expect("nested url.meta map");
+            let nested_meta = url.get_scope("meta").expect("nested url.meta scope");
             assert!(
-                matches!(field(nested_meta, "created"), Some(EvalValue::DateTime(_))),
+                matches!(nested_meta.get_value("created"), Some(EvalValue::DateTime(_))),
                 "{src}"
             );
         }
@@ -423,12 +484,15 @@ mod tests {
 
         // Partial sibling under `url` merges missing declared subfields cleanly.
         let partial = typed_of("::meta(url.main: \"https://main.test\")\n");
-        let url = field(&partial, "url").expect("nested url map");
+        let EvalValue::Tuple(partial_root) = &partial else {
+            panic!("expected tuple root");
+        };
+        let url = partial_root.get_scope("url").expect("nested url scope");
         assert_eq!(
-            field(url, "main"),
+            url.get_value("main"),
             Some(&EvalValue::Scalar(Scalar::Text("https://main.test".into())))
         );
-        assert_eq!(field(url, "wiki"), Some(&EvalValue::Tuple(Tuple::new())));
+        assert_eq!(url.get_value("wiki"), Some(&EvalValue::Tuple(Tuple::new())));
 
         // A document writing a scalar at `url` keeps it intact without panicking.
         let scalar_url = typed_of("::meta(url: \"https://flat.test\")\n");

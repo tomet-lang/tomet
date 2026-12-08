@@ -442,8 +442,22 @@ pub fn document_fields(
 fn flatten_into(prefix: &str, value: &Value, out: &mut BTreeMap<String, Value>) {
     out.insert(prefix.to_string(), value.clone());
     if let Value::Tuple(tuple) = value {
-        for (key, child) in tuple.named() {
-            flatten_into(&format!("{prefix}.{key}"), child, out);
+        flatten_bindings_into(prefix, tuple.bindings(), out);
+    }
+}
+
+fn flatten_bindings_into(
+    prefix: &str,
+    bindings: &tomet_ast::Bindings,
+    out: &mut BTreeMap<String, Value>,
+) {
+    for (key, member) in bindings.named() {
+        let child_prefix = format!("{prefix}.{key}");
+        match member {
+            tomet_ast::Member::Value(child) => flatten_into(&child_prefix, child, out),
+            tomet_ast::Member::Scope(scope) => {
+                flatten_bindings_into(&child_prefix, scope.bindings(), out);
+            }
         }
     }
 }
@@ -463,8 +477,8 @@ pub fn extract_metadata(src: &str) -> BTreeMap<String, String> {
                     tomet_semantics::data::attribute_entries(declaration)
             {
                 // `::meta(k: v)` holds the fields in its parentheses: `meta.k`.
-                for (k, v) in tuple.named() {
-                    insert_meta_value(&format!("meta.{k}"), v, &mut map);
+                for (k, member) in tuple.bindings().named() {
+                    insert_meta_member(&format!("meta.{k}"), member, &mut map);
                 }
             }
         });
@@ -474,14 +488,34 @@ pub fn extract_metadata(src: &str) -> BTreeMap<String, String> {
 
 /// The fields of one `@meta` element: the `{meta}` group as `meta.key`, the `(args)` as `meta.(args).key`.
 fn collect_meta(data: &tomet_ast::Data, map: &mut BTreeMap<String, String>) {
-    if let Some(entries) = data.meta.as_ref().map(|v| v.named().collect::<Vec<_>>()) {
-        for (k, v) in entries {
-            insert_meta_value(&format!("meta.{k}"), v, map);
+    if let Some(meta) = &data.meta {
+        for (k, member) in meta.named() {
+            insert_meta_member(&format!("meta.{k}"), member, map);
         }
     }
     if let Some(args) = &data.args {
-        for (k, v) in args.named() {
-            insert_meta_value(&format!("meta.(args).{k}"), v, map);
+        for (k, member) in args.bindings().named() {
+            insert_meta_member(&format!("meta.(args).{k}"), member, map);
+        }
+    }
+}
+
+/// Flattens a keyed member into dotted `prefix.key` entries for [`extract_metadata`].
+fn insert_meta_member(
+    prefix: &str,
+    member: &tomet_ast::Member,
+    map: &mut BTreeMap<String, String>,
+) {
+    match member {
+        tomet_ast::Member::Value(value) => insert_meta_value(prefix, value, map),
+        tomet_ast::Member::Scope(scope) => {
+            if scope.is_empty() {
+                map.insert(prefix.to_string(), "{}".to_string());
+            } else {
+                for (k, child) in scope.named() {
+                    insert_meta_member(&format!("{prefix}.{k}"), child, map);
+                }
+            }
         }
     }
 }
@@ -491,10 +525,10 @@ fn collect_meta(data: &tomet_ast::Data, map: &mut BTreeMap<String, String>) {
 fn insert_meta_value(prefix: &str, value: &Value, map: &mut BTreeMap<String, String>) {
     if let Value::Tuple(tuple) = value
         && !tuple.is_empty()
-        && tuple.has_no_unnamed()
+        && tuple.has_no_items()
     {
-        for (k, v) in tuple.named() {
-            insert_meta_value(&format!("{prefix}.{k}"), v, map);
+        for (k, member) in tuple.bindings().named() {
+            insert_meta_member(&format!("{prefix}.{k}"), member, map);
         }
     } else {
         map.insert(prefix.to_string(), value_to_string(value));
@@ -505,14 +539,32 @@ fn tuple_to_string(tuple: &Tuple) -> String {
     if tuple.is_empty() {
         return "()".to_string();
     }
-    let s: Vec<_> = tuple
+    let mut parts = Vec::with_capacity(tuple.len());
+    for item in tuple.items() {
+        parts.push(value_to_string(item));
+    }
+    for (key, member) in tuple.bindings().entries() {
+        let rendered = match member {
+            tomet_ast::Member::Value(v) => format!("{key}: {}", value_to_string(v)),
+            tomet_ast::Member::Scope(s) => format!("{key} {}", scope_to_string(s)),
+        };
+        parts.push(rendered);
+    }
+    format!("({})", parts.join(", "))
+}
+
+fn scope_to_string(scope: &tomet_ast::Scope) -> String {
+    if scope.is_empty() {
+        return "{}".to_string();
+    }
+    let parts: Vec<_> = scope
         .entries()
-        .map(|e| match e.name() {
-            None => value_to_string(e.value()),
-            Some(name) => format!("{name}: {}", value_to_string(e.value())),
+        .map(|(key, member)| match member {
+            tomet_ast::Member::Value(v) => format!("{key}: {}", value_to_string(v)),
+            tomet_ast::Member::Scope(s) => format!("{key} {}", scope_to_string(s)),
         })
         .collect();
-    format!("({})", s.join(", "))
+    format!("{{ {} }}", parts.join(", "))
 }
 
 fn value_to_string(v: &Value) -> String {

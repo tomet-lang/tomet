@@ -2,8 +2,8 @@
 
 use std::ops::ControlFlow;
 use tomet_ast::{
-    Attribute, Block, Connect, Data, Document, Element, ElementView, Expression, Hole, Id, Inline,
-    List, ListItem, Section, Tuple, TypeSlot, Value,
+    Attribute, Bindings, Block, Connect, Data, Document, Element, ElementView, Expression, Hole,
+    Id, Inline, List, ListItem, Member, Scope, Section, Tuple, TypeSlot, Value,
 };
 use tomet_span::Span;
 
@@ -56,7 +56,9 @@ pub enum Node<'a> {
     Item(&'a ListItem),
     /// A list nested in a list item.
     List(&'a List),
-    /// A type slot in key position of a tuple entry (`<$type>: value`).
+    /// An open scope (`name { ... }`) in a binding slot.
+    Scope(&'a Scope),
+    /// A type slot in key position of a binding (`<$type>: value`).
     TypeSlot(&'a TypeSlot),
 }
 
@@ -97,6 +99,7 @@ impl<'a> Node<'a> {
             Node::Value(Value::TypeSlot(t)) => Some(t.span),
             Node::Value(Value::Constructor(_, args)) => args.span(),
             Node::Value(_) => None,
+            Node::Scope(s) => s.spans().first().copied(),
             Node::TypeSlot(t) => Some(t.span),
         }
     }
@@ -229,12 +232,10 @@ pub fn children<'a>(node: Node<'a>, f: &mut dyn FnMut(Node<'a>, Place)) {
             Value::Element(el) => element(el, f),
             Value::Hole(h) => groups(&h.data, h.content.as_deref(), f),
             Value::Tuple(tuple) | Value::Constructor(_, tuple) => {
-                for entry in tuple.entries() {
-                    if let Some(slot) = entry.type_slot_key() {
-                        f(Node::TypeSlot(slot), Place::Part);
-                    }
-                    f(Node::Value(entry.value()), Place::Part);
+                for v in tuple.items() {
+                    f(Node::Value(v), Place::Part);
                 }
+                bindings(tuple.bindings(), Place::Part, f);
             }
             Value::Blocks(blocks) => {
                 for b in blocks {
@@ -252,6 +253,7 @@ pub fn children<'a>(node: Node<'a>, f: &mut dyn FnMut(Node<'a>, Place)) {
             connects(&item.connects, f);
         }
         Node::List(l) => list(l, f),
+        Node::Scope(s) => bindings(s.bindings(), Place::Part, f),
         Node::TypeSlot(_) => {}
     }
 }
@@ -297,10 +299,26 @@ fn content<'a>(blocks: Option<&'a [Block]>, f: &mut dyn FnMut(Node<'a>, Place)) 
     }
 }
 
-/// The values of `(args)`.
+/// The keyed entries of a [`Bindings`], placed at `place`.
+fn bindings<'a>(b: &'a Bindings, place: Place, f: &mut dyn FnMut(Node<'a>, Place)) {
+    for (key, member) in b.entries() {
+        if let Some(slot) = key.as_type_slot() {
+            f(Node::TypeSlot(slot), place);
+        }
+        match member {
+            Member::Value(v) => f(Node::Value(v), place),
+            Member::Scope(s) => f(Node::Scope(s), place),
+        }
+    }
+}
+
+/// The items and bindings of `(args)`.
 fn args<'a>(args: Option<&'a Tuple>, f: &mut dyn FnMut(Node<'a>, Place)) {
-    for v in args.into_iter().flat_map(Tuple::values) {
-        f(Node::Value(v), Place::Args);
+    if let Some(tuple) = args {
+        for v in tuple.items() {
+            f(Node::Value(v), Place::Args);
+        }
+        bindings(tuple.bindings(), Place::Args, f);
     }
 }
 
@@ -308,9 +326,7 @@ fn args<'a>(args: Option<&'a Tuple>, f: &mut dyn FnMut(Node<'a>, Place)) {
 fn data<'a>(d: &'a Data, f: &mut dyn FnMut(Node<'a>, Place)) {
     args(d.args.as_ref(), f);
     if let Some(meta) = &d.meta {
-        for v in meta.values() {
-            f(Node::Value(v), Place::Meta);
-        }
+        bindings(meta, Place::Meta, f);
     }
 }
 

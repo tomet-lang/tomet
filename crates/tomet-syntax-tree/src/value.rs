@@ -133,7 +133,7 @@ pub fn scalar_string(v: &Value) -> Option<String> {
     match v {
         Value::Scalar(tomet_scalar::Scalar::None) => Some(String::new()),
         Value::Scalar(s) => s.text().map(|text| text.into_owned()),
-        Value::Tuple(tuple) if !tuple.is_empty() && tuple.has_no_named() => {
+        Value::Tuple(tuple) if !tuple.is_empty() && tuple.has_no_bindings() => {
             let parts: Option<Vec<String>> = tuple.unnamed().map(scalar_string).collect();
             Some(parts?.join(", "))
         }

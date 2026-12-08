@@ -32,20 +32,8 @@ pub(crate) fn values_equal(a: &EvalValue, b: &EvalValue) -> bool {
         _ if as_i64(a).is_some() && as_i64(b).is_some() => as_i64(a) == as_i64(b),
         _ if number(a).is_some() && number(b).is_some() => number(a) == number(b),
         (V::Scalar(x), V::Scalar(y)) => x == y,
-        (V::Tuple(x), V::Tuple(y)) => {
-            x.len() == y.len()
-                && x.entries()
-                    .zip(y.entries())
-                    .all(|(l, r)| l.name() == r.name() && values_equal(l.value(), r.value()))
-        }
-        (V::Constructor(n1, a1), V::Constructor(n2, a2)) => {
-            n1 == n2
-                && a1.len() == a2.len()
-                && a1
-                    .entries()
-                    .zip(a2.entries())
-                    .all(|(l, r)| l.name() == r.name() && values_equal(l.value(), r.value()))
-        }
+        (V::Tuple(x), V::Tuple(y)) => tuples_equal(x, y),
+        (V::Constructor(n1, a1), V::Constructor(n2, a2)) => n1 == n2 && tuples_equal(a1, a2),
         (V::DateTime(x), V::DateTime(y)) => x == y,
         (V::Version(x), V::Version(y)) => x == y,
         (V::Document(x), V::Document(y)) => x == y,
@@ -55,6 +43,32 @@ pub(crate) fn values_equal(a: &EvalValue, b: &EvalValue) -> bool {
         (V::Part { doc: d1, part: p1 }, V::Part { doc: d2, part: p2 }) => d1 == d2 && p1 == p2,
         (V::Fragment(x), V::Fragment(y)) => x == y,
         (V::Function(x), V::Function(y)) => x == y,
+        _ => false,
+    }
+}
+
+fn tuples_equal(x: &tomet_ast::Tuple<EvalValue>, y: &tomet_ast::Tuple<EvalValue>) -> bool {
+    x.items().len() == y.items().len()
+        && x.items()
+            .iter()
+            .zip(y.items().iter())
+            .all(|(l, r)| values_equal(l, r))
+        && bindings_equal(x.bindings(), y.bindings())
+}
+
+fn bindings_equal(x: &tomet_ast::Bindings<EvalValue>, y: &tomet_ast::Bindings<EvalValue>) -> bool {
+    x.len() == y.len()
+        && x.entries()
+            .zip(y.entries())
+            .all(|((lk, lm), (rk, rm))| lk == rk && members_equal(lm, rm))
+}
+
+fn members_equal(x: &tomet_ast::Member<EvalValue>, y: &tomet_ast::Member<EvalValue>) -> bool {
+    match (x, y) {
+        (tomet_ast::Member::Value(l), tomet_ast::Member::Value(r)) => values_equal(l, r),
+        (tomet_ast::Member::Scope(l), tomet_ast::Member::Scope(r)) => {
+            bindings_equal(l.bindings(), r.bindings())
+        }
         _ => false,
     }
 }

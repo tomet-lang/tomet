@@ -14,7 +14,7 @@ use super::{name_of, range_of, unsupported};
 use crate::element::{DataPolicy, EntryPath, Groups};
 use crate::error::Result;
 use crate::value::err;
-use tomet_ast::{Connect, EntryKey, Tuple, TupleEntry, Value};
+use tomet_ast::{Bindings, Connect, EntryKey, Member, Scope, Tuple, Value};
 use tomet_cst::{SyntaxKind as K, SyntaxNode};
 use tomet_span::Span;
 
@@ -74,11 +74,11 @@ pub(super) fn lower_connect(node: &SyntaxNode, policy: DataPolicy) -> Result<Con
 }
 
 /// Merges `meta`, written by `writer` (a `{...}` group or a `::meta(...)`), into the `{meta}`
-/// `read` already has. The two merge as tuples do ([`merge_tuples`]).
-pub(super) fn merge_meta(read: &mut Groups, meta: Tuple, writer: &SyntaxNode) -> Result<()> {
+/// `read` already has. The two merge via [`merge_bindings`].
+pub(super) fn merge_meta(read: &mut Groups, meta: Bindings, writer: &SyntaxNode) -> Result<()> {
     let merged = match read.data.meta.take() {
         None => meta,
-        Some(first) => merge_tuples(
+        Some(first) => merge_bindings(
             &first,
             &meta,
             &mut Vec::new(),
@@ -120,7 +120,7 @@ pub(super) fn desugar_connect(
     }
     let args = connect.data.args.unwrap_or_default();
     if written == "id" {
-        let id = if args.len() == 1 && args.has_no_named() {
+        let id = if args.len() == 1 && args.has_no_bindings() {
             args.nth_unnamed(0)
                 .and_then(Value::as_scalar)
                 .and_then(|s| s.text())
@@ -135,13 +135,14 @@ pub(super) fn desugar_connect(
         }
         read.id = Some(tomet_ast::Id(id.into_owned()));
     } else {
-        if !args.has_no_unnamed() {
+        if !args.has_no_items() {
             return Err(err(
                 at,
                 "`::meta` takes `key: value` pairs: write `::meta(a: 1)`",
             ));
         }
-        merge_meta(read, args, node)?;
+        let (_, bindings) = args.into_parts();
+        merge_meta(read, bindings, node)?;
     }
     Ok(true)
 }
@@ -149,37 +150,60 @@ pub(super) fn desugar_connect(
 /// `second` merged into `first`, both found at `path` from the groups being merged.
 ///
 /// The entries of `first` stay where they were written, then come the entries only `second`
-/// has. An entry both have is merged if both values are tuples and is an error otherwise,
-/// equal values included: a key is written once.
+/// has. An entry both have is merged if both are [`Member::Scope`] (concatenating their opening
+/// spans) or both are [`Value::Tuple`] values, and is an error otherwise: a key is written once.
+fn merge_bindings(
+    first: &Bindings,
+    second: &Bindings,
+    path: &mut Vec<String>,
+    writers: &Writers,
+) -> Result<Bindings> {
+    let mut merged = Vec::with_capacity(first.len() + second.len());
+    for (key, member) in first.entries() {
+        let member = match second.get_by_key(key) {
+            None => member.clone(),
+            Some(other) => {
+                path.push(key.to_string());
+                let combined = match (member, other) {
+                    (Member::Scope(ours), Member::Scope(theirs)) => {
+                        let mut spans = ours.spans().to_vec();
+                        spans.extend_from_slice(theirs.spans());
+                        let inner = merge_bindings(ours.bindings(), theirs.bindings(), path, writers)?;
+                        Member::Scope(Scope::from_bindings(inner).with_spans(spans))
+                    }
+                    (
+                        Member::Value(Value::Tuple(ours)),
+                        Member::Value(Value::Tuple(theirs)),
+                    ) => Member::Value(Value::Tuple(merge_tuples(ours, theirs, path, writers)?)),
+                    _ => return Err(writers.clash(path)),
+                };
+                path.pop();
+                combined
+            }
+        };
+        merged.push((key.clone(), member));
+    }
+    for (key, member) in second.entries() {
+        if !first.contains_exact_key(key) {
+            merged.push((key.clone(), member.clone()));
+        }
+    }
+    Ok(Bindings::try_from_entries(merged).expect("merged keys are distinct"))
+}
+
 fn merge_tuples(
     first: &Tuple,
     second: &Tuple,
     path: &mut Vec<String>,
     writers: &Writers,
 ) -> Result<Tuple> {
-    let mut merged = Vec::with_capacity(first.len() + second.len());
-    for (key, value) in first.keyed() {
-        let value = match second.get(&key) {
-            None => value.clone(),
-            Some(other) => {
-                path.push(key.to_string());
-                let (Value::Tuple(ours), Value::Tuple(theirs)) = (value, other) else {
-                    return Err(writers.clash(path));
-                };
-                let value = Value::Tuple(merge_tuples(ours, theirs, path, writers)?);
-                path.pop();
-                value
-            }
-        };
-        merged.push(TupleEntry::named(key, value));
+    if !first.has_no_items() || !second.has_no_items() {
+        let pos = "0".to_string();
+        path.push(pos);
+        return Err(writers.clash(path));
     }
-    for (key, value) in second.keyed() {
-        if !first.contains_key(&key) {
-            merged.push(TupleEntry::named(key, value.clone()));
-        }
-    }
-    // The keys of `first`, then keys it does not have: none is repeated.
-    Ok(Tuple::try_from_entries(merged).expect("merged keys are distinct"))
+    let bindings = merge_bindings(first.bindings(), second.bindings(), path, writers)?;
+    Ok(Tuple::try_from_bindings(bindings).expect("merged keys are distinct"))
 }
 
 /// Who wrote the two tuples being merged: the nodes that wrote the first one, in the order

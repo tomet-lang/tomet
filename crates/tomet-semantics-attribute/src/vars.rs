@@ -46,17 +46,29 @@ impl VarDecl {
             default: None,
             about: None,
         };
-        for entry in fields.entries() {
-            let Some(key) = entry.name() else {
+        if !fields.has_no_items() {
+            return Err(
+                "a variable is declared as a map: `(type: ..., default: ..., about: ...)`"
+                    .to_string(),
+            );
+        }
+        for (key, member) in fields.bindings().entries() {
+            let Some(key) = key.as_name() else {
+                return Err(
+                    "a variable is declared as a map: `(type: ..., default: ..., about: ...)`"
+                        .to_string(),
+                );
+            };
+            let Some(val) = member.as_value() else {
                 return Err(
                     "a variable is declared as a map: `(type: ..., default: ..., about: ...)`"
                         .to_string(),
                 );
             };
             match key {
-                "type" => decl.ty = parse_type_spec(entry.value()).map_err(|e| e.to_string())?,
-                "default" => decl.default = Some(entry.value().clone()),
-                "about" => match plain_text(entry.value()) {
+                "type" => decl.ty = parse_type_spec(val).map_err(|e| e.to_string())?,
+                "default" => decl.default = Some(val.clone()),
+                "about" => match plain_text(val) {
                     Some(about) => decl.about = Some(about),
                     None => return Err("`about` is text".to_string()),
                 },
@@ -106,8 +118,14 @@ fn plain_text(value: &Value) -> Option<String> {
 pub fn read_var_decls(attribute: &Attribute) -> Vec<(String, Result<VarDecl, String>)> {
     crate::read::entries(attribute)
         .into_iter()
-        .map(|(name, value)| {
-            let decl = VarDecl::from_value(&value);
+        .map(|(name, member)| {
+            let decl = match member {
+                tomet_ast::Member::Value(value) => VarDecl::from_value(&value),
+                tomet_ast::Member::Scope(_) => Err(
+                    "a variable is declared as a map: `(type: ..., default: ..., about: ...)`"
+                        .to_string(),
+                ),
+            };
             (name, decl)
         })
         .collect()

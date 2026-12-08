@@ -1,7 +1,8 @@
 //! The mutable walk: a sink for the things a walk may change.
 
 use tomet_ast::{
-    Attribute, Block, Connect, Data, Document, Element, Id, Inline, List, Tuple, Value,
+    Attribute, Bindings, Block, Connect, Data, Document, Element, Id, Inline, List, Member, Scope,
+    Tuple, Value,
 };
 use tomet_span::Span;
 
@@ -110,17 +111,41 @@ impl<S: Sink> MutWalk<'_, S> {
     }
 
     fn args(&mut self, args: Option<&mut Tuple>) {
-        for v in args.into_iter().flat_map(Tuple::values_mut) {
+        if let Some(tuple) = args {
+            self.tuple(tuple);
+        }
+    }
+
+    fn bindings(&mut self, bindings: &mut Bindings) {
+        for (_, member) in bindings.entries_mut() {
+            self.member(member);
+        }
+    }
+
+    fn scope(&mut self, scope: &mut Scope) {
+        self.bindings(scope.bindings_mut());
+    }
+
+    fn member(&mut self, member: &mut Member) {
+        match member {
+            Member::Value(v) => self.value(v),
+            Member::Scope(s) => self.scope(s),
+        }
+    }
+
+    fn tuple(&mut self, tuple: &mut Tuple) {
+        for v in tuple.items_mut() {
             self.value(v);
+        }
+        for (_, member) in tuple.binding_entries_mut() {
+            self.member(member);
         }
     }
 
     fn data(&mut self, d: &mut Data) {
         self.args(d.args.as_mut());
         if let Some(meta) = &mut d.meta {
-            for v in meta.values_mut() {
-                self.value(v);
-            }
+            self.bindings(meta);
         }
     }
 
@@ -130,11 +155,7 @@ impl<S: Sink> MutWalk<'_, S> {
         match value {
             Value::Element(el) => self.element(el),
             Value::Hole(h) => self.groups(&mut h.data, h.content.as_deref_mut()),
-            Value::Tuple(tuple) | Value::Constructor(_, tuple) => {
-                for v in tuple.values_mut() {
-                    self.value(v);
-                }
-            }
+            Value::Tuple(tuple) | Value::Constructor(_, tuple) => self.tuple(tuple),
             Value::Blocks(blocks) => {
                 for b in blocks {
                     self.block(b);

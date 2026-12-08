@@ -2,7 +2,7 @@
 
 use std::fmt;
 
-use tomet_ast::{Tuple, Value};
+use tomet_ast::{Bindings, Member, Scope, Value};
 use tomet_attribute::document_kind;
 use tomet_position::LineIndex;
 use tomet_scalar::Scalar;
@@ -15,8 +15,8 @@ pub struct CacheEntry {
     pub key: String,
     /// The cached Cotomet data value stored in `value:`.
     pub value: Value,
-    /// Optional producer metadata stored in `meta:`.
-    pub meta: Option<Value>,
+    /// Optional producer metadata stored in `meta:` or `meta { ... }`.
+    pub meta: Option<Member>,
 }
 
 /// Why a `.cache.ctmt` document could not be read as a valid cache entry.
@@ -85,7 +85,7 @@ pub fn parse_cache_entry(
     let file = tomet_ast_parser::parse_data_document(src)
         .map_err(|e| CacheParseError::Syntax(e.to_string()))?;
 
-    if let Some((span, message)) = find_not_data(&file.body) {
+    if let Some((span, message)) = find_not_data_in_bindings(file.body.bindings()) {
         let at = LineIndex::new(src).line_col(span.start);
         return Err(CacheParseError::Syntax(format!(
             "{}:{}: {message}",
@@ -98,11 +98,10 @@ pub fn parse_cache_entry(
         return Err(CacheParseError::WrongKind { found: kind });
     }
 
-    let Value::Tuple(tuple) = &file.body else {
-        return Err(CacheParseError::NotAMap);
-    };
-
-    let key_val = tuple.get("key").ok_or(CacheParseError::MissingKey)?;
+    let key_val = file
+        .body
+        .get_value("key")
+        .ok_or(CacheParseError::MissingKey)?;
     let Value::Scalar(Scalar::Text(key)) = key_val else {
         return Err(CacheParseError::InvalidKeyType);
     };
@@ -116,11 +115,12 @@ pub fn parse_cache_entry(
         });
     }
 
-    let value = tuple
-        .get("value")
+    let value = file
+        .body
+        .get_value("value")
         .cloned()
         .ok_or(CacheParseError::MissingValue)?;
-    let meta = tuple.get("meta").cloned();
+    let meta = file.body.get("meta").cloned();
 
     Ok(CacheEntry {
         key: key.clone(),
@@ -132,23 +132,35 @@ pub fn parse_cache_entry(
 /// Formats `entry` as a valid `.cache.ctmt` document (`::kind(cache)`, `key`, `value`,
 /// and optional `meta`).
 pub fn format_cache_entry(entry: &CacheEntry) -> String {
-    let mut entries = vec![
-        (
-            "key".to_string(),
-            Value::Scalar(Scalar::Text(entry.key.clone())),
-        ),
-        ("value".to_string(), entry.value.clone()),
-    ];
+    let mut scope = Scope::new();
+    scope.set_value("key", Value::Scalar(Scalar::Text(entry.key.clone())));
+    scope.set_value("value", entry.value.clone());
     if let Some(meta) = &entry.meta {
-        entries.push(("meta".to_string(), meta.clone()));
+        scope.set("meta", meta.clone());
     }
-    let pure = tomet_ast::cotomet::Value::try_from(Value::Tuple(Tuple::from_named(entries)))
+    let pure = tomet_ast::cotomet::Scope::try_from(scope)
         .expect("cache entry contains only cotomet data");
-    let body = serde_cotomet::print_value(&pure);
+    let body = serde_cotomet::print_scope(&pure);
     format!("::kind(cache)\n\n{body}\n")
 }
 
-/// Rejects non-data constructs (`$expr`, `<$type>`) inside a `.cache.ctmt` body.
+/// Rejects non-data constructs (`$expr`, `<$type>`) inside [`Bindings`].
+fn find_not_data_in_bindings(bindings: &Bindings) -> Option<(Span, &'static str)> {
+    bindings.entries().find_map(|(key, member)| {
+        if let Some(seat) = key.as_type_slot() {
+            return Some((
+                seat.span,
+                "a type seat (`<$type>`) is not valid in cache data",
+            ));
+        }
+        match member {
+            Member::Value(value) => find_not_data(value),
+            Member::Scope(scope) => find_not_data_in_bindings(scope.bindings()),
+        }
+    })
+}
+
+/// Rejects non-data constructs (`$expr`, `<$type>`) inside a `.cache.ctmt` value.
 fn find_not_data(v: &Value) -> Option<(Span, &'static str)> {
     match v {
         Value::Expr(interp) => Some((
@@ -159,15 +171,11 @@ fn find_not_data(v: &Value) -> Option<(Span, &'static str)> {
             seat.span,
             "a type seat (`<$type>`) is not valid in cache data",
         )),
-        Value::Tuple(tuple) | Value::Constructor(_, tuple) => tuple.entries().find_map(|entry| {
-            if let Some(seat) = entry.type_slot_key() {
-                return Some((
-                    seat.span,
-                    "a type seat (`<$type>`) is not valid in cache data",
-                ));
-            }
-            find_not_data(entry.value())
-        }),
+        Value::Tuple(tuple) | Value::Constructor(_, tuple) => tuple
+            .items()
+            .iter()
+            .find_map(find_not_data)
+            .or_else(|| find_not_data_in_bindings(tuple.bindings())),
         _ => None,
     }
 }
@@ -246,9 +254,9 @@ exit_code: 0
                         ])),
                     ),
                 ])),
-                meta: Some(Value::Tuple(Tuple::from_named([(
+                meta: Some(Member::Scope(Scope::from_entries([(
                     "inputs".into(),
-                    Value::Tuple(Tuple::from_named([(
+                    Member::Scope(Scope::from_named([(
                         "scripts/deploy.sh".into(),
                         Value::Scalar(Scalar::Text("e3b0c442".into())),
                     )])),
@@ -270,12 +278,7 @@ exit_code: 0
 ::kind(cache)
 
 key: \"git status\"
-value {
-  stdout: clean
-  code: 0
-  ok: true
-  lines: (a, b)
-}
+value: (stdout: clean, code: 0, ok: true, lines: (a, b))
 meta {
   inputs {
     \"scripts/deploy.sh\": e3b0c442

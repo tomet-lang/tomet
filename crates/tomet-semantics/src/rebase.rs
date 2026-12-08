@@ -106,7 +106,7 @@ pub fn set_target(element: &mut Element, target: String) {
     } else if let Some(value) = args.nth_unnamed_mut(0) {
         *value = Value::Scalar(Scalar::Text(target));
     } else {
-        let scheme_key = args.named().find_map(|(k, _)| {
+        let scheme_key = args.bindings().named().find_map(|(k, _)| {
             crate::elements::target::is_explicit_scheme(k).then_some(k.to_string())
         });
         if let Some(scheme) = scheme_key {

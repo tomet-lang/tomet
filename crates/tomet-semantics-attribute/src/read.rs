@@ -88,16 +88,20 @@ pub fn vocabulary_files(attribute: &Attribute) -> Vec<Value> {
 pub fn profile_names(attribute: &Attribute) -> Vec<String> {
     match attribute.args_view() {
         None => Vec::new(),
-        Some(view) => view
-            .entries()
-            .enumerate()
-            .map(
-                |(i, entry)| match entry.name().or_else(|| view.entry_alias(i)) {
-                    None => scalar_text_or_debug(entry.value()),
-                    Some(name) => name.to_string(),
-                },
-            )
-            .collect(),
+        Some(view) => {
+            let tuple = view.tuple();
+            let mut names = Vec::with_capacity(tuple.len());
+            for (i, val) in tuple.items().iter().enumerate() {
+                match view.entry_alias(i) {
+                    None => names.push(scalar_text_or_debug(val)),
+                    Some(name) => names.push(name.to_string()),
+                }
+            }
+            for (key, _) in tuple.bindings().entries() {
+                names.push(key.to_string());
+            }
+            names
+        }
     }
 }
 
@@ -111,10 +115,16 @@ pub fn version_string(attribute: &Attribute) -> Option<String> {
 /// rather than nothing. `None` when the attribute is not written as entries
 /// ([`check_attributes`](crate::check_attributes) says so).
 pub fn meta(attribute: &Attribute) -> Option<Value> {
-    attribute
-        .entries()
-        .ok()
-        .map(|entries| Value::Tuple(Tuple::from_named(entries)))
+    attribute.entries().ok().map(|entries| {
+        Value::Tuple(
+            Tuple::try_from_bindings(
+                entries
+                    .into_iter()
+                    .map(|(k, m)| (tomet_ast::EntryKey::Name(k), m)),
+            )
+            .expect("Attribute::entries keys are distinct"),
+        )
+    })
 }
 
 /// The macros a `::macro` defines, in the order written: each entry is a name and its template.
@@ -127,11 +137,14 @@ pub fn meta(attribute: &Attribute) -> Option<Value> {
 /// [`Attribute::entries`]).
 pub fn macros(attribute: &Attribute) -> Vec<(String, Value)> {
     entries(attribute)
+        .into_iter()
+        .filter_map(|(k, m)| Some((k, m.into_value()?)))
+        .collect()
 }
 
-/// The `(name, value)` entries of an attribute, as [`Attribute::entries`] reads them. Empty for
+/// The `(name, member)` entries of an attribute, as [`Attribute::entries`] reads them. Empty for
 /// `::name()`, and for an attribute that is not written as entries.
-pub(crate) fn entries(attribute: &Attribute) -> Vec<(String, Value)> {
+pub(crate) fn entries(attribute: &Attribute) -> Vec<(String, tomet_ast::Member)> {
     attribute.entries().unwrap_or_default()
 }
 
@@ -236,10 +249,13 @@ pub fn document_meta<B>(doc: &Document<B>) -> Option<Value> {
     meta(&first(doc, AttributeKind::Meta)?)
 }
 
-/// The `(name, value)` entries of every attribute of `kind` in the document, in the order first
+/// The `(name, member)` entries of every attribute of `kind` in the document, in the order first
 /// written (`::field(created: ...)`, `::blueprint(writ: ...)`). An entry written twice is the later one.
 /// Empty when the document does not write it.
-pub fn document_entries<B>(doc: &Document<B>, kind: AttributeKind) -> Vec<(String, Value)> {
+pub fn document_entries<B>(
+    doc: &Document<B>,
+    kind: AttributeKind,
+) -> Vec<(String, tomet_ast::Member)> {
     let mut merged = Vec::new();
     for found in attributes(doc).iter().filter(|found| found.kind == kind) {
         merge_entries(&mut merged, entries(&found.attribute));
@@ -247,12 +263,15 @@ pub fn document_entries<B>(doc: &Document<B>, kind: AttributeKind) -> Vec<(Strin
     merged
 }
 
-/// Adds `more` to `into`; a name already there takes the new value where it stands.
-fn merge_entries(into: &mut Vec<(String, Value)>, more: Vec<(String, Value)>) {
-    for (name, value) in more {
+/// Adds `more` to `into`; a name already there takes the new member where it stands.
+fn merge_entries(
+    into: &mut Vec<(String, tomet_ast::Member)>,
+    more: Vec<(String, tomet_ast::Member)>,
+) {
+    for (name, member) in more {
         match into.iter().position(|(have, _)| *have == name) {
-            Some(at) => into[at].1 = value,
-            None => into.push((name, value)),
+            Some(at) => into[at].1 = member,
+            None => into.push((name, member)),
         }
     }
 }

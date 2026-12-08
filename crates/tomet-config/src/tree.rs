@@ -15,7 +15,7 @@ pub fn get_path<'a>(mut current: &'a Value, path: &[&str]) -> Option<&'a Value> 
 /// one-element list shorthand.
 pub fn collect_paths(value: &Value, out: &mut Vec<String>) {
     match value {
-        Value::Tuple(tuple) if tuple.has_no_named() => {
+        Value::Tuple(tuple) if tuple.has_no_bindings() => {
             for item in tuple.unnamed() {
                 if let Some(path) = item.as_str()
                     && !out.iter().any(|p| p == path)
@@ -57,10 +57,19 @@ fn get_or_insert_map<'a>(target: &'a mut Tuple, key: &str) -> &'a mut Tuple {
 /// during AST lowering.
 pub fn merge_entry(target: &mut Tuple, key: &str, value: &Value) {
     if let Value::Tuple(incoming_tuple) = value {
-        if !incoming_tuple.has_no_named() {
+        if !incoming_tuple.has_no_bindings() {
             let existing_map = get_or_insert_map(target, key);
-            for (sub_k, sub_v) in incoming_tuple.named() {
-                merge_entry(existing_map, sub_k, sub_v);
+            for (sub_k, sub_m) in incoming_tuple.bindings().named() {
+                match sub_m {
+                    tomet_ast::Member::Value(sub_v) => merge_entry(existing_map, sub_k, sub_v),
+                    tomet_ast::Member::Scope(scope) => {
+                        let nested = Value::Tuple(
+                            Tuple::try_from_bindings(scope.bindings().clone())
+                                .expect("scope keys are distinct"),
+                        );
+                        merge_entry(existing_map, sub_k, &nested);
+                    }
+                }
             }
         } else {
             target.set(key, value.clone());

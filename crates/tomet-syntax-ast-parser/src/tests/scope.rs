@@ -35,42 +35,40 @@ ui.hero_chips: (
     let from_val = parse_value(src).expect("parse_value");
     let from_file = parse_data_document(src).expect("parse_data_document");
     assert!(from_file.header.is_empty());
-    assert_eq!(from_val, from_file.body);
+    let Value::Tuple(val_tuple) = &from_val else {
+        panic!("expected tuple from parse_value");
+    };
+    assert_eq!(val_tuple.bindings(), from_file.body.bindings());
 
-    let Value::Tuple(root) = &from_file.body else {
-        panic!("expected tuple body");
-    };
-    let Some(Value::Tuple(book)) = root.get("book") else {
-        panic!("expected book scope");
-    };
+    let root = &from_file.body;
+    let book = root.get_scope("book").expect("expected book scope");
     assert_eq!(
-        book.get("title"),
+        book.get_value("title"),
         Some(&Value::Scalar(Scalar::Text("tomet-shelf docs".into())))
     );
     assert_eq!(
-        book.get("lang"),
+        book.get_value("lang"),
         Some(&Value::Scalar(Scalar::Text("en".into())))
     );
 
-    let Some(Value::Tuple(ui)) = root.get("ui") else {
-        panic!("expected ui scope");
-    };
-    let Some(Value::Tuple(markers)) = ui.get("markers") else {
-        panic!("expected markers scope");
-    };
+    let ui = root.get_scope("ui").expect("expected ui scope");
+    let markers = ui.get_scope("markers").expect("expected markers scope");
     assert_eq!(
-        markers.get("enable"),
+        markers.get_value("enable"),
         Some(&Value::Scalar(Scalar::Bool(true)))
     );
-    let Some(Value::Tuple(custom)) = markers.get("custom") else {
+    let Some(Value::Tuple(custom)) = markers.get_value("custom") else {
         panic!("expected custom tuple");
     };
     assert!(matches!(custom.get("fire"), Some(Value::Element(_))));
-    let Some(Value::Tuple(nested)) = custom.get("nested") else {
-        panic!("expected dotted key inside tuple to expand");
-    };
-    assert_eq!(nested.get("flag"), Some(&Value::Scalar(Scalar::Bool(true))));
-    assert!(matches!(ui.get("hero_chips"), Some(Value::Tuple(_))));
+    let nested = custom
+        .get_scope("nested")
+        .expect("expected dotted key inside tuple to expand as scope");
+    assert_eq!(
+        nested.get_value("flag"),
+        Some(&Value::Scalar(Scalar::Bool(true)))
+    );
+    assert!(matches!(ui.get_value("hero_chips"), Some(Value::Tuple(_))));
 }
 
 #[test]
@@ -78,16 +76,15 @@ fn quoted_keys_and_scopes_do_not_split_on_dot() {
     let src = "\"a.tmt\": 1\n\"a.b\" {\n  c: 2\n}\n";
     let val = parse_value(src).unwrap();
     let file = parse_data_document(src).unwrap();
-    assert_eq!(val, file.body);
-
-    let Value::Tuple(root) = &file.body else {
+    let Value::Tuple(val_tuple) = &val else {
         panic!("expected tuple");
     };
-    assert_eq!(root.get("a.tmt"), Some(&Value::Scalar(Scalar::Int(1))));
-    let Some(Value::Tuple(ab)) = root.get("a.b") else {
-        panic!("expected quoted scope");
-    };
-    assert_eq!(ab.get("c"), Some(&Value::Scalar(Scalar::Int(2))));
+    assert_eq!(val_tuple.bindings(), file.body.bindings());
+
+    let root = &file.body;
+    assert_eq!(root.get_value("a.tmt"), Some(&Value::Scalar(Scalar::Int(1))));
+    let ab = root.get_scope("a.b").expect("expected quoted scope");
+    assert_eq!(ab.get_value("c"), Some(&Value::Scalar(Scalar::Int(2))));
 }
 
 #[test]
@@ -98,11 +95,11 @@ fn empty_and_reopened_scopes_and_parent_paths_merge() {
         "book { title: \"a\" }\nbook { lang: en }\n",
         "ui.markers { enable: true }\nui.hero_chips: (status)\n",
     ] {
-        assert_eq!(
-            parse_value(src).unwrap(),
-            parse_data_document(src).unwrap().body,
-            "{src:?}"
-        );
+        let Value::Tuple(val_tuple) = parse_value(src).unwrap() else {
+            panic!("expected tuple for {src:?}");
+        };
+        let doc = parse_data_document(src).unwrap();
+        assert_eq!(val_tuple.bindings(), doc.body.bindings(), "{src:?}");
     }
 }
 
@@ -114,13 +111,8 @@ fn declaration_header_splits_cleanly_before_scope_and_shifts_spans() {
     assert_eq!(file.header[0].name, Name::bare("kind"));
     assert_eq!(file.header[1].name, Name::bare("meta"));
 
-    let Value::Tuple(root) = &file.body else {
-        panic!("expected tuple");
-    };
-    let Some(Value::Tuple(book)) = root.get("book") else {
-        panic!("expected book scope");
-    };
-    let Some(Value::Expr(interp)) = book.get("title") else {
+    let book = file.body.get_scope("book").expect("expected book scope");
+    let Some(Value::Expr(interp)) = book.get_value("title") else {
         panic!("expected interp");
     };
     assert_eq!(&src[interp.span.start..interp.span.end], "$(var.title)");
@@ -202,11 +194,8 @@ fn single_pass_data_file_handles_double_colon_inside_multiline_strings_and_scope
     let src = "::kind(shelf)\nmulti: \"line 1\n::not_a_decl(1)\nline 3\"\n";
     let file = parse_data_document(src).unwrap();
     assert_eq!(file.header.len(), 1);
-    let Value::Tuple(root) = &file.body else {
-        panic!("expected tuple");
-    };
     assert_eq!(
-        root.get("multi"),
+        file.body.get_value("multi"),
         Some(&Value::Scalar(Scalar::Text(
             "line 1\n::not_a_decl(1)\nline 3".into()
         )))
@@ -227,22 +216,148 @@ fn scopes_parse_inside_parens_declarations_and_tmt_value_groups() {
     let paren_scope_src =
         "::constructor(git { args.url { type: string } })\ncustom: (book { a: 1 })\n";
     let parsed = parse_data_document(paren_scope_src).unwrap();
-    let ctor_git = parsed.header[0].args.as_ref().unwrap().get("git").unwrap();
-    assert!(matches!(ctor_git, Value::Tuple(_)));
-    let Value::Tuple(root) = &parsed.body else {
+    let ctor_git = parsed.header[0]
+        .args
+        .as_ref()
+        .unwrap()
+        .get_scope("git")
+        .expect("expected git scope in header args");
+    assert!(ctor_git.get_scope("args").is_some());
+
+    let Some(Value::Tuple(custom)) = parsed.body.get_value("custom") else {
         panic!("expected tuple");
     };
-    let Value::Tuple(custom) = root.get("custom").unwrap() else {
-        panic!("expected tuple");
-    };
-    let Value::Tuple(book) = custom.get("book").unwrap() else {
-        panic!("expected book scope in tuple");
-    };
-    assert_eq!(book.get("a"), Some(&Value::Scalar(Scalar::Int(1))));
+    let book = custom
+        .get_scope("book")
+        .expect("expected book scope in tuple");
+    assert_eq!(book.get_value("a"), Some(&Value::Scalar(Scalar::Int(1))));
 
     let tmt_doc = parse_document("==[ H ]{ ui { theme: dark } }\n").unwrap();
     let Block::Section(sec) = &tmt_doc.body[0] else {
         panic!("expected section");
     };
-    assert!(sec.data.meta.as_ref().unwrap().get("ui").is_some());
+    let ui = sec
+        .data
+        .meta
+        .as_ref()
+        .unwrap()
+        .get_scope("ui")
+        .expect("expected ui scope in Data.meta");
+    assert_eq!(
+        ui.get_value("theme"),
+        Some(&Value::Scalar(Scalar::Text("dark".into())))
+    );
+}
+
+#[test]
+fn scope_and_tuple_stay_distinct_in_ast() {
+    let scope_doc = parse_data_document("a { b: 1 }\n").unwrap();
+    let tuple_doc = parse_data_document("a: (b: 1)\n").unwrap();
+
+    assert!(scope_doc.body.get_scope("a").is_some());
+    assert!(scope_doc.body.get_value("a").is_none());
+
+    assert!(tuple_doc.body.get_value("a").is_some());
+    assert!(tuple_doc.body.get_scope("a").is_none());
+
+    assert_ne!(scope_doc.body, tuple_doc.body);
+}
+
+#[test]
+fn reopened_scope_preserves_all_opening_spans() {
+    let src = "book { title: \"a\" }\nbook { lang: en }\nbook { dest: dist }\n";
+    let doc = parse_data_document(src).unwrap();
+    let book = doc.body.get_scope("book").expect("book scope");
+    assert_eq!(book.spans().len(), 3);
+    assert_eq!(
+        &src[book.spans()[0].start..book.spans()[0].end],
+        "{ title: \"a\" }"
+    );
+    assert_eq!(
+        &src[book.spans()[1].start..book.spans()[1].end],
+        "{ lang: en }"
+    );
+    assert_eq!(
+        &src[book.spans()[2].start..book.spans()[2].end],
+        "{ dest: dist }"
+    );
+}
+
+#[test]
+fn scope_inside_tuple_and_constructor_is_preserved_as_member_scope() {
+    let val = parse_value("ctor(1, b { c: 1 })").unwrap();
+    let Value::Constructor(name, args) = val else {
+        panic!("expected constructor");
+    };
+    assert_eq!(name, "ctor");
+    assert_eq!(args.items(), &[Value::Scalar(Scalar::Int(1))]);
+    let b = args.get_scope("b").expect("expected scope `b` in args");
+    assert_eq!(b.get_value("c"), Some(&Value::Scalar(Scalar::Int(1))));
+    assert!(args.get_value("b").is_none());
+}
+
+#[test]
+fn numeric_key_scope_rejected_in_tuple_and_meta_but_allowed_in_scope() {
+    // Rejected in tuples.
+    for src in [
+        "(\"0\" { a: 1 })",
+        "(\"5\" { a: 1 })",
+        "ctor(\"0\" { a: 1 })",
+        "ctor(\"5\" { a: 1 })",
+    ] {
+        let err = parse_value(src).expect_err(src);
+        assert!(
+            err.message.contains("cannot open a scope"),
+            "{src:?}: {}",
+            err.message
+        );
+    }
+
+    // Rejected in `{...}` meta groups.
+    for src in ["@el(){ \"0\" { a: 1 } }\n", "@el(){ \"5\" { a: 1 } }\n"] {
+        let err = parse_document(src).expect_err(src);
+        assert!(
+            err.message.contains("cannot open a scope"),
+            "{src:?}: {}",
+            err.message
+        );
+    }
+
+    // Allowed inside a Scope and at the root of a keyed-only document.
+    let nested = parse_data_document("foo { \"0\" { a: 1 }\n \"5\" { b: 2 } }\n").unwrap();
+    let foo = nested.body.get_scope("foo").expect("foo scope");
+    assert_eq!(
+        foo.get_scope("0").unwrap().get_value("a"),
+        Some(&Value::Scalar(Scalar::Int(1)))
+    );
+    assert_eq!(
+        foo.get_scope("5").unwrap().get_value("b"),
+        Some(&Value::Scalar(Scalar::Int(2)))
+    );
+
+    let root_num = parse_data_document("\"0\" { a: 1 }\n").unwrap();
+    assert_eq!(
+        root_num.body.get_scope("0").unwrap().get_value("a"),
+        Some(&Value::Scalar(Scalar::Int(1)))
+    );
+}
+
+#[test]
+fn data_meta_is_bindings_with_nested_reopened_scopes() {
+    let doc = parse_document("@card(){ ui { theme: dark } }::meta(ui { density: compact })\n")
+        .unwrap();
+    let Block::Element(el) = &doc.body[0] else {
+        panic!("expected element");
+    };
+    let meta = el.data.meta.as_ref().expect("meta bindings");
+    let ui = meta.get_scope("ui").expect("ui scope in meta");
+    assert_eq!(ui.spans().len(), 2);
+    assert_eq!(
+        ui.get_value("theme"),
+        Some(&Value::Scalar(Scalar::Text("dark".into())))
+    );
+    assert_eq!(
+        ui.get_value("density"),
+        Some(&Value::Scalar(Scalar::Text("compact".into())))
+    );
 }

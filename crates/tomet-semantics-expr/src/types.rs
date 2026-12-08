@@ -6,7 +6,7 @@
 //! `auto` for `default` -- into the arguments `build` takes, and `build`'s
 //! refusals come out as [`EvalError::BadType`] in its own words.
 
-use tomet_ast::{Expr, ExprKind, Tuple, TupleEntry};
+use tomet_ast::{Expr, ExprKind, Tuple};
 use tomet_semantics_core::value_to_datum;
 use tomet_type::{Arg, Datum, Kind, Type, TypeError};
 
@@ -75,23 +75,26 @@ fn eval_type_arg(expr: &Expr, cx: &EvalContext, env: &Env) -> Result<EvalValue, 
         ExprKind::Literal(literal) => Ok(EvalValue::from(literal.clone())),
         ExprKind::Group(inner) => eval_type_arg(inner, cx, env),
         ExprKind::Seq(items) => {
-            let mut entries = Vec::with_capacity(items.len());
+            let mut tuple = Tuple::new();
             for item in items {
                 match &item.kind {
                     ExprKind::NamedArg { name, value } => {
-                        entries.push(TupleEntry::named(
-                            name.clone(),
-                            eval_type_arg(value, cx, env)?,
-                        ));
+                        tuple
+                            .try_push_named(name.clone(), eval_type_arg(value, cx, env)?)
+                            .map_err(|e| {
+                                EvalError::message(format!("duplicate key `{}` in tuple", e.key))
+                            })?;
                     }
                     _ => {
-                        entries.push(TupleEntry::unnamed(eval_type_arg(item, cx, env)?));
+                        tuple
+                            .try_push_item(eval_type_arg(item, cx, env)?)
+                            .map_err(|e| {
+                                EvalError::message(format!("duplicate key `{}` in tuple", e.key))
+                            })?;
                     }
                 }
             }
-            Tuple::try_from_entries(entries)
-                .map(EvalValue::Tuple)
-                .map_err(|e| EvalError::message(format!("duplicate key `{}` in tuple", e.key)))
+            Ok(EvalValue::Tuple(tuple))
         }
         ExprKind::Identifier(name) => {
             if let Some(bound) = env.get(name) {

@@ -22,9 +22,9 @@ pub fn decode_rule_args(connect: &Connect) -> Option<RuleArgs> {
     let args = connect.data.args.as_ref()?;
     let allow_value = args.get("allow")?;
     let items_tuple = match allow_value {
-        Value::Tuple(t) if t.has_no_named() => t,
+        Value::Tuple(t) if t.has_no_bindings() => t,
         // `enum(...)` is written the same way, but means nothing of its own yet.
-        Value::Constructor(callee, t) if callee == "enum" && t.has_no_named() => t,
+        Value::Constructor(callee, t) if callee == "enum" && t.has_no_bindings() => t,
         _ => return None,
     };
     let mut allow = Vec::with_capacity(items_tuple.len());

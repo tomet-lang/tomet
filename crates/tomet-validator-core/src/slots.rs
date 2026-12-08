@@ -41,7 +41,7 @@ pub fn check_type_slots(doc: &Document, errors: &mut Vec<Diagnostic>) {
 }
 
 /// Reports every type slot in a non-blueprint `.ctmt` file as [`Diagnostic::TypeSlotOutsideBlueprint`].
-pub fn check_ctmt_type_slots(doc: &Document<tomet_ast::Value>, errors: &mut Vec<Diagnostic>) {
+pub fn check_ctmt_type_slots(doc: &Document<tomet_ast::Scope>, errors: &mut Vec<Diagnostic>) {
     let mut report = |slot: &TypeSlot| {
         errors.push(Diagnostic::TypeSlotOutsideBlueprint {
             slot: slot.to_string(),
@@ -51,7 +51,26 @@ pub fn check_ctmt_type_slots(doc: &Document<tomet_ast::Value>, errors: &mut Vec<
     for decl in &doc.header {
         tomet_tree::for_each_type_slot_in_attribute(decl, &mut report);
     }
-    tomet_tree::for_each_type_slot_in_value(&doc.body, &mut report);
+    visit_type_slots_in_bindings(doc.body.bindings(), &mut report);
+}
+
+fn visit_type_slots_in_bindings(
+    bindings: &tomet_ast::Bindings,
+    report: &mut impl FnMut(&TypeSlot),
+) {
+    for (key, member) in bindings.entries() {
+        if let Some(slot) = key.as_type_slot() {
+            report(slot);
+        }
+        match member {
+            tomet_ast::Member::Value(value) => {
+                tomet_tree::for_each_type_slot_in_value(value, &mut *report);
+            }
+            tomet_ast::Member::Scope(scope) => {
+                visit_type_slots_in_bindings(scope.bindings(), report);
+            }
+        }
+    }
 }
 
 /// What is wrong with the type `slot` is written as, or `None` when nothing is, or when it cannot

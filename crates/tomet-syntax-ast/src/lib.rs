@@ -2,7 +2,8 @@
 //!
 //! Shared AST and `Value` data models for the Tomet toolchain ([`Document`], [`Block`],
 //! [`Inline`], [`Element`], [`ElementView`], [`BodyView`], [`Attribute`], [`Expression`],
-//! [`Hole`], [`TypeSlot`], [`ListItem`], [`Value`], [`Tuple`], [`TupleEntry`], [`Span`](tomet_span::Span)).
+//! [`Hole`], [`TypeSlot`], [`ListItem`], [`Value`], [`Tuple`], [`Scope`], [`Bindings`], [`Member`],
+//! [`Span`](tomet_span::Span)).
 //! A [`Value`] holds a [`Scalar`](tomet_scalar::Scalar) for scalar data. [`PlainValue`] is a [`Value`] as data and nothing else.
 //! [`cotomet`] defines the pure 4-variant cotomet data model (`Scalar`, `Tuple`, `Constructor`, `Element`),
 //! excluding Tomet-only `Expr`, `Hole`, `TypeSlot`, `Blocks`, and type-slot keys at the type level.
@@ -86,4 +87,6 @@ pub use nexus::{
     Attribute, BodyView, Connect, Data, Element, ElementView, Hole, Id, Name, Placement,
 };
 pub use plain::{NotPlain, NotPlainReason, PlainValue};
-pub use value::{DuplicateKey, EntryKey, Tuple, TupleEntry, Value};
+pub use value::{
+    BindingKey, Bindings, DuplicateKey, EntryKey, Member, Scope, Tuple, TupleItem, Value,
+};

@@ -16,12 +16,25 @@
 
 use std::collections::HashMap;
 
-use tomet_ast::{Document, Element, Value};
+use tomet_ast::{Document, Element, Member, Tuple, Value};
 use tomet_attribute::{
     AttributeKind, VarDecl, attributes, document_entries, document_vocabulary_entries,
 };
 use tomet_scalar::Scalar;
 use tomet_tree::ValueExt;
+
+fn member_to_value(member: Member) -> Value {
+    match member {
+        Member::Value(v) => v,
+        Member::Scope(scope) => {
+            let pairs = scope.into_entries().filter_map(|(k, m)| {
+                let name = k.as_name()?.to_string();
+                Some((name, member_to_value(m)))
+            });
+            Value::Tuple(Tuple::from_named(pairs))
+        }
+    }
+}
 
 fn all_entries<B>(doc: &Document<B>, kind: AttributeKind) -> Vec<(String, Value)> {
     attributes(doc)
@@ -29,6 +42,14 @@ fn all_entries<B>(doc: &Document<B>, kind: AttributeKind) -> Vec<(String, Value)
         .filter(|found| found.kind == kind)
         .filter_map(|found| found.attribute.entries().ok())
         .flatten()
+        .map(|(k, m)| (k, member_to_value(m)))
+        .collect()
+}
+
+fn doc_value_entries<B>(doc: &Document<B>, kind: AttributeKind) -> Vec<(String, Value)> {
+    document_entries(doc, kind)
+        .into_iter()
+        .map(|(k, m)| (k, member_to_value(m)))
         .collect()
 }
 
@@ -54,9 +75,9 @@ impl ConfigLayer {
             fields: all_entries(doc, AttributeKind::Field),
             workspace: all_entries(doc, AttributeKind::Workspace),
             cache: all_entries(doc, AttributeKind::Cache),
-            blueprints: document_entries(doc, AttributeKind::Blueprint),
+            blueprints: doc_value_entries(doc, AttributeKind::Blueprint),
             vocabularies: document_vocabulary_entries(doc),
-            dictionaries: document_entries(doc, AttributeKind::Dictionary),
+            dictionaries: doc_value_entries(doc, AttributeKind::Dictionary),
             macros: tomet_attribute::document_macros(doc).into_iter().collect(),
             vars: tomet_attribute::document_vars(doc),
         }
@@ -168,7 +189,12 @@ impl ConfigLayer {
 pub fn registry_entries<B>(doc: &Document<B>, kind: AttributeKind) -> Vec<(String, String)> {
     document_entries(doc, kind)
         .into_iter()
-        .filter_map(|(name, value)| registered_path(&value).map(|path| (name, path)))
+        .filter_map(|(name, member)| {
+            member
+                .as_value()
+                .and_then(registered_path)
+                .map(|path| (name, path))
+        })
         .collect()
 }
 
@@ -178,7 +204,12 @@ pub fn registered_by(declaration: &tomet_attribute::Attribute) -> Vec<(String, S
         .entries()
         .unwrap_or_default()
         .into_iter()
-        .filter_map(|(name, value)| registered_path(&value).map(|path| (name, path)))
+        .filter_map(|(name, member)| {
+            member
+                .as_value()
+                .and_then(registered_path)
+                .map(|path| (name, path))
+        })
         .collect()
 }
 

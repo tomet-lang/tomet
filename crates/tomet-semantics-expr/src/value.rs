@@ -399,13 +399,13 @@ mod tests {
 
         let mut mixed = Tuple::new();
         mixed
-            .try_push_unnamed(Value::Scalar(Scalar::Int(10)))
+            .try_push_item(Value::Scalar(Scalar::Int(10)))
             .unwrap();
         mixed
             .try_push_named("k", Value::Scalar(Scalar::Int(20)))
             .unwrap();
         mixed
-            .try_push_unnamed(Value::Scalar(Scalar::Int(30)))
+            .try_push_item(Value::Scalar(Scalar::Int(30)))
             .unwrap();
         let eval = EvalValue::from_ast(&Value::Tuple(mixed.clone()), &doc());
         let back = eval.to_ast().expect("converts back to AST value");

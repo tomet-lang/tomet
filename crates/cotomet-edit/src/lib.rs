@@ -32,7 +32,7 @@
 
 use std::fmt;
 
-use tomet_ast::cotomet::Value;
+use tomet_ast::cotomet::{Bindings, Member, Scope, Tuple, Value};
 
 mod cst;
 mod edit;
@@ -99,7 +99,7 @@ impl std::error::Error for EditError {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Document {
     src: String,
-    body: Value,
+    body: Scope,
 }
 
 impl Document {
@@ -119,9 +119,14 @@ impl Document {
         &self.src
     }
 
-    /// Returns the document body as a pure cotomet [`Value`].
-    pub fn to_value(&self) -> Value {
+    /// Returns the document body as a pure cotomet [`Scope`].
+    pub fn to_scope(&self) -> Scope {
         self.body.clone()
+    }
+
+    /// Returns the document body projected as a pure cotomet [`Value::Tuple`].
+    pub fn to_value(&self) -> Value {
+        scope_to_tuple_value(&self.body)
     }
 
     /// Looks up the value bound at logical `path`, unifying dotted keys, scopes,
@@ -130,15 +135,25 @@ impl Document {
     /// Returns `Some(self.to_value())` when `path` is empty, and `None` when any
     /// segment is absent or descends into a non-map value.
     pub fn get(&self, path: &[&str]) -> Option<Value> {
-        let mut cur = &self.body;
-        for (i, &segment) in path.iter().enumerate() {
-            let tuple = cur.as_tuple()?;
-            if i > 0 && !tuple.has_no_unnamed() {
-                return None;
-            }
-            cur = tuple.get(segment)?;
+        if path.is_empty() {
+            return Some(self.to_value());
         }
-        Some(cur.clone())
+        let mut cur_bindings: &Bindings = self.body.bindings();
+        for (i, &segment) in path.iter().enumerate() {
+            let member = cur_bindings.get(segment)?;
+            if i + 1 == path.len() {
+                return Some(match member {
+                    Member::Value(v) => v.clone(),
+                    Member::Scope(s) => scope_to_tuple_value(s),
+                });
+            }
+            cur_bindings = match member {
+                Member::Scope(s) => s.bindings(),
+                Member::Value(Value::Tuple(t)) if t.has_no_items() => t.bindings(),
+                _ => return None,
+            };
+        }
+        None
     }
 
     /// Sets `path` to `value` in place, preserving surrounding comments, formatting,
@@ -189,4 +204,15 @@ impl fmt::Display for Document {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(&self.src)
     }
+}
+
+fn scope_to_tuple_value(scope: &Scope) -> Value {
+    let pairs = scope.entries().map(|(k, m)| {
+        let val = match m {
+            Member::Value(v) => v.clone(),
+            Member::Scope(s) => scope_to_tuple_value(s),
+        };
+        (k.clone(), val)
+    });
+    Value::Tuple(Tuple::from_named(pairs))
 }

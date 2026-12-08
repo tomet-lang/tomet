@@ -5,7 +5,7 @@
 //! schemas ergonomically in code and emit deterministically formatted `.blueprint.ctmt` files
 //! via [`render`] or [`to_ast`].
 
-use tomet_ast::{Attribute, Document, Expr, ExprKind, Tuple, TupleEntry, TypeSlot, Value};
+use tomet_ast::{Attribute, Document, EntryKey, Expr, ExprKind, Member, Scope, Tuple, TypeSlot, Value};
 use tomet_config::PrinterConfig;
 use tomet_scalar::Scalar;
 use tomet_spelling::{is_bare_key, key_text, scalar_spelling, scope_head_text};
@@ -523,8 +523,8 @@ fn remove_named_arg(args: &mut Vec<TypeArg>, key: &str) {
 // AST conversion
 // ---------------------------------------------------------------------------
 
-/// Converts a [`CtmtBlueprintSpec`] into a cotomet [`Document<Value>`] AST with dummy spans.
-pub fn to_ast(spec: &CtmtBlueprintSpec) -> Document<Value> {
+/// Converts a [`CtmtBlueprintSpec`] into a cotomet [`Document<Scope>`] AST with dummy spans.
+pub fn to_ast(spec: &CtmtBlueprintSpec) -> Document<Scope> {
     let mut header = Vec::with_capacity(2 + spec.uses.len() + spec.header_attrs.len());
 
     header.push(simple_decl("kind", "blueprint"));
@@ -544,7 +544,7 @@ pub fn to_ast(spec: &CtmtBlueprintSpec) -> Document<Value> {
         header.push(decl);
     }
 
-    let body = Value::Tuple(tuple_spec_to_ast(&spec.body));
+    let body = scope_spec_to_ast(&spec.body);
     Document::new(header, body, dummy())
 }
 
@@ -556,23 +556,41 @@ fn simple_decl(name: &str, arg: &str) -> Attribute {
     decl
 }
 
-fn tuple_spec_to_ast(tuple: &TupleSpec) -> Tuple {
-    let mut entries = Vec::with_capacity(
-        tuple.positional.len() + tuple.fixed.len() + usize::from(tuple.dynamic.is_some()),
-    );
-    for item in &tuple.positional {
-        entries.push(TupleEntry::unnamed(value_spec_to_ast(item)));
+fn member_spec_to_ast(spec: &ValueSpec) -> Member {
+    if let Some(nested) = as_scope_tuple(spec) {
+        Member::Scope(scope_spec_to_ast(nested))
+    } else {
+        Member::Value(value_spec_to_ast(spec))
     }
+}
+
+fn scope_spec_to_ast(tuple: &TupleSpec) -> Scope {
+    let mut entries = Vec::with_capacity(tuple.fixed.len() + usize::from(tuple.dynamic.is_some()));
     for (key, val) in &tuple.fixed {
-        entries.push(TupleEntry::named(key.clone(), value_spec_to_ast(val)));
+        entries.push((EntryKey::Name(key.clone()), member_spec_to_ast(val)));
     }
     if let Some((key_seat, val)) = &tuple.dynamic {
-        entries.push(TupleEntry::type_slot(
-            seat_to_type_seat(key_seat),
-            value_spec_to_ast(val),
+        entries.push((
+            EntryKey::TypeSlot(seat_to_type_seat(key_seat)),
+            member_spec_to_ast(val),
         ));
     }
-    Tuple::from_entries(entries)
+    Scope::from_entries(entries)
+}
+
+fn tuple_spec_to_ast(tuple: &TupleSpec) -> Tuple {
+    let items: Vec<Value> = tuple.positional.iter().map(value_spec_to_ast).collect();
+    let mut bindings = Vec::with_capacity(tuple.fixed.len() + usize::from(tuple.dynamic.is_some()));
+    for (key, val) in &tuple.fixed {
+        bindings.push((EntryKey::Name(key.clone()), member_spec_to_ast(val)));
+    }
+    if let Some((key_seat, val)) = &tuple.dynamic {
+        bindings.push((
+            EntryKey::TypeSlot(seat_to_type_seat(key_seat)),
+            member_spec_to_ast(val),
+        ));
+    }
+    Tuple::try_from_parts(items, bindings).expect("TupleSpec keys are unique")
 }
 
 fn value_spec_to_ast(spec: &ValueSpec) -> Value {

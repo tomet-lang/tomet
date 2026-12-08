@@ -82,6 +82,7 @@ fn recover_target_scheme_entry(first_positional_key: Option<&str>, tuple: &Tuple
         return None;
     }
     let candidates: Vec<&str> = tuple
+        .bindings()
         .named()
         .filter_map(|(name, _)| is_recoverable_target_scheme(name).then_some(name))
         .collect();
@@ -459,10 +460,13 @@ mod tests {
         // 4. The slot an entry already has by NAME is skipped
         let mut el_named = element_new(Name::namespaced("deck", "card"));
         el_named.data.args = Some(
-            Tuple::try_from_entries([
-                tomet_ast::TupleEntry::named("target", s("named_url")),
-                tomet_ast::TupleEntry::unnamed(s("positional_url")),
-            ])
+            Tuple::try_from_parts(
+                [s("positional_url")],
+                [(
+                    tomet_ast::EntryKey::from("target"),
+                    tomet_ast::Member::Value(s("named_url")),
+                )],
+            )
             .unwrap(),
         );
         let view_skipped = element_args_view_in(el_named.as_view(), &bindings).unwrap();

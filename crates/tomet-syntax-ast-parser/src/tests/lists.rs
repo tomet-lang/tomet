@@ -42,7 +42,7 @@ fn parses_list_value_markers_and_trailing_attrs() {
             );
             assert_eq!(
                 item_attrs(&items[0]),
-                Some(Tuple::from_named(vec![(
+                Some(Bindings::from_named(vec![(
                     "tag".into(),
                     Value::Scalar(Scalar::Text("dev".into()))
                 )]))
@@ -60,7 +60,7 @@ fn parses_list_value_markers_and_trailing_attrs() {
             );
             assert_eq!(
                 item_attrs(&items[1]),
-                Some(Tuple::from_named(vec![(
+                Some(Bindings::from_named(vec![(
                     "id".into(),
                     Value::Scalar(Scalar::Text("task1".into()))
                 )]))
@@ -95,7 +95,7 @@ fn list_item_ending_in_an_element_does_not_error_on_a_trailing_brace() {
                     assert_eq!(link.name, Name::bare("link"), "{bare:?}");
                     assert_eq!(
                         link.data.meta,
-                        Some(Tuple::from_named(vec![(
+                        Some(Bindings::from_named(vec![(
                             "id".into(),
                             Value::Scalar(Scalar::Text("breakfast".into()))
                         )])),
@@ -119,7 +119,7 @@ fn list_item_ending_in_an_element_does_not_error_on_a_trailing_brace() {
                 assert_eq!(items.len(), 1, "{src:?}");
                 assert_eq!(
                     item_attrs(&items[0]),
-                    Some(Tuple::from_named(vec![(
+                    Some(Bindings::from_named(vec![(
                         "id".into(),
                         Value::Scalar(Scalar::Text("breakfast".into()))
                     )])),
@@ -158,7 +158,7 @@ fn list_item_colon_connect_supports_an_empty_braced_value() {
                 items[0].content,
                 wrap(vec![Inline::Text("xxxxxx".into())]).unwrap()
             );
-            assert_eq!(item_attrs(&items[0]), Some(Tuple::new()));
+            assert_eq!(item_attrs(&items[0]), Some(Bindings::new()));
         }
         other => panic!("expected list, got {other:?}"),
     }
@@ -274,7 +274,7 @@ fn full_form_list_item_supports_a_trailing_meta_connect() {
             let items = &list.items;
             assert_eq!(
                 item_attrs(&items[0]),
-                Some(Tuple::from_named(vec![(
+                Some(Bindings::from_named(vec![(
                     "y".into(),
                     Value::Scalar(Scalar::Int(2))
                 )]))
@@ -388,7 +388,7 @@ fn combine_notation_supports_a_trailing_meta_connect() {
             );
             assert_eq!(
                 item_attrs(item),
-                Some(Tuple::from_named(vec![(
+                Some(Bindings::from_named(vec![(
                     "y".into(),
                     Value::Scalar(Scalar::Int(2))
                 )]))

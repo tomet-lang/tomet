@@ -1019,9 +1019,9 @@ fn dump_block(out: &mut String, block: &Block, depth: usize) {
                     } else {
                         out.push_str("group\n");
                     }
-                    for (k, v) in meta.named() {
+                    for (k, m) in meta.named() {
                         indent(out, depth + 2);
-                        let _ = writeln!(out, "{k}: {}", value_str(v));
+                        let _ = writeln!(out, "{k}: {}", member_str(m));
                     }
                 }
                 None => {}
@@ -1184,9 +1184,9 @@ fn dump_groups(out: &mut String, data: &Data, content: Option<&[Block]>, depth: 
             } else {
                 out.push_str("group\n");
             }
-            for (k, v) in meta.named() {
+            for (k, m) in meta.named() {
                 indent(out, depth + 2);
-                let _ = writeln!(out, "{k}: {}", value_str(v));
+                let _ = writeln!(out, "{k}: {}", member_str(m));
             }
         }
         None => {}
@@ -1225,14 +1225,27 @@ fn element_head(el: ElementView<'_>) -> String {
     format!("{placement} @{}", el.name)
 }
 
+fn member_str(m: &tomet_ast::Member) -> String {
+    match m {
+        tomet_ast::Member::Value(v) => value_str(v),
+        tomet_ast::Member::Scope(scope) => {
+            let inner: Vec<String> = scope
+                .entries()
+                .map(|(k, child)| format!("{k}: {}", member_str(child)))
+                .collect();
+            format!("{{{}}}", inner.join(", "))
+        }
+    }
+}
+
 fn tuple_inner_str(tuple: &Tuple) -> String {
-    let inner: Vec<String> = tuple
-        .entries()
-        .map(|entry| match entry.name() {
-            None => value_str(entry.value()),
-            Some(name) => format!("{name}: {}", value_str(entry.value())),
-        })
-        .collect();
+    let mut inner = Vec::with_capacity(tuple.len());
+    for item in tuple.items() {
+        inner.push(value_str(item));
+    }
+    for (key, member) in tuple.bindings().entries() {
+        inner.push(format!("{key}: {}", member_str(member)));
+    }
     inner.join(", ")
 }
 
@@ -1240,10 +1253,11 @@ fn tuple_str(tuple: &Tuple) -> String {
     if tuple.is_empty() {
         return "()".to_string();
     }
-    if tuple.has_no_unnamed() {
+    if tuple.has_no_items() {
         let inner: Vec<String> = tuple
+            .bindings()
             .named()
-            .map(|(k, v)| format!("{k}: {}", value_str(v)))
+            .map(|(k, m)| format!("{k}: {}", member_str(m)))
             .collect();
         format!("{{{}}}", inner.join(", "))
     } else {

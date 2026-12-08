@@ -94,18 +94,21 @@ impl Attribute {
         match (kind, &self.args) {
             (_, None) => true,
             (AttributeKind::Vocabulary, Some(tuple)) => {
-                tuple.entries().any(|entry| match entry.name() {
-                    Some("namespace" | "version" | "open") => true,
-                    Some(_) => false,
-                    None => false,
-                }) || tuple
-                    .nth_unnamed(0)
-                    .is_some_and(|first| !matches!(first, Value::Element(_)))
+                tuple
+                    .bindings()
+                    .named()
+                    .any(|(name, _)| matches!(name, "namespace" | "version" | "open"))
+                    || tuple
+                        .nth_unnamed(0)
+                        .is_some_and(|first| !matches!(first, Value::Element(_)))
             }
-            (_, Some(tuple)) => tuple.entries().any(|entry| match entry.name() {
-                None => true,
-                Some(name) => kind.positional_keys().contains(&name),
-            }),
+            (_, Some(tuple)) => {
+                !tuple.has_no_items()
+                    || tuple
+                        .bindings()
+                        .named()
+                        .any(|(name, _)| kind.positional_keys().contains(&name))
+            }
         }
     }
 
@@ -117,19 +120,21 @@ impl Attribute {
         Some(TupleView::new(args, keys))
     }
 
-    /// What this attribute says, as `(name, value)` entries of its declaration.
+    /// What this attribute says, as `(name, member)` entries of its declaration.
     ///
-    /// Named arguments are the entries: `::field(author: (type: string))` has entry `("author", ...)`.
-    /// `::name()` has no entries, and is not an error.
-    pub fn entries(&self) -> Result<Vec<(String, Value)>, EntriesError> {
+    /// Keyed bindings are the entries: `::field(author: (type: string))` has a value entry
+    /// `("author", Member::Value(...))`, while `::field(url.wiki { type: list })` has a scope entry
+    /// `("url", Member::Scope(...))`. `::name()` has no entries, and is not an error.
+    pub fn entries(&self) -> Result<Vec<(String, tomet_ast::Member)>, EntriesError> {
         if self.prose.is_some() {
             return Err(EntriesError::UnexpectedProse);
         }
         match &self.args {
             None => Ok(Vec::new()),
-            Some(tuple) if tuple.has_no_unnamed() => Ok(tuple
+            Some(tuple) if tuple.has_no_items() => Ok(tuple
+                .bindings()
                 .named()
-                .map(|(k, v)| (k.to_string(), v.clone()))
+                .map(|(k, m)| (k.to_string(), m.clone()))
                 .collect()),
             Some(_) => Err(EntriesError::ValueWithoutName),
         }
@@ -224,7 +229,7 @@ mod tests {
         assert!(attributes(&parse("::character(birth: 1990)\n")).is_empty());
     }
 
-    fn entries_of(src: &str) -> Vec<(String, Value)> {
+    fn entries_of(src: &str) -> Vec<(String, tomet_ast::Member)> {
         let doc = parse(src);
         let mut all = Vec::new();
         for found in attributes(&doc) {
@@ -251,7 +256,10 @@ mod tests {
     #[test]
     fn the_grouped_form_produces_entries() {
         let grouped = entries_of("::macro(copyright: \"(C)\")\n");
-        assert_eq!(grouped, [("copyright".to_string(), text("(C)"))]);
+        assert_eq!(
+            grouped,
+            [("copyright".to_string(), tomet_ast::Member::Value(text("(C)")))]
+        );
 
         let grouped = entries_of("::field(author: (type: string, required: true))\n");
         assert_eq!(grouped[0].0, "author");
@@ -260,7 +268,7 @@ mod tests {
             entries_of("::field(url.wiki: (type: list))\n"),
             [(
                 "url".to_string(),
-                Value::Tuple(Tuple::from_named([(
+                tomet_ast::Member::Scope(tomet_ast::Scope::from_named([(
                     "wiki".to_string(),
                     Value::Tuple(Tuple::from_named([("type".to_string(), text("list"))]))
                 )]))
@@ -278,7 +286,10 @@ mod tests {
             entries_of("::workspace(ignore: (\"target\", \".git\"))\n"),
             [(
                 "ignore".to_string(),
-                Value::Tuple(Tuple::from_unnamed([text("target"), text(".git")]))
+                tomet_ast::Member::Value(Value::Tuple(Tuple::from_unnamed([
+                    text("target"),
+                    text(".git")
+                ])))
             )]
         );
     }
@@ -287,7 +298,10 @@ mod tests {
     fn the_prose_of_a_macro_is_the_macro() {
         let entries = entries_of("::macro(card: [ @card[ $(1) ] ])\n");
         assert_eq!(entries[0].0, "card");
-        assert!(matches!(entries[0].1, Value::Blocks(_)));
+        assert!(matches!(
+            entries[0].1,
+            tomet_ast::Member::Value(Value::Blocks(_))
+        ));
     }
 
     #[test]

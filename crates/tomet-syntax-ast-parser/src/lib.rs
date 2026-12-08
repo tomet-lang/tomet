@@ -51,14 +51,14 @@ pub fn parse_value(src: &str) -> Result<tomet_ast::Value> {
 /// allowing expressions and type slots:
 /// optional `::attribute` header at the top, followed by `key: value` entries
 /// and `name { ... }` scopes (with unified bare dotted-key expansion).
-pub fn parse_data_document(src: &str) -> Result<tomet_ast::Document<tomet_ast::Value>> {
+pub fn parse_data_document(src: &str) -> Result<tomet_ast::Document<tomet_ast::Scope>> {
     let root = tomet_cst_parser::parse_cst_data_file(src);
     tomet_lowering::lower_data_document(&root, src).map_err(|e| e.located_in(src))
 }
 
 /// Parse an entire source string as a pure cotomet data document (`.ctmt`),
 /// rejecting expressions, type slots (in value or key position), holes, and block content.
-pub fn parse_cotomet_document(src: &str) -> Result<tomet_ast::Document<tomet_ast::cotomet::Value>> {
+pub fn parse_cotomet_document(src: &str) -> Result<tomet_ast::cotomet::Document> {
     let root = tomet_cst_parser::parse_cst_data_file(src);
     tomet_lowering::lower_cotomet_document(&root, src).map_err(|e| e.located_in(src))
 }
@@ -71,8 +71,8 @@ pub fn parse_cotomet_value(src: &str) -> Result<tomet_ast::cotomet::Value> {
 
 /// Parse a cotomet data document or standalone value in a single pass:
 /// optional `::attribute` header followed by `key: value` / `name { ... }` entries
-/// or a lone value (allowing expressions and type slots in the body).
-pub fn parse_data_document_or_value(src: &str) -> Result<tomet_ast::Document<tomet_ast::Value>> {
+/// ([`tomet_ast::Member::Scope`]) or a lone/positional value ([`tomet_ast::Member::Value`]).
+pub fn parse_data_document_or_value(src: &str) -> Result<tomet_ast::Document<tomet_ast::Member>> {
     let root = tomet_cst_parser::parse_cst_data_file(src);
     tomet_lowering::lower_data_document_or_value(&root, src).map_err(|e| e.located_in(src))
 }
@@ -82,7 +82,7 @@ pub fn parse_data_document_or_value(src: &str) -> Result<tomet_ast::Document<tom
 /// or a lone value (rejecting expressions, type slots, holes, and block content).
 pub fn parse_cotomet_document_or_value(
     src: &str,
-) -> Result<tomet_ast::Document<tomet_ast::cotomet::Value>> {
+) -> Result<tomet_ast::Document<tomet_ast::cotomet::Member>> {
     let root = tomet_cst_parser::parse_cst_data_file(src);
     tomet_lowering::lower_cotomet_document_or_value(&root, src).map_err(|e| e.located_in(src))
 }

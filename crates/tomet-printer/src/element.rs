@@ -11,9 +11,7 @@ use tomet_tree::ValueExt;
 
 use crate::id::render_id;
 use crate::inline::{raw_content_text, render_content_blocks};
-use crate::value::{
-    as_non_empty_map, render_args, render_meta_declaration, render_nested, render_scope_block,
-};
+use crate::value::{render_args, render_meta_declaration, render_nested, render_scope_block};
 
 /// Render an [`Element`] AST node into Tomet syntax:
 /// `<sigil><name>(args)[content]{value}`.
@@ -257,7 +255,7 @@ fn render_groups(
 }
 
 /// Renders an element's value: a `{...}` group.
-pub(crate) fn render_element_value(value: &Tuple, config: &PrinterConfig) -> String {
+pub(crate) fn render_element_value(value: &tomet_ast::Bindings, config: &PrinterConfig) -> String {
     format!("{{{}}}", render_group_entries(value, config))
 }
 
@@ -292,24 +290,43 @@ fn callee_name(callee: &Expr) -> Option<String> {
     }
 }
 
-/// Renders the `key: value` pairs of a `{...}` group, in source order.
+/// Renders the `key: value` / `name { ... }` bindings of a `{...}` group, in source order.
 ///
-/// Pairs stay on one line, unless one of them is a map that takes more than one: then every
-/// pair gets a line, and such a map is written as a scope block.
-pub(crate) fn render_group_entries(meta: &Tuple, config: &PrinterConfig) -> String {
+/// Entries stay on one line unless a nested scope renders multiline: then every entry gets a
+/// line, and nested scopes expand into 2-space indented blocks.
+pub(crate) fn render_group_entries(meta: &tomet_ast::Bindings, config: &PrinterConfig) -> String {
     if meta.is_empty() {
         return String::new();
     }
-    let multiline = meta
-        .named()
-        .any(|(_, v)| as_non_empty_map(v).is_some() && render_nested(v, config).contains('\n'));
+    let multiline = meta.entries().any(|(_, member)| match member {
+        tomet_ast::Member::Scope(scope) => {
+            crate::value::scope_renders_multiline(scope, config)
+        }
+        tomet_ast::Member::Value(v) => render_nested(v, config).contains('\n'),
+    });
     let rendered: Vec<String> = meta
-        .named()
-        .map(|(k, v)| match as_non_empty_map(v) {
-            Some(sub) if multiline => render_scope_block(k, sub, 1, config),
-            // `render_nested`, not `render_value_inner_with_config`: a nested tuple needs its own
-            // parentheses here or `m: ( k: v )` prints as `m: k: v` and reparses as a string.
-            _ => format!("{}: {}", key_text(k), render_nested(v, config)),
+        .entries()
+        .map(|(k, member)| match (k, member) {
+            (tomet_ast::EntryKey::Name(name), tomet_ast::Member::Scope(scope)) => {
+                if multiline {
+                    render_scope_block(name, scope, 1, config)
+                } else {
+                    crate::value::render_inline_scope(name, scope, config)
+                }
+            }
+            (tomet_ast::EntryKey::TypeSlot(slot), tomet_ast::Member::Scope(scope)) => {
+                if multiline {
+                    render_scope_block(&slot.to_string(), scope, 1, config)
+                } else {
+                    crate::value::render_inline_scope(&slot.to_string(), scope, config)
+                }
+            }
+            (tomet_ast::EntryKey::Name(name), tomet_ast::Member::Value(v)) => {
+                format!("{}: {}", key_text(name), render_nested(v, config))
+            }
+            (tomet_ast::EntryKey::TypeSlot(slot), tomet_ast::Member::Value(v)) => {
+                format!("{slot}: {}", render_nested(v, config))
+            }
         })
         .collect();
     if !multiline {

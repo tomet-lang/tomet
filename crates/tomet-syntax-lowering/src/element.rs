@@ -10,7 +10,9 @@ use crate::lower::error_node::lower_error;
 use crate::lower::groups::lower_content;
 use crate::lower::nexus::{LoweredSlot, lower_element_with, lower_slot, slot_of};
 use tomet_ast::cotomet::NotDataReason;
-use tomet_ast::{Attribute, Block, Connect, Data, EntryKey, Id, Tuple, TupleEntry, Value};
+use tomet_ast::{
+    Attribute, Bindings, Block, Connect, Data, EntryKey, Id, Member, Scope, Tuple, Value,
+};
 use tomet_cst::{
     AstNode, CstSlot, CstSlotMark, SyntaxElement, SyntaxKind as K, SyntaxNode, SyntaxToken,
 };
@@ -100,7 +102,7 @@ pub(crate) fn lower_paren_value(node: &SyntaxNode, policy: DataPolicy) -> Result
         }
     }
 
-    let entries = lower_tuple_entries_with(node, false, true, false, policy)?;
+    let entries = lower_tuple_entries_with(node, true, false, policy)?;
 
     if !closed {
         return Err(err(usize::from(node.text_range().end()), "expected ')'"));
@@ -219,11 +221,11 @@ pub(crate) fn lower_hash_id(node: &SyntaxNode) -> Result<Id> {
     Ok(Id(trimmed.to_string()))
 }
 
-/// Lowers a `{...}` group (`META`) into the tuple of its `key: value` pairs.
+/// Lowers a `{...}` group (`META`) into [`Bindings`].
 ///
 /// `{...}` is the sugar of `::meta(...)` (a hole's `{options}` is read the same way), and holds
-/// what `::meta(...)` takes: `key: value` pairs and scopes, nothing without a name.
-pub(crate) fn lower_meta_group(node: &SyntaxNode, policy: DataPolicy) -> Result<Tuple> {
+/// what `::meta(...)` takes: `key: value` pairs and `key { ... }` scopes, nothing without a name.
+pub(crate) fn lower_meta_group(node: &SyntaxNode, policy: DataPolicy) -> Result<Bindings> {
     let closed = node.children_with_tokens().any(|e| e.kind() == K::R_BRACE);
     let entry_children: Vec<SyntaxNode> = node
         .children()
@@ -235,7 +237,7 @@ pub(crate) fn lower_meta_group(node: &SyntaxNode, policy: DataPolicy) -> Result<
         })
         .collect();
 
-    let mut scope = ScopeBuilder::new();
+    let mut scope = ScopeBuilder::new(BuilderKind::Meta);
     let mut path_prefix = Vec::new();
     for (i, child) in entry_children.iter().enumerate() {
         match child.kind() {
@@ -253,7 +255,7 @@ pub(crate) fn lower_meta_group(node: &SyntaxNode, policy: DataPolicy) -> Result<
                     }
                     None => return Err(err(offset, META_TAKES_PAIRS)),
                 }
-                scope.insert_path(&mut path_prefix, path, value, offset, true)?;
+                scope.insert_path(&mut path_prefix, path, value, offset)?;
             }
             K::SCOPE => {
                 lower_scope_entry(child, &mut scope, &mut path_prefix, true, false, policy)?;
@@ -285,15 +287,7 @@ pub(crate) fn lower_meta_group(node: &SyntaxNode, policy: DataPolicy) -> Result<
         ));
     }
 
-    let meta = scope.finish(None);
-    if !meta.has_no_unnamed() {
-        // `{0: x}`: a key written as a position is a position, and `::meta(...)` takes no position.
-        return Err(err(
-            usize::from(node.text_range().start()),
-            META_TAKES_PAIRS,
-        ));
-    }
-    Ok(meta)
+    Ok(scope.finish_bindings())
 }
 
 /// What a `{...}` group says when it is given something without a name.
@@ -318,30 +312,57 @@ pub(crate) fn lower_value_with_policy(root: &SyntaxNode, policy: DataPolicy) -> 
         return Ok(Value::Tuple(Tuple::new()));
     }
 
-    let tuple = lower_tuple_entries_with(root, false, true, false, policy)?;
-    if tuple.len() == 1 && tuple.has_no_named() {
-        return Ok(tuple.into_entries().next().unwrap().into_value());
+    let tuple = lower_tuple_entries_with(root, true, false, policy)?;
+    if tuple.len() == 1 && tuple.has_no_bindings() {
+        return Ok(tuple.into_unnamed().next().unwrap());
     }
     Ok(Value::Tuple(tuple))
 }
 
-/// Lowers a CST root from `parse_cst_data_file` into `(header, body)`.
-///
-/// Enforces attribute placement at the top of the document, checks entry
-/// separators, expands `name { ... }` scopes and bare dotted keys,
-/// and applies `policy` to every value and attribute group.
-pub(crate) fn lower_root_entries(
+/// Lowers a CST root from `parse_cst_data_file` into `(header, Scope)` (keyed-only document).
+pub(crate) fn lower_root_scope(
     root: &SyntaxNode,
-    keyed_only: bool,
     policy: DataPolicy,
-) -> Result<(Vec<Attribute>, Value)> {
+) -> Result<(Vec<Attribute>, Scope)> {
+    let (header, builder, body_span) = lower_root_builder(root, BuilderKind::Scope, policy)?;
+    let spans = body_span.into_iter().collect();
+    Ok((header, builder.finish_scope(spans)))
+}
+
+/// Lowers a CST root from `parse_cst_data_file` into `(header, Member)`:
+/// keyed entries/scopes (or empty) become [`Member::Scope`], while positional entries or a lone
+/// value become [`Member::Value`].
+pub(crate) fn lower_root_member(
+    root: &SyntaxNode,
+    policy: DataPolicy,
+) -> Result<(Vec<Attribute>, Member)> {
+    let has_positional = root.children().any(|c| c.kind() == K::POSITIONAL_ENTRY);
+    if !has_positional {
+        let (header, scope) = lower_root_scope(root, policy)?;
+        return Ok((header, Member::Scope(scope)));
+    }
+    let (header, builder, body_span) = lower_root_builder(root, BuilderKind::Tuple, policy)?;
+    let tuple = builder.finish_tuple(body_span);
+    let value = if tuple.len() == 1 && tuple.has_no_bindings() {
+        tuple.into_unnamed().next().unwrap()
+    } else {
+        Value::Tuple(tuple)
+    };
+    Ok((header, Member::Value(value)))
+}
+
+fn lower_root_builder(
+    root: &SyntaxNode,
+    kind: BuilderKind,
+    policy: DataPolicy,
+) -> Result<(Vec<Attribute>, ScopeBuilder, Option<tomet_span::Span>)> {
     let attr_policy = match policy {
         DataPolicy::PureData { .. } => DataPolicy::PureData { in_attribute: true },
         DataPolicy::AllowAll | DataPolicy::NoExprInAttr => DataPolicy::NoExprInAttr,
     };
 
     let mut header = Vec::new();
-    let mut builder = ScopeBuilder::new();
+    let mut builder = ScopeBuilder::new(kind);
     let mut path_prefix = Vec::new();
     let mut seen_body = false;
     let mut prev_body_node: Option<SyntaxNode> = None;
@@ -370,15 +391,7 @@ pub(crate) fn lower_root_entries(
                 first_body_start.get_or_insert_with(|| usize::from(range.start()));
                 last_body_end = usize::from(range.end());
                 seen_body = true;
-                lower_entry_node(
-                    &child,
-                    &mut builder,
-                    &mut path_prefix,
-                    keyed_only,
-                    true,
-                    false,
-                    policy,
-                )?;
+                lower_entry_node(&child, &mut builder, &mut path_prefix, true, false, policy)?;
                 prev_body_node = Some(child);
             }
             _ => {}
@@ -386,7 +399,7 @@ pub(crate) fn lower_root_entries(
     }
 
     if !seen_body {
-        return Ok((header, Value::Tuple(Tuple::new())));
+        return Ok((header, builder, None));
     }
 
     let body_span = if header.is_empty() {
@@ -394,13 +407,7 @@ pub(crate) fn lower_root_entries(
     } else {
         tomet_span::Span::new(first_body_start.unwrap(), last_body_end)
     };
-    let tuple = builder.finish(Some(body_span));
-    let body = if !keyed_only && tuple.len() == 1 && tuple.has_no_named() {
-        tuple.into_entries().next().unwrap().into_value()
-    } else {
-        Value::Tuple(tuple)
-    };
-    Ok((header, body))
+    Ok((header, builder, Some(body_span)))
 }
 
 /// Key path of a `NAMED_ENTRY` or `SCOPE` before insertion into a [`ScopeBuilder`].
@@ -411,21 +418,33 @@ pub(crate) enum EntryPath {
     Segments(Vec<String>),
 }
 
+/// What kind of container a [`ScopeBuilder`] is building.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum BuilderKind {
+    /// A `Tuple`: accepts unnamed items first, then bindings; `"0"` == position 0;
+    /// rejects numeric-key scopes.
+    Tuple,
+    /// A `Scope`: keyed-only; no positional items; numeric keys (and numeric-key scopes)
+    /// are ordinary names.
+    Scope,
+    /// A `{...}` meta group: keyed-only; rejects positional `"0"` and numeric-key scopes.
+    Meta,
+}
+
 /// Hierarchical entry builder that expands dotted keys and merges re-opened scopes
 /// while rejecting duplicate leaf bindings and value-vs-scope conflicts.
 struct ScopeBuilder {
-    entries: Vec<(Option<EntryKey>, SlotValue)>,
-    unnamed_count: usize,
+    kind: BuilderKind,
+    items: Vec<Value>,
+    bindings: Vec<(EntryKey, SlotValue)>,
     seen_named: bool,
 }
 
 enum SlotValue {
-    Value {
-        value: Value,
-    },
+    Value(Value),
     Scope {
         builder: ScopeBuilder,
-        span: Option<tomet_span::Span>,
+        spans: Vec<tomet_span::Span>,
     },
 }
 
@@ -463,36 +482,36 @@ fn format_path(prefix: &[String], leaf: &str) -> String {
 }
 
 impl ScopeBuilder {
-    fn new() -> Self {
+    fn new(kind: BuilderKind) -> Self {
         Self {
-            entries: Vec::new(),
-            unnamed_count: 0,
+            kind,
+            items: Vec::new(),
+            bindings: Vec::new(),
             seen_named: false,
         }
     }
 
-    fn find_name(&self, name: &str) -> Option<usize> {
-        let pos = as_position(name);
-        let mut seen = 0usize;
-        self.entries.iter().position(|(key, _)| match key {
-            Some(EntryKey::Name(existing)) => existing == name,
-            Some(EntryKey::TypeSlot(_)) => false,
-            None => {
-                seen += 1;
-                pos == Some(seen - 1)
-            }
-        })
+    fn find_binding_name(&self, name: &str) -> Option<usize> {
+        self.bindings
+            .iter()
+            .position(|(key, _)| key.as_name() == Some(name))
     }
 
     fn find_type_slot(&self, slot: &tomet_ast::TypeSlot) -> Option<usize> {
-        self.entries.iter().position(
-            |(key, _)| matches!(key, Some(EntryKey::TypeSlot(existing)) if existing == slot),
-        )
+        self.bindings
+            .iter()
+            .position(|(key, _)| key.as_type_slot() == Some(slot))
     }
 
-    fn insert_unnamed(&mut self, value: Value, offset: usize, keyed_only: bool) -> Result<()> {
-        if keyed_only {
-            return Err(err(offset, "expected 'key: value' entry, found bare value"));
+    fn insert_unnamed(&mut self, value: Value, offset: usize) -> Result<()> {
+        match self.kind {
+            BuilderKind::Scope => {
+                return Err(err(offset, "expected 'key: value' entry, found bare value"));
+            }
+            BuilderKind::Meta => {
+                return Err(err(offset, META_TAKES_PAIRS));
+            }
+            BuilderKind::Tuple => {}
         }
         if self.seen_named {
             return Err(err(
@@ -500,12 +519,11 @@ impl ScopeBuilder {
                 "a value without a name must come before the named ones",
             ));
         }
-        let pos_name = self.unnamed_count.to_string();
-        if self.find_name(&pos_name).is_some() {
+        let pos_name = self.items.len().to_string();
+        if self.find_binding_name(&pos_name).is_some() {
             return Err(duplicate_key_error(offset, &pos_name));
         }
-        self.unnamed_count += 1;
-        self.entries.push((None, SlotValue::Value { value }));
+        self.items.push(value);
         Ok(())
     }
 
@@ -517,8 +535,29 @@ impl ScopeBuilder {
         offset: usize,
     ) -> Result<()> {
         self.seen_named = true;
+        if let EntryKey::Name(name) = &key {
+            match self.kind {
+                BuilderKind::Tuple => {
+                    if let Some(pos) = as_position(name) {
+                        if pos < self.items.len() {
+                            return Err(duplicate_key_error(offset, &format_path(prefix, name)));
+                        }
+                        if pos == self.items.len() && self.bindings.is_empty() {
+                            self.items.push(value);
+                            return Ok(());
+                        }
+                    }
+                }
+                BuilderKind::Meta => {
+                    if as_position(name) == Some(0) && self.bindings.is_empty() {
+                        return Err(err(offset, META_TAKES_PAIRS));
+                    }
+                }
+                BuilderKind::Scope => {}
+            }
+        }
         let existing = match &key {
-            EntryKey::Name(name) => self.find_name(name),
+            EntryKey::Name(name) => self.find_binding_name(name),
             EntryKey::TypeSlot(slot) => self.find_type_slot(slot),
         };
         if let Some(idx) = existing {
@@ -526,15 +565,15 @@ impl ScopeBuilder {
                 EntryKey::Name(name) => format_path(prefix, name),
                 EntryKey::TypeSlot(slot) => format_path(prefix, &slot.to_string()),
             };
-            return Err(match self.entries[idx].1 {
-                SlotValue::Value { .. } => duplicate_key_error(offset, &display),
+            return Err(match self.bindings[idx].1 {
+                SlotValue::Value(_) => duplicate_key_error(offset, &display),
                 SlotValue::Scope { .. } => err(
                     offset,
                     format!("cannot bind `{display}` as a value: it was already opened as a scope"),
                 ),
             });
         }
-        self.entries.push((Some(key), SlotValue::Value { value }));
+        self.bindings.push((key, SlotValue::Value(value)));
         Ok(())
     }
 
@@ -546,30 +585,51 @@ impl ScopeBuilder {
         scope_span: Option<tomet_span::Span>,
     ) -> Result<&mut ScopeBuilder> {
         self.seen_named = true;
-        if let Some(idx) = self.find_name(name) {
+        if as_position(name).is_some() {
+            match self.kind {
+                BuilderKind::Tuple => {
+                    return Err(err(
+                        offset,
+                        format!("numeric key `{name}` cannot open a scope inside a tuple"),
+                    ));
+                }
+                BuilderKind::Meta => {
+                    return Err(err(
+                        offset,
+                        format!(
+                            "numeric key `{name}` cannot open a scope inside a '{{...}}' meta group"
+                        ),
+                    ));
+                }
+                BuilderKind::Scope => {}
+            }
+        }
+        if let Some(idx) = self.find_binding_name(name) {
             let display = format_path(prefix, name);
-            return match &mut self.entries[idx].1 {
-                SlotValue::Scope { builder, span } => {
-                    *span = None;
+            return match &mut self.bindings[idx].1 {
+                SlotValue::Scope { builder, spans } => {
+                    if let Some(s) = scope_span {
+                        spans.push(s);
+                    }
                     Ok(builder)
                 }
-                SlotValue::Value { .. } => Err(err(
+                SlotValue::Value(_) => Err(err(
                     offset,
                     format!("cannot open `{display}` as a scope: it is already bound to a value"),
                 )),
             };
         }
-        self.entries.push((
-            Some(EntryKey::Name(name.to_string())),
+        self.bindings.push((
+            EntryKey::Name(name.to_string()),
             SlotValue::Scope {
-                builder: ScopeBuilder::new(),
-                span: scope_span,
+                builder: ScopeBuilder::new(BuilderKind::Scope),
+                spans: scope_span.into_iter().collect(),
             },
         ));
-        let last = self.entries.len() - 1;
-        match &mut self.entries[last].1 {
+        let last = self.bindings.len() - 1;
+        match &mut self.bindings[last].1 {
             SlotValue::Scope { builder, .. } => Ok(builder),
-            SlotValue::Value { .. } => unreachable!(),
+            SlotValue::Value(_) => unreachable!(),
         }
     }
 
@@ -579,10 +639,9 @@ impl ScopeBuilder {
         path: Option<EntryPath>,
         value: Value,
         offset: usize,
-        keyed_only: bool,
     ) -> Result<()> {
         match path {
-            None => self.insert_unnamed(value, offset, keyed_only),
+            None => self.insert_unnamed(value, offset),
             Some(EntryPath::Single(key)) => self.insert_leaf(key, value, path_prefix, offset),
             Some(EntryPath::Segments(segs)) => {
                 let mut cur = self;
@@ -603,19 +662,36 @@ impl ScopeBuilder {
         }
     }
 
-    fn finish(self, span: Option<tomet_span::Span>) -> Tuple {
-        let entries = self.entries.into_iter().map(|(key, slot)| {
-            let value = match slot {
-                SlotValue::Value { value } => value,
-                SlotValue::Scope { builder, span } => Value::Tuple(builder.finish(span)),
+    fn finish_bindings(self) -> Bindings {
+        let entries = self.bindings.into_iter().map(|(key, slot)| {
+            let member = match slot {
+                SlotValue::Value(value) => Member::Value(value),
+                SlotValue::Scope { builder, spans } => {
+                    Member::Scope(builder.finish_scope(spans))
+                }
             };
-            match key {
-                Some(EntryKey::Name(name)) => TupleEntry::named(name, value),
-                Some(EntryKey::TypeSlot(slot)) => TupleEntry::type_slot(slot, value),
-                None => TupleEntry::unnamed(value),
-            }
+            (key, member)
         });
-        let tuple = Tuple::try_from_entries(entries).expect("ScopeBuilder enforces distinct keys");
+        Bindings::try_from_entries(entries).expect("ScopeBuilder enforces distinct keys")
+    }
+
+    fn finish_scope(self, spans: Vec<tomet_span::Span>) -> Scope {
+        Scope::from_bindings(self.finish_bindings()).with_spans(spans)
+    }
+
+    fn finish_tuple(self, span: Option<tomet_span::Span>) -> Tuple {
+        let items = self.items;
+        let bindings = self.bindings.into_iter().map(|(key, slot)| {
+            let member = match slot {
+                SlotValue::Value(value) => Member::Value(value),
+                SlotValue::Scope { builder, spans } => {
+                    Member::Scope(builder.finish_scope(spans))
+                }
+            };
+            (key, member)
+        });
+        let tuple =
+            Tuple::try_from_parts(items, bindings).expect("ScopeBuilder enforces distinct keys");
         match span {
             Some(s) => tuple.with_span(s),
             None => tuple,
@@ -626,30 +702,27 @@ impl ScopeBuilder {
 /// Lowers child `NAMED_ENTRY`, `POSITIONAL_ENTRY`, and `SCOPE` nodes into a [`Tuple`].
 fn lower_tuple_entries_with(
     node: &SyntaxNode,
-    keyed_only: bool,
     require_separator: bool,
     raw_scalars: bool,
     policy: DataPolicy,
 ) -> Result<Tuple> {
-    let mut builder = ScopeBuilder::new();
+    let mut builder = ScopeBuilder::new(BuilderKind::Tuple);
     let mut path_prefix = Vec::new();
     lower_entries_into(
         node,
         &mut builder,
         &mut path_prefix,
-        keyed_only,
         require_separator,
         raw_scalars,
         policy,
     )?;
-    Ok(builder.finish(Some(span_of(node))))
+    Ok(builder.finish_tuple(Some(span_of(node))))
 }
 
 fn lower_entries_into(
     node: &SyntaxNode,
     builder: &mut ScopeBuilder,
     path_prefix: &mut Vec<String>,
-    keyed_only: bool,
     require_separator: bool,
     raw_scalars: bool,
     policy: DataPolicy,
@@ -678,7 +751,6 @@ fn lower_entries_into(
             child,
             builder,
             path_prefix,
-            keyed_only,
             require_separator,
             raw_scalars,
             policy,
@@ -695,7 +767,6 @@ fn lower_entry_node(
     child: &SyntaxNode,
     builder: &mut ScopeBuilder,
     path_prefix: &mut Vec<String>,
-    keyed_only: bool,
     require_separator: bool,
     raw_scalars: bool,
     policy: DataPolicy,
@@ -703,7 +774,7 @@ fn lower_entry_node(
     match child.kind() {
         K::NAMED_ENTRY => {
             let (path, value, offset) = lower_map_entry_path(child, raw_scalars, policy)?;
-            builder.insert_path(path_prefix, path, value, offset, keyed_only)?;
+            builder.insert_path(path_prefix, path, value, offset)?;
         }
         K::POSITIONAL_ENTRY => {
             let offset = usize::from(child.text_range().start());
@@ -713,7 +784,7 @@ fn lower_entry_node(
                 offset,
                 policy,
             )?;
-            builder.insert_unnamed(val, offset, keyed_only)?;
+            builder.insert_unnamed(val, offset)?;
         }
         K::SCOPE => {
             lower_scope_entry(
@@ -771,7 +842,6 @@ fn lower_scope_entry(
         child,
         target,
         path_prefix,
-        true,
         require_separator,
         raw_scalars,
         policy,
@@ -1213,7 +1283,7 @@ fn lower_call_args(args_node: &SyntaxNode, raw_args: bool, policy: DataPolicy) -
         ));
     }
 
-    lower_tuple_entries_with(args_node, false, true, raw_args, policy)
+    lower_tuple_entries_with(args_node, true, raw_args, policy)
 }
 
 /// Unescapes a `"..."` string literal.
@@ -1254,7 +1324,7 @@ pub fn resolve_call(name: &str, args: Tuple) -> std::result::Result<Value, Strin
 }
 
 fn at_most_one<'a>(name: &str, args: &'a Tuple) -> std::result::Result<Option<&'a Value>, String> {
-    if !args.has_no_named() {
+    if !args.has_no_bindings() {
         return Err(format!("{name}() takes no named fields"));
     }
     if args.len() > 1 {

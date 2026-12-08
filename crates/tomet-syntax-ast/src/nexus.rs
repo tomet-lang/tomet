@@ -1,7 +1,7 @@
 //! The nexuses and what they carry: the [`Element`] (`@name`), the [`Attribute`] and [`Connect`] (`::name`) and the [`Hole`],
 //! the [`Data`] they share, and the [`Name`], [`Id`] and [`Placement`] they hold.
 
-use crate::{Block, Tuple};
+use crate::{Bindings, Block, Tuple};
 use serde::{Deserialize, Serialize};
 use std::fmt;
 use tomet_span::Span;
@@ -191,21 +191,22 @@ impl Connect {
     }
 }
 
-/// The data a node carries: its `(args)` tuple and its `{meta}` group, each
+/// The data a node carries: its `(args)` tuple and its `{meta}` bindings, each
 /// optional and at most one of each.
 ///
-/// `{meta}` is the sugar of the node's `::meta(...)`, and holds what `::meta(...)` takes: `key: value`
-/// pairs only, so `meta` is a tuple with no unnamed entry. (A hole's `{options}` is held here too.)
+/// `{meta}` is the sugar of the node's `::meta(...)`, and holds what `::meta(...)` takes: keyed
+/// bindings (`key: value` pairs and `key { ... }` scopes), with no unnamed positional items.
+/// (A hole's `{options}` is held here too.)
 ///
 /// Every node that takes either holds them as a `Data`, so what reads them
-/// (the walkers, the printer, `merge_values`) is written once for all of
+/// (the walkers, the printer, `merge_meta`) is written once for all of
 /// them. `[content]` and `#(id)` are not in here on purpose: they differ in
 /// kind (child blocks, an address) and not every node takes them.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Data {
     pub args: Option<Tuple>,
-    pub meta: Option<Tuple>,
+    pub meta: Option<Bindings>,
 }
 
 /// An `@name(args)[content]{value}` element.
@@ -301,8 +302,8 @@ impl<'a> ElementView<'a> {
         self.data.args.as_ref()
     }
 
-    /// The `{meta}` group: the `key: value` pairs of the node's `::meta(...)`.
-    pub fn meta(&self) -> Option<&'a Tuple> {
+    /// The `{meta}` group: the keyed bindings of the node's `::meta(...)`.
+    pub fn meta(&self) -> Option<&'a Bindings> {
         self.data.meta.as_ref()
     }
 
@@ -353,8 +354,8 @@ impl<'a> BodyView<'a> {
         self.data.args.as_ref()
     }
 
-    /// The `{meta}` group: the `key: value` pairs of the node's `::meta(...)`.
-    pub fn meta(&self) -> Option<&'a Tuple> {
+    /// The `{meta}` group: the keyed bindings of the node's `::meta(...)`.
+    pub fn meta(&self) -> Option<&'a Bindings> {
         self.data.meta.as_ref()
     }
 }
@@ -370,7 +371,7 @@ mod tests {
         let args_tuple = Tuple::from_unnamed([Value::Scalar(tomet_scalar::Scalar::Int(42))]);
         let data = Data {
             args: Some(args_tuple.clone()),
-            meta: Some(Tuple::from_named([(
+            meta: Some(Bindings::from_named([(
                 "key".to_string(),
                 Value::Scalar(tomet_scalar::Scalar::Text("val".to_string())),
             )])),

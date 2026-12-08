@@ -1,7 +1,8 @@
 //! Extension traits, property helpers, and constructors for [`tomet_ast::Element`], [`tomet_ast::Attribute`] and [`tomet_ast::Data`].
 
 use tomet_ast::{
-    Attribute, Block, Connect, Data, Element, Id, List, ListItem, Name, Placement, Tuple, Value,
+    Attribute, Bindings, Block, Connect, Data, Element, Id, List, ListItem, Member, Name,
+    Placement, Tuple, Value,
 };
 use tomet_span::Span;
 
@@ -20,7 +21,7 @@ pub trait ElementExt {
     fn with_content(self, content: Vec<Block>) -> Self;
 
     /// Consumes `self` and sets its `meta`.
-    fn with_meta(self, meta: Tuple) -> Self;
+    fn with_meta(self, meta: Bindings) -> Self;
 
     /// Consumes `self` and sets its `id`.
     fn with_id(self, id: Id) -> Self;
@@ -52,7 +53,7 @@ impl ElementExt for Element {
         self
     }
 
-    fn with_meta(mut self, meta: Tuple) -> Self {
+    fn with_meta(mut self, meta: Bindings) -> Self {
         self.data.meta = Some(meta);
         self
     }
@@ -113,17 +114,23 @@ pub trait DataExt {
 
 impl DataExt for Data {
     fn attrs_view(&self) -> Option<Tuple> {
-        let meta_tuple = self.meta.clone();
-        match (&self.args, meta_tuple) {
-            (Some(args), Some(meta_entries)) => {
+        match (&self.args, &self.meta) {
+            (Some(args), Some(meta)) => {
                 let mut merged = args.clone();
-                for (key, value) in meta_entries.keyed() {
-                    merged.set(&key, value.clone());
+                for (key, member) in meta.entries() {
+                    if let Some(name) = key.as_name() {
+                        merged.set_member(name, member.clone());
+                    } else {
+                        let _ = merged.try_push_binding(key.clone(), member.clone());
+                    }
                 }
                 Some(merged)
             }
             (Some(args), None) => Some(args.clone()),
-            (None, Some(meta)) => Some(meta),
+            (None, Some(meta)) => Some(
+                Tuple::try_from_bindings(meta.clone())
+                    .expect("Bindings already enforces distinct keys"),
+            ),
             (None, None) => None,
         }
     }
@@ -134,7 +141,7 @@ impl DataExt for Data {
 
     fn get_attr<'a>(&'a self, key: &str) -> Option<&'a Value> {
         if let Some(meta) = &self.meta
-            && let Some(found) = meta.get(key)
+            && let Some(found) = meta.get_value(key)
         {
             return Some(found);
         }
@@ -149,8 +156,12 @@ impl DataExt for Data {
     fn get_attr_mut<'a>(&'a mut self, key: &str) -> Option<&'a mut Value> {
         // Checked separately from the mutable borrow below so `meta` and
         // `args` are never borrowed mutably at the same time.
-        if self.meta.as_ref().is_some_and(|v| v.get(key).is_some()) {
-            return self.meta.as_mut().and_then(|v| v.get_mut(key));
+        if self
+            .meta
+            .as_ref()
+            .is_some_and(|m| m.get_value(key).is_some())
+        {
+            return self.meta.as_mut().and_then(|m| m.get_value_mut(key));
         }
         if let Some(args) = &mut self.args
             && let Some(val) = args.get_mut(key)
@@ -161,12 +172,13 @@ impl DataExt for Data {
     }
 
     fn has_prop_key(&self, key: &str) -> bool {
-        self.get_attr(key).is_some()
+        self.meta.as_ref().is_some_and(|m| m.contains_key(key))
+            || self.args.as_ref().is_some_and(|a| a.contains_key(key))
     }
 
     fn set_prop(&mut self, key: &str, new_val: Value) {
         if let Some(meta) = &mut self.meta
-            && let Some(slot) = meta.get_mut(key)
+            && let Some(slot) = meta.get_value_mut(key)
         {
             *slot = new_val;
             return;
@@ -178,7 +190,7 @@ impl DataExt for Data {
             return;
         }
         if let Some(meta) = &mut self.meta {
-            meta.set(key, new_val);
+            meta.set_value(key, new_val);
         } else if let Some(args) = &mut self.args {
             args.set(key, new_val);
         } else {
@@ -201,15 +213,17 @@ impl DataExt for Data {
     fn replace_prop_value(&mut self, target_key: &str, new_val: Value) -> bool {
         let mut changed = false;
         if let Some(args) = &mut self.args {
-            for (k, val) in args.named_mut() {
-                if k == target_key {
+            for (k, member) in args.binding_entries_mut() {
+                if k.as_name() == Some(target_key)
+                    && let Some(val) = member.as_value_mut()
+                {
                     *val = new_val.clone();
                     changed = true;
                 }
             }
         }
         if let Some(meta) = &mut self.meta {
-            for (k, val) in meta.named_mut() {
+            for (k, val) in meta.named_values_mut() {
                 if k == target_key {
                     *val = new_val.clone();
                     changed = true;
@@ -221,12 +235,12 @@ impl DataExt for Data {
 
     fn remove_prop(&mut self, key: &str) -> Option<Value> {
         if let Some(meta) = &mut self.meta
-            && let Some(removed) = meta.remove(key)
+            && let Some(removed) = meta.remove(key).and_then(Member::into_value)
         {
             return Some(removed);
         }
         if let Some(args) = &mut self.args
-            && let Some(removed) = args.remove(key)
+            && let Some(removed) = args.remove(key).and_then(Member::into_value)
         {
             return Some(removed);
         }
@@ -300,7 +314,7 @@ pub fn list_item(
     name: Option<Name>,
     content: Vec<Block>,
     args: Option<Tuple>,
-    attrs: Option<Tuple>,
+    attrs: Option<Bindings>,
     id: Option<Id>,
     connects: Vec<Connect>,
     sublist: Option<List>,

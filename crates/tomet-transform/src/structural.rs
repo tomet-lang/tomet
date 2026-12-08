@@ -30,8 +30,13 @@ pub fn apply_structural_action(
     let mut count = 0;
     for_each_element_mut(doc, |el| {
         let kind = bindings.classify_lenient(&el.name);
-        let groups = [el.data.args.as_mut(), el.data.meta.as_mut()];
-        count += apply_to(action, kind.as_str(), Some(&mut el.name), groups);
+        count += apply_to(
+            action,
+            kind.as_str(),
+            Some(&mut el.name),
+            el.data.args.as_mut(),
+            el.data.meta.as_mut(),
+        );
     });
     for_each_attribute_mut(doc, |declaration| {
         let kind = bindings.classify_attribute_lenient(&declaration.name);
@@ -39,24 +44,22 @@ pub fn apply_structural_action(
             action,
             kind.as_str(),
             Some(&mut declaration.name),
-            [declaration.args.as_mut()],
+            declaration.args.as_mut(),
+            None,
         );
     });
     count
 }
 
-/// `action` applied to one node: its `kind` (for `RenameTag`), its `name` if
-/// it has one to rename, and its `data`. Returns how many transformations it
-/// made (0 or 1).
 /// Applies `action` to a node of `kind`: to its name, or to the `key: value` pairs of its groups
 /// (`(args)`, and `{meta}` for a node that has one).
-fn apply_to<'a>(
+fn apply_to(
     action: &StructuralAction,
     kind: &str,
     name: Option<&mut Name>,
-    groups: impl IntoIterator<Item = Option<&'a mut Tuple>>,
+    args: Option<&mut Tuple>,
+    meta: Option<&mut tomet_ast::Bindings>,
 ) -> usize {
-    let groups = groups.into_iter().flatten();
     match action {
         StructuralAction::RenameTag { from, to } => {
             if kind.eq_ignore_ascii_case(from) {
@@ -74,15 +77,28 @@ fn apply_to<'a>(
         StructuralAction::RenameKey { old_key, new_key } => {
             // A key is held once: where `new_key` is already taken, the entry keeps its key.
             let mut changed = false;
-            for group in groups {
-                changed |= group.rename(old_key, new_key).unwrap_or(false);
+            if let Some(args) = args {
+                changed |= args.rename(old_key, new_key).unwrap_or(false);
+            }
+            if let Some(meta) = meta {
+                changed |= meta.rename(old_key, new_key).unwrap_or(false);
             }
             usize::from(changed)
         }
         StructuralAction::ReplaceValue { key, new_value } => {
             let mut changed = false;
-            for group in groups {
-                for (k, value) in group.named_mut() {
+            if let Some(args) = args {
+                for (k, value) in args.binding_entries_mut() {
+                    if k.as_name() == Some(key.as_str())
+                        && let Some(v) = value.as_value_mut()
+                    {
+                        *v = Value::Scalar(Scalar::Text(new_value.clone()));
+                        changed = true;
+                    }
+                }
+            }
+            if let Some(meta) = meta {
+                for (k, value) in meta.named_values_mut() {
                     if k == key {
                         *value = Value::Scalar(Scalar::Text(new_value.clone()));
                         changed = true;

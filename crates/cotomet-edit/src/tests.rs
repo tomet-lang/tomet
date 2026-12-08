@@ -1,5 +1,5 @@
 use crate::{Document, EditError};
-use tomet_ast::cotomet::{Tuple, TupleEntry, Value};
+use tomet_ast::cotomet::{Member, Tuple, Value};
 use tomet_ast::{Data, Element, Name, Placement};
 use tomet_scalar::Scalar;
 use tomet_span::Span;
@@ -500,10 +500,9 @@ mixed: (10, b: 20)
         Err(EditError::NonMapRoot)
     );
     assert_eq!(
-        doc.apply_value(&Value::Tuple(Tuple::from_entries([
-            TupleEntry::unnamed(int(1)),
-            TupleEntry::named("k", int(2)),
-        ]))),
+        doc.apply_value(&Value::Tuple(
+            Tuple::try_from_parts([int(1)], [("k".to_string(), Member::Value(int(2)))]).unwrap()
+        )),
         Err(EditError::NonMapRoot)
     );
     assert_eq!(

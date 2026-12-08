@@ -51,11 +51,11 @@ pub mod de;
 pub mod error;
 pub mod ser;
 
-pub use cotomet_print::print_value;
-pub use de::from_value;
+pub use cotomet_print::{print_scope, print_value};
+pub use de::{from_member, from_scope, from_value};
 pub use error::{Error, Result, Segment};
 pub use ser::to_value;
-pub use tomet_ast::cotomet::Value;
+pub use tomet_ast::cotomet::{Bindings, Member, Scope, Value};
 
 /// Parse a cotomet data document or standalone value into `T` via Serde.
 ///
@@ -65,7 +65,7 @@ pub use tomet_ast::cotomet::Value;
 /// [`from_str_with_header`] to inspect the leading declarations too.
 pub fn from_str<T: for<'de> serde::Deserialize<'de>>(src: &str) -> Result<T> {
     let file = tomet_ast_parser::parse_cotomet_document_or_value(src)?;
-    de::from_value(file.body)
+    de::from_member(file.body)
 }
 
 /// Parse a cotomet data document or standalone value into its leading
@@ -74,14 +74,41 @@ pub fn from_str_with_header<T: for<'de> serde::Deserialize<'de>>(
     src: &str,
 ) -> Result<(Vec<tomet_ast::Attribute>, T)> {
     let file = tomet_ast_parser::parse_cotomet_document_or_value(src)?;
-    let value = de::from_value(file.body)?;
+    let value = de::from_member(file.body)?;
     Ok((file.header, value))
 }
 
 /// Render `T` into cotomet data text via Serde.
+///
+/// Since Serde's data model does not distinguish open [`Scope`]s from closed map tuples,
+/// a root keyed-only map (and its non-empty nested maps) is projected into [`Scope`] blocks
+/// for idiomatic `.ctmt` output, while empty maps stay `key: ()` and sequences/scalars stay inline.
 pub fn to_string<T: serde::Serialize + ?Sized>(value: &T) -> Result<String> {
     let v = ser::to_value(value)?;
-    Ok(cotomet_print::print_value(&v))
+    match v {
+        Value::Tuple(tuple) if tuple.has_no_items() => {
+            Ok(cotomet_print::print_scope(&tuple_to_scope(tuple)))
+        }
+        other => Ok(cotomet_print::print_value(&other)),
+    }
+}
+
+fn tuple_to_scope(tuple: tomet_ast::cotomet::Tuple) -> Scope {
+    let entries = tuple
+        .into_parts()
+        .1
+        .into_entries()
+        .map(|(k, m)| {
+            let member = match m {
+                Member::Scope(s) => Member::Scope(s),
+                Member::Value(Value::Tuple(t)) if !t.is_empty() && t.has_no_items() => {
+                    Member::Scope(tuple_to_scope(t))
+                }
+                Member::Value(v) => Member::Value(v),
+            };
+            (k, member)
+        });
+    Scope::from_entries(entries)
 }
 
 #[cfg(test)]
@@ -206,12 +233,17 @@ mod tests {
 
     #[test]
     fn deserialize_seq_and_tuple_take_unnamed_entries() {
-        use tomet_ast::cotomet::{Tuple, TupleEntry};
-        let mixed = Value::Tuple(Tuple::from_entries(vec![
-            TupleEntry::unnamed(Value::Scalar(Scalar::Int(10))),
-            TupleEntry::named("a", Value::Scalar(Scalar::Text("x".into()))),
-            TupleEntry::unnamed(Value::Scalar(Scalar::Int(20))),
-        ]));
+        use tomet_ast::cotomet::{Member, Tuple};
+        let mixed = Value::Tuple(
+            Tuple::try_from_parts(
+                [Value::Scalar(Scalar::Int(10)), Value::Scalar(Scalar::Int(20))],
+                [(
+                    "a".to_string(),
+                    Member::Value(Value::Scalar(Scalar::Text("x".into()))),
+                )],
+            )
+            .unwrap(),
+        );
         let seq: Vec<i64> = from_value(mixed.clone()).expect("seq takes unnamed entries");
         assert_eq!(seq, vec![10, 20]);
         let pair: (i64, i64) = from_value(mixed).expect("tuple takes unnamed entries");
@@ -221,13 +253,24 @@ mod tests {
     #[test]
     fn deserialize_map_takes_named_entries_and_struct_binds_positional_and_named() {
         use std::collections::BTreeMap;
-        use tomet_ast::cotomet::{Tuple, TupleEntry};
+        use tomet_ast::cotomet::{Member, Tuple};
 
-        let mixed_for_map = Value::Tuple(Tuple::from_entries(vec![
-            TupleEntry::unnamed(Value::Scalar(Scalar::Int(10))),
-            TupleEntry::named("label", Value::Scalar(Scalar::Text("Inbox".into()))),
-            TupleEntry::named("path", Value::Scalar(Scalar::Text("notes/inbox".into()))),
-        ]));
+        let mixed_for_map = Value::Tuple(
+            Tuple::try_from_parts(
+                [Value::Scalar(Scalar::Int(10))],
+                [
+                    (
+                        "label".to_string(),
+                        Member::Value(Value::Scalar(Scalar::Text("Inbox".into()))),
+                    ),
+                    (
+                        "path".to_string(),
+                        Member::Value(Value::Scalar(Scalar::Text("notes/inbox".into()))),
+                    ),
+                ],
+            )
+            .unwrap(),
+        );
         let map: BTreeMap<String, String> =
             from_value(mixed_for_map.clone()).expect("map takes named entries");
         assert_eq!(map.len(), 2);
@@ -240,10 +283,16 @@ mod tests {
             .to_string();
         assert!(err.contains("duplicate field `label`"), "{err}");
 
-        let mixed_for_struct = Value::Tuple(Tuple::from_entries(vec![
-            TupleEntry::unnamed(Value::Scalar(Scalar::Text("Inbox".into()))),
-            TupleEntry::named("path", Value::Scalar(Scalar::Text("notes/inbox".into()))),
-        ]));
+        let mixed_for_struct = Value::Tuple(
+            Tuple::try_from_parts(
+                [Value::Scalar(Scalar::Text("Inbox".into()))],
+                [(
+                    "path".to_string(),
+                    Member::Value(Value::Scalar(Scalar::Text("notes/inbox".into()))),
+                )],
+            )
+            .unwrap(),
+        );
         let bm: Bookmark = from_value(mixed_for_struct).expect("struct binds positional + named");
         assert_eq!(
             bm,
@@ -271,7 +320,7 @@ mod tests {
 
     #[test]
     fn deserialize_any_dispatches_by_shape() {
-        use tomet_ast::cotomet::{Tuple, TupleEntry};
+        use tomet_ast::cotomet::{Member, Tuple};
 
         #[derive(Debug, PartialEq)]
         enum AnyShape {
@@ -337,18 +386,26 @@ mod tests {
             .unwrap(),
             AnyShape::Map(vec![("k".into(), "v".into())])
         );
-        // Mixed -> map with unnamed keyed by position among unnamed
+        // Mixed -> map with unnamed items keyed by position first, then keyed bindings
         assert_eq!(
-            from_value::<AnyShape>(Value::Tuple(Tuple::from_entries(vec![
-                TupleEntry::unnamed(Value::Scalar(Scalar::Text("a".into()))),
-                TupleEntry::named("k", Value::Scalar(Scalar::Text("v".into()))),
-                TupleEntry::unnamed(Value::Scalar(Scalar::Text("b".into()))),
-            ])))
+            from_value::<AnyShape>(Value::Tuple(
+                Tuple::try_from_parts(
+                    [
+                        Value::Scalar(Scalar::Text("a".into())),
+                        Value::Scalar(Scalar::Text("b".into())),
+                    ],
+                    [(
+                        "k".to_string(),
+                        Member::Value(Value::Scalar(Scalar::Text("v".into()))),
+                    )],
+                )
+                .unwrap()
+            ))
             .unwrap(),
             AnyShape::Map(vec![
                 ("0".into(), "a".into()),
-                ("k".into(), "v".into()),
                 ("1".into(), "b".into()),
+                ("k".into(), "v".into()),
             ])
         );
     }

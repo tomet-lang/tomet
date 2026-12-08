@@ -24,7 +24,7 @@ pub fn parse_type_spec(spec: &Value) -> Result<Type, TypeError> {
     match spec {
         Value::Scalar(Scalar::Text(text)) => text.parse(),
         Value::Constructor(name, args) => {
-            if !args.has_no_named() {
+            if !args.has_no_bindings() {
                 return Err(TypeError::NotAType);
             }
             let positional = args.unnamed().map(arg).collect::<Result<Vec<_>, _>>()?;

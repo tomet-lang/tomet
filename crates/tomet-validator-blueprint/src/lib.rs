@@ -10,9 +10,9 @@ pub mod ctmt;
 pub mod slot;
 
 pub use ctmt::{
-    CtmtBlueprintSchema, HeaderAttrSchema, MapEntrySchema, MapSchema, TupleSchema, ValueSchema,
-    extract_ctmt_blueprint_schema, validate_ctmt_against_blueprint, validate_ctmt_against_schema,
-    validate_ctmt_blueprint,
+    CtmtBlueprintSchema, HeaderAttrSchema, MapEntrySchema, MapSchema, MemberSchema, TupleSchema,
+    ValueSchema, extract_ctmt_blueprint_schema, validate_ctmt_against_blueprint,
+    validate_ctmt_against_schema, validate_ctmt_blueprint,
 };
 pub use slot::{EnumVariant, SlotSpec, SlotType};
 
@@ -117,8 +117,11 @@ pub fn extract_blueprint_schema(blueprint: &Document) -> Option<BlueprintSchema>
                 if let Some(Value::Tuple(entries)) =
                     tomet_semantics::data::attribute_entries(declaration)
                 {
-                    for (k, v) in entries.named() {
-                        let expected_type = find_type_slot(v).and_then(evaluate_type_slot);
+                    for (k, member) in entries.bindings().named() {
+                        let expected_type = member
+                            .as_value()
+                            .and_then(find_type_slot)
+                            .and_then(evaluate_type_slot);
                         required_meta_keys.push(RequiredMetaKey {
                             key: k.to_string(),
                             span,
@@ -202,8 +205,11 @@ pub fn validate_against_schema(
                 if let Some(Value::Tuple(entries)) =
                     tomet_semantics::data::attribute_entries(declaration)
                 {
-                    for (k, v) in entries.into_named() {
-                        doc_fields.insert(k, (Some(v), declaration.span));
+                    for (k, member) in entries.into_parts().1.into_entries() {
+                        if let Some(name) = k.as_name() {
+                            doc_fields
+                                .insert(name.to_string(), (member.into_value(), declaration.span));
+                        }
                     }
                 }
             }

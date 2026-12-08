@@ -10,7 +10,9 @@
 
 use std::collections::HashMap;
 
-use tomet_ast::{BinaryOp, Block, Document, Expr, ExprKind, Placement, Tuple, TupleEntry, Value};
+use tomet_ast::{
+    BinaryOp, Bindings, Block, Document, Expr, ExprKind, Member, Placement, Tuple, Value,
+};
 use tomet_attribute::{Arity, Placeholder, is_ident_placeholder, placeholder_of};
 use tomet_expr::{
     CacheRequest, Closure, DirRef, DocRef, Env, EvalContext, EvalError, EvalValue, Namespace,
@@ -106,10 +108,21 @@ pub fn evaluate(expr: &Expr, cx: &EvalContext) -> Result<EvalValue, EvalError> {
 fn refers_to_vault(value: &EvalValue) -> bool {
     match value {
         EvalValue::Document(_) | EvalValue::Directory(_) | EvalValue::Part { .. } => true,
-        EvalValue::Tuple(tuple) => tuple.values().any(refers_to_vault),
-        EvalValue::Constructor(_, args) => args.values().any(refers_to_vault),
+        EvalValue::Tuple(tuple) => tuple_refers_to_vault(tuple),
+        EvalValue::Constructor(_, args) => tuple_refers_to_vault(args),
         _ => false,
     }
+}
+
+fn tuple_refers_to_vault(tuple: &Tuple<EvalValue>) -> bool {
+    tuple.items().iter().any(refers_to_vault) || bindings_refers_to_vault(tuple.bindings())
+}
+
+fn bindings_refers_to_vault(bindings: &Bindings<EvalValue>) -> bool {
+    bindings.members().any(|member| match member {
+        Member::Value(v) => refers_to_vault(v),
+        Member::Scope(s) => bindings_refers_to_vault(s.bindings()),
+    })
 }
 
 /// Evaluates `expr` in `cx`, requiring the result to have a data representation.
@@ -146,20 +159,26 @@ fn eval(expr: &Expr, cx: &EvalContext, env: &Env) -> Result<EvalValue, EvalError
         ExprKind::Literal(literal) => Ok(EvalValue::from(literal.clone())),
         ExprKind::Group(inner) => eval(inner, cx, env),
         ExprKind::Seq(items) => {
-            let mut entries = Vec::with_capacity(items.len());
+            let mut tuple = Tuple::new();
             for item in items {
                 match &item.kind {
                     ExprKind::NamedArg { name, value } => {
-                        entries.push(TupleEntry::named(name.clone(), eval(value, cx, env)?));
+                        tuple
+                            .try_push_named(name.clone(), eval(value, cx, env)?)
+                            .map_err(|e| {
+                                EvalError::message(format!("duplicate key `{}` in tuple", e.key))
+                            })?;
                     }
                     _ => {
-                        entries.push(TupleEntry::unnamed(eval(item, cx, env)?));
+                        tuple
+                            .try_push_item(eval(item, cx, env)?)
+                            .map_err(|e| {
+                                EvalError::message(format!("duplicate key `{}` in tuple", e.key))
+                            })?;
                     }
                 }
             }
-            Tuple::try_from_entries(entries)
-                .map(EvalValue::Tuple)
-                .map_err(|e| EvalError::message(format!("duplicate key `{}` in tuple", e.key)))
+            Ok(EvalValue::Tuple(tuple))
         }
         ExprKind::Identifier(name) => name_value(name, cx, env),
         ExprKind::Lambda { params, body } => {
@@ -241,13 +260,19 @@ fn member_value(value: EvalValue, member: &str) -> Result<EvalValue, EvalError> 
         EvalValue::Directory(dir) => parts::directory_member(dir, member),
         EvalValue::DateTime(value) => datetime_member(value, member),
         EvalValue::Tuple(tuple) => {
-            tuple
-                .get(member)
-                .cloned()
-                .ok_or_else(|| EvalError::UnknownMember {
+            if let Some(v) = tuple.get(member) {
+                Ok(v.clone())
+            } else if let Some(s) = tuple.get_scope(member) {
+                Ok(EvalValue::Tuple(
+                    Tuple::try_from_bindings(s.bindings().clone())
+                        .expect("scope keys are distinct"),
+                ))
+            } else {
+                Err(EvalError::UnknownMember {
                     on: "tuple",
                     member: member.to_string(),
                 })
+            }
         }
         EvalValue::Scalar(s) if !matches!(s, Scalar::None | Scalar::Auto) => {
             if member == "0" {
@@ -411,14 +436,14 @@ fn cache_call(
 fn parse_cache_inputs(kind: &str, expr: &Expr, value: EvalValue) -> Result<Vec<String>, EvalError> {
     match value {
         EvalValue::Tuple(tuple) => {
-            let mut out = Vec::with_capacity(tuple.len());
-            for entry in tuple.entries() {
-                if let Some(name) = entry.name() {
-                    return Err(EvalError::message(format!(
-                        "`inputs` in `cache.{kind}` takes unnamed strings, not named entry `{name}`"
-                    )));
-                }
-                match entry.value() {
+            if let Some((key, _)) = tuple.bindings().entries().next() {
+                return Err(EvalError::message(format!(
+                    "`inputs` in `cache.{kind}` takes unnamed strings, not named entry `{key}`"
+                )));
+            }
+            let mut out = Vec::with_capacity(tuple.items().len());
+            for item in tuple.items() {
+                match item {
                     EvalValue::Scalar(Scalar::Text(s)) => out.push(s.clone()),
                     other => {
                         return Err(EvalError::mismatch(

@@ -46,9 +46,9 @@ pub fn admits(ty: &Type, value: &Value) -> Result<(), Mismatch> {
         },
         Kind::Bool => matches!(value.as_scalar(), Some(Scalar::Bool(_))),
         Kind::List => match value {
-            Value::Tuple(tuple) if tuple.has_no_named() => {
+            Value::Tuple(tuple) if tuple.has_no_bindings() => {
                 if let Some(item_type) = ty.item() {
-                    for item in tuple.values() {
+                    for item in tuple.items() {
                         admits(item_type, item)?;
                     }
                 }
@@ -118,7 +118,7 @@ pub fn value_to_datum(value: &Value) -> Option<Datum> {
             },
             s => Datum::Scalar(s.clone()),
         },
-        Value::Tuple(tuple) if tuple.has_no_named() => {
+        Value::Tuple(tuple) if tuple.has_no_bindings() => {
             Datum::Seq(tuple.unnamed().map(value_to_datum).collect::<Option<_>>()?)
         }
         _ => return None,
@@ -144,9 +144,9 @@ pub fn admits_default(ty: &Type) -> Result<(), Mismatch> {
 pub fn describe_tuple(tuple: &Tuple) -> &'static str {
     if tuple.is_empty() {
         "an empty tuple"
-    } else if tuple.has_no_named() {
+    } else if tuple.has_no_bindings() {
         "a list"
-    } else if tuple.has_no_unnamed() {
+    } else if tuple.has_no_items() {
         "a map"
     } else {
         "a list with named entries"
@@ -361,7 +361,11 @@ mod tests {
         let Some(tuple) = &parsed.header[0].args else {
             panic!("a tuple");
         };
-        let placeholders: Vec<bool> = tuple.values().map(is_placeholder).collect();
+        let placeholders: Vec<bool> = tuple
+            .bindings()
+            .named_values()
+            .map(|(_, v)| is_placeholder(v))
+            .collect();
         assert_eq!(placeholders, [true, true, false]);
     }
 

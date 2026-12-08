@@ -6,7 +6,7 @@
 //! one sent, and `==` ignores spans, so each test also says that serializing the read-back
 //! document again gives the same text: that holds a span, a key's kind and an entry's place too.
 
-use tomet_ast::{Document, Value};
+use tomet_ast::{Document, Scope, Value};
 use tomet_ast_parser::{parse_data_document, parse_document, parse_value};
 use tomet_tests::parseable_corpus;
 
@@ -69,7 +69,7 @@ fn every_data_file_of_the_corpus_reads_back_as_itself() {
         let src = std::fs::read_to_string(&path).unwrap();
         let doc =
             parse_data_document(&src).unwrap_or_else(|e| panic!("{name} does not parse: {e}"));
-        round_trip!(Document<Value>, &doc);
+        round_trip!(Document<Scope>, &doc);
         checked += 1;
     }
     assert!(checked > 0, "no `ok-*.ctmt` fixture found in {dir:?}");
@@ -113,7 +113,9 @@ fn what_used_to_share_a_shape_is_told_apart() {
 
     // They are told apart by what is written, not by guessing at its shape.
     let tags: Vec<String> = args
-        .values()
+        .bindings()
+        .members()
+        .filter_map(|m| m.as_value())
         .map(|v| wire!(v).as_object().unwrap().keys().next().unwrap().clone())
         .collect();
     assert_eq!(
@@ -137,11 +139,11 @@ fn what_used_to_share_a_shape_is_told_apart() {
 
     // A type seat key and a quoted key that spells it are two keys.
     assert_eq!(args.len(), 11);
-    let keys: Vec<serde_json::Value> = wire!(args)["entries"]
+    let keys: Vec<serde_json::Value> = wire!(args)["bindings"]["entries"]
         .as_array()
         .unwrap()
         .iter()
-        .map(|e| e["key"].clone())
+        .map(|e| e[0].clone())
         .collect();
     assert!(keys[9]["TypeSlot"].is_object(), "{:?}", keys[9]);
     assert_eq!(keys[10], serde_json::json!({"Name": "<$int>"}));
@@ -177,14 +179,21 @@ fn a_tuple_keeps_the_order_and_the_kind_of_its_keys() {
     };
     let keys: Vec<String> = t.keyed().map(|(k, _)| k.into_owned()).collect();
     assert_eq!(keys, ["0", "1", "b", "a"]);
-    let entries = wire!(t)["entries"].clone();
-    let kinds: Vec<bool> = entries
+    let w = wire!(t);
+    assert_eq!(w["items"].as_array().unwrap().len(), 2);
+    let binding_keys: Vec<serde_json::Value> = w["bindings"]["entries"]
         .as_array()
         .unwrap()
         .iter()
-        .map(|e| e["key"].is_null())
+        .map(|e| e[0].clone())
         .collect();
-    assert_eq!(kinds, [true, true, false, false]);
+    assert_eq!(
+        binding_keys,
+        [
+            serde_json::json!({"Name": "b"}),
+            serde_json::json!({"Name": "a"}),
+        ]
+    );
 }
 
 mod plain {

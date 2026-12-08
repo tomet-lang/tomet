@@ -10,7 +10,7 @@
 //! holds it to that ([`Type::holds_text`]). What a type is, and what form its
 //! text takes, is `tomet-type`'s to say.
 
-use tomet_ast::{Tuple, TupleEntry, Value};
+use tomet_ast::{Tuple, Value};
 use tomet_attribute::VarDecl;
 use tomet_scalar::Scalar;
 use tomet_type::{Kind, Type, Version};
@@ -115,14 +115,12 @@ pub fn var_scope(
             (None, None) => None,
         };
         match value {
-            Some(value) => values.push(TupleEntry::named(name.clone(), value)),
+            Some(value) => values.push((name.clone(), value)),
             None => unset.push(name.clone()),
         }
     }
     Ok(VarScope {
-        values: EvalValue::Tuple(
-            Tuple::try_from_entries(values).expect("variable names are unique"),
-        ),
+        values: EvalValue::Tuple(Tuple::from_named(values)),
         unset,
     })
 }
@@ -234,14 +232,9 @@ pub fn shaped(ty: &Type, value: EvalValue) -> EvalValue {
             _ => EvalValue::Scalar(Scalar::Number(text)),
         },
         (Kind::List, EvalValue::Tuple(tuple)) => match ty.item() {
-            Some(item) => {
-                let mapped = tuple
-                    .unnamed()
-                    .cloned()
-                    .map(|value| TupleEntry::unnamed(shaped(item, value)))
-                    .collect::<Vec<_>>();
-                EvalValue::Tuple(Tuple::try_from_entries(mapped).unwrap())
-            }
+            Some(item) => EvalValue::Tuple(Tuple::from_unnamed(
+                tuple.into_unnamed().map(|value| shaped(item, value)),
+            )),
             None => EvalValue::Tuple(tuple),
         },
         (Kind::List, single) => {

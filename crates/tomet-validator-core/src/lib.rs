@@ -417,9 +417,9 @@ pub fn check_constructor(
 }
 
 /// Checks every namespaced constructor call in a `.ctmt` file (`header` declarations and `body`
-/// value) against the vocabularies in `bindings`.
+/// scope) against the vocabularies in `bindings`.
 pub fn check_ctmt_calls(
-    file: &Document<tomet_ast::Value>,
+    file: &Document<tomet_ast::Scope>,
     bindings: &Bindings,
     errors: &mut Vec<Diagnostic>,
 ) {
@@ -428,9 +428,26 @@ pub fn check_ctmt_calls(
             check_constructor(head, args, span, bindings, errors);
         });
     }
-    tomet_tree::for_each_constructor_in_value(&file.body, |head, args, span| {
-        check_constructor(head, args, span, bindings, errors);
-    });
+    check_ctmt_calls_in_bindings(file.body.bindings(), bindings, errors);
+}
+
+fn check_ctmt_calls_in_bindings(
+    doc_bindings: &tomet_ast::Bindings,
+    bindings: &Bindings,
+    errors: &mut Vec<Diagnostic>,
+) {
+    for (_, member) in doc_bindings.entries() {
+        match member {
+            tomet_ast::Member::Value(value) => {
+                tomet_tree::for_each_constructor_in_value(value, |head, args, span| {
+                    check_constructor(head, args, span, bindings, errors);
+                });
+            }
+            tomet_ast::Member::Scope(scope) => {
+                check_ctmt_calls_in_bindings(scope.bindings(), bindings, errors);
+            }
+        }
+    }
 }
 
 fn check_params_of(
@@ -788,8 +805,8 @@ pub fn check_field_types(
                 else {
                     continue;
                 };
-                for (field, value) in entries.named() {
-                    check_meta_field_entry(field, value, field_types, declaration.span, errors);
+                for (field, member) in entries.bindings().named() {
+                    check_meta_member_entry(field, member, field_types, declaration.span, errors);
                 }
             }
             // The identity of a document is the field `id` of its vault's settings, wherever
@@ -813,6 +830,31 @@ pub fn check_field_types(
     }
 }
 
+fn check_meta_member_entry(
+    field: &str,
+    member: &tomet_ast::Member,
+    field_types: &std::collections::BTreeMap<String, String>,
+    span: Span,
+    errors: &mut Vec<Diagnostic>,
+) {
+    match member {
+        tomet_ast::Member::Value(value) => {
+            check_meta_field_entry(field, value, field_types, span, errors);
+        }
+        tomet_ast::Member::Scope(scope) => {
+            for (sub_field, sub_member) in scope.named() {
+                check_meta_member_entry(
+                    &format!("{field}.{sub_field}"),
+                    sub_member,
+                    field_types,
+                    span,
+                    errors,
+                );
+            }
+        }
+    }
+}
+
 fn check_meta_field_entry(
     field: &str,
     value: &tomet_ast::Value,
@@ -822,10 +864,10 @@ fn check_meta_field_entry(
 ) {
     errors.extend(field_value_error(field, value, field_types, span));
     if let tomet_ast::Value::Tuple(nested) = value {
-        for (sub_field, sub_value) in nested.named() {
-            check_meta_field_entry(
+        for (sub_field, sub_member) in nested.bindings().named() {
+            check_meta_member_entry(
                 &format!("{field}.{sub_field}"),
-                sub_value,
+                sub_member,
                 field_types,
                 span,
                 errors,

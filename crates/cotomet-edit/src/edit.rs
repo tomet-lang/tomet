@@ -2,7 +2,7 @@
 
 use std::collections::HashSet;
 
-use tomet_ast::cotomet::{Tuple, Value};
+use tomet_ast::cotomet::{Bindings, Member, Scope, Tuple, Value};
 use tomet_cst::{SyntaxKind as K, SyntaxNode, TextRange};
 use tomet_scalar::Scalar;
 use tomet_spelling::{is_bare_scope_head, key_text, scope_head_text};
@@ -42,7 +42,7 @@ fn apply_edits(src: &str, mut edits: Vec<TextEdit>) -> String {
 
 /// Validates that no key segment is empty and no strict prefix of `path` is bound
 /// to a non-map value.
-fn check_set_conflicts(body: &Value, path: &[&str]) -> Result<(), EditError> {
+fn check_set_conflicts(body: &Scope, path: &[&str]) -> Result<(), EditError> {
     for (i, &seg) in path.iter().enumerate() {
         if seg.is_empty() {
             return Err(EditError::Conflict {
@@ -52,18 +52,16 @@ fn check_set_conflicts(body: &Value, path: &[&str]) -> Result<(), EditError> {
         }
     }
 
-    let mut cur = body;
+    let mut cur: &Bindings = body.bindings();
     for i in 0..path.len() - 1 {
         let seg = path[i];
-        let Some(tuple) = cur.as_tuple() else {
-            unreachable!("loop only continues when `cur` is a tuple");
-        };
-        let Some(next) = tuple.get(seg) else {
+        let Some(next) = cur.get(seg) else {
             return Ok(());
         };
         match next {
-            Value::Tuple(t) if t.has_no_unnamed() => cur = next,
-            other => {
+            Member::Scope(s) => cur = s.bindings(),
+            Member::Value(Value::Tuple(t)) if t.has_no_items() => cur = t.bindings(),
+            Member::Value(other) => {
                 let kind = match other {
                     Value::Scalar(_) => "scalar",
                     Value::Constructor(..) => "call",
@@ -84,7 +82,7 @@ fn check_set_conflicts(body: &Value, path: &[&str]) -> Result<(), EditError> {
 /// Computes the edited source text for `Document::set(path, value)`.
 pub(crate) fn set_value(
     src: &str,
-    body: &Value,
+    body: &Scope,
     path: &[&str],
     value: &Value,
 ) -> Result<String, EditError> {
@@ -223,7 +221,8 @@ fn render_replacement_entry(
                 None => format!("{raw_head}: {}", cotomet_print::print_inline_value(value)),
             };
         }
-        let unindented = cotomet_print::print_scope_entry(key, value, 0);
+        let member = value_to_member(value);
+        let unindented = cotomet_print::print_scope_entry(key, &member, 0);
         return indent_continuation_lines(&unindented, indent);
     }
 
@@ -257,41 +256,44 @@ pub(crate) fn remove_key(src: &str, path: &[&str]) -> Result<Option<String>, Edi
 /// Applies recursive named-map diffing from `target` onto `doc`.
 pub(crate) fn apply_target_value(
     src: &mut String,
-    body: &mut Value,
+    body: &mut Scope,
     target: &Value,
 ) -> Result<(), EditError> {
     let Value::Tuple(target_tuple) = target else {
         return Err(EditError::NonMapRoot);
     };
-    if !target_tuple.has_no_unnamed() {
+    if !target_tuple.has_no_items() {
         return Err(EditError::NonMapRoot);
     }
 
     let mut path = Vec::new();
-    diff_maps(src, body, &mut path, target_tuple)
+    diff_maps(src, body, &mut path, target_tuple.bindings())
 }
 
 fn diff_maps(
     src: &mut String,
-    body: &mut Value,
+    body: &mut Scope,
     prefix: &mut Vec<String>,
-    target: &Tuple,
+    target: &Bindings,
 ) -> Result<(), EditError> {
     // 1. Update changed values and insert added keys first so replacing all keys inside a
     //    `SCOPE` does not prematurely prune the `SCOPE` before inserting its new keys.
-    for (key, target_val) in target.named() {
+    for (key, target_member) in target.entries() {
+        let Some(target_val) = target_member.as_value() else {
+            continue;
+        };
         prefix.push(key.to_string());
         let existing = lookup_path(body, prefix).cloned();
         match existing {
-            Some(cur_val) => {
-                if values_equivalent(&cur_val, target_val) {
+            Some(cur_member) => {
+                if member_and_value_equivalent(&cur_member, target_val) {
                     prefix.pop();
                     continue;
                 }
                 if let (Some(_), Some(target_sub)) =
-                    (as_named_map(&cur_val), as_non_empty_map(target_val))
+                    (member_bindings(&cur_member), as_non_empty_map(target_val))
                 {
-                    diff_maps(src, body, prefix, target_sub)?;
+                    diff_maps(src, body, prefix, target_sub.bindings())?;
                 } else {
                     let path_refs: Vec<&str> = prefix.iter().map(String::as_str).collect();
                     let next_src = set_value(src, body, &path_refs, target_val)?;
@@ -313,9 +315,9 @@ fn diff_maps(
 
     // 2. Remove keys absent from `target`.
     let current_keys: Vec<String> = {
-        let cur_val = lookup_path(body, prefix);
-        match cur_val.and_then(Value::as_tuple) {
-            Some(t) => t.keyed().map(|(k, _)| k.into_owned()).collect(),
+        let cur_bindings = lookup_bindings(body, prefix);
+        match cur_bindings {
+            Some(b) => b.entries().map(|(k, _)| k.clone()).collect(),
             None => Vec::new(),
         }
     };
@@ -336,28 +338,73 @@ fn diff_maps(
     Ok(())
 }
 
-fn lookup_path<'a>(mut cur: &'a Value, path: &[String]) -> Option<&'a Value> {
+fn lookup_bindings<'a>(body: &'a Scope, path: &[String]) -> Option<&'a Bindings> {
+    let mut cur = body.bindings();
     for seg in path {
-        cur = cur.as_tuple()?.get(seg)?;
+        cur = match cur.get(seg)? {
+            Member::Scope(s) => s.bindings(),
+            Member::Value(Value::Tuple(t)) if t.has_no_items() => t.bindings(),
+            _ => return None,
+        };
     }
     Some(cur)
+}
+
+fn lookup_path<'a>(body: &'a Scope, path: &[String]) -> Option<&'a Member> {
+    let (last, parent) = path.split_last()?;
+    lookup_bindings(body, parent)?.get(last)
+}
+
+fn member_bindings(member: &Member) -> Option<&Bindings> {
+    match member {
+        Member::Scope(s) => Some(s.bindings()),
+        Member::Value(Value::Tuple(t)) if t.has_no_items() => Some(t.bindings()),
+        _ => None,
+    }
+}
+
+fn member_and_value_equivalent(a: &Member, b: &Value) -> bool {
+    match (a, b) {
+        (Member::Value(va), vb) => values_equivalent(va, vb),
+        (Member::Scope(sa), Value::Tuple(tb)) => {
+            tb.has_no_items() && bindings_equivalent(sa.bindings(), tb.bindings())
+        }
+        _ => false,
+    }
+}
+
+fn members_equivalent(a: &Member, b: &Member) -> bool {
+    match (a, b) {
+        (Member::Value(va), Member::Value(vb)) => values_equivalent(va, vb),
+        (Member::Scope(sa), Member::Scope(sb)) => bindings_equivalent(sa.bindings(), sb.bindings()),
+        (Member::Scope(sa), Member::Value(vb)) => member_and_value_equivalent(&Member::Scope(sa.clone()), vb),
+        (Member::Value(va), Member::Scope(sb)) => member_and_value_equivalent(&Member::Scope(sb.clone()), va),
+    }
+}
+
+fn bindings_equivalent(a: &Bindings, b: &Bindings) -> bool {
+    a.len() == b.len()
+        && a.entries()
+            .zip(b.entries())
+            .all(|((ka, ma), (kb, mb))| ka == kb && members_equivalent(ma, mb))
+}
+
+fn tuples_equivalent(ta: &Tuple, tb: &Tuple) -> bool {
+    ta.items().len() == tb.items().len()
+        && ta
+            .items()
+            .iter()
+            .zip(tb.items().iter())
+            .all(|(va, vb)| values_equivalent(va, vb))
+        && bindings_equivalent(ta.bindings(), tb.bindings())
 }
 
 fn values_equivalent(a: &Value, b: &Value) -> bool {
     match (a, b) {
         (Value::Scalar(sa), Value::Scalar(sb)) => scalars_equivalent(sa, sb),
-        (Value::Tuple(ta), Value::Tuple(tb)) => {
-            ta.len() == tb.len()
-                && ta.entries().zip(tb.entries()).all(|(ea, eb)| {
-                    ea.key() == eb.key() && values_equivalent(ea.value(), eb.value())
-                })
-        }
+        (Value::Tuple(ta), Value::Tuple(tb)) => tuples_equivalent(ta, tb),
         (Value::Constructor(na, aa), Value::Constructor(nb, ab)) => {
-            na == nb
-                && aa.len() == ab.len()
-                && aa.entries().zip(ab.entries()).all(|(ea, eb)| {
-                    ea.key() == eb.key() && values_equivalent(ea.value(), eb.value())
-                })
+            na == nb && tuples_equivalent(aa, ab)
         }
         (Value::Element(ea), Value::Element(eb)) => ea == eb,
         _ => false,
@@ -701,16 +748,27 @@ fn all_bare_identifiers(segments: &[&str]) -> bool {
 
 fn as_non_empty_map(value: &Value) -> Option<&Tuple> {
     match value {
-        Value::Tuple(t) if !t.is_empty() && t.has_no_unnamed() => Some(t),
+        Value::Tuple(t) if !t.is_empty() && t.has_no_items() => Some(t),
         _ => None,
     }
 }
 
-fn as_named_map(value: &Value) -> Option<&Tuple> {
-    match value {
-        Value::Tuple(t) if t.has_no_unnamed() => Some(t),
-        _ => None,
+fn value_to_member(value: &Value) -> Member {
+    match as_non_empty_map(value) {
+        Some(tuple) => Member::Scope(tuple_to_scope(tuple)),
+        None => Member::Value(value.clone()),
     }
+}
+
+fn tuple_to_scope(tuple: &Tuple) -> Scope {
+    let entries = tuple.bindings().entries().map(|(k, m)| {
+        let member = match m {
+            Member::Scope(s) => Member::Scope(s.clone()),
+            Member::Value(v) => value_to_member(v),
+        };
+        (k.clone(), member)
+    });
+    Scope::from_entries(entries)
 }
 
 fn render_inline_map_entry(rem: &[&str], value: &Value) -> String {
@@ -743,7 +801,8 @@ fn render_bare_dotted_entry_unindented(rem: &[&str], value: &Value) -> String {
     let dotted = rem.join(".");
     match as_non_empty_map(value) {
         Some(tuple) => {
-            let dummy = cotomet_print::print_scope_block("_", tuple, 0);
+            let scope = tuple_to_scope(tuple);
+            let dummy = cotomet_print::print_scope_block("_", &scope, 0);
             format!("{dotted}{}", &dummy[1..])
         }
         None => format!("{dotted}: {}", cotomet_print::print_inline_value(value)),
@@ -753,7 +812,8 @@ fn render_bare_dotted_entry_unindented(rem: &[&str], value: &Value) -> String {
 fn render_nested_scope_entry_unindented(rem: &[&str], value: &Value) -> String {
     debug_assert!(!rem.is_empty());
     if rem.len() == 1 {
-        return cotomet_print::print_scope_entry(rem[0], value, 0);
+        let member = value_to_member(value);
+        return cotomet_print::print_scope_entry(rem[0], &member, 0);
     }
     if rem[1..].contains(&"0") {
         let leaf = render_nested_scope_entry_unindented(&rem[rem.len() - 1..], value);
@@ -767,7 +827,8 @@ fn render_nested_scope_entry_unindented(rem: &[&str], value: &Value) -> String {
         return unindent_two_spaces(&block);
     }
     let wrapped = wrap_tail_value(&rem[1..], value);
-    cotomet_print::print_scope_entry(rem[0], &wrapped, 0)
+    let member = value_to_member(&wrapped);
+    cotomet_print::print_scope_entry(rem[0], &member, 0)
 }
 
 fn render_nested_scope_entry_indented(rem: &[&str], value: &Value, indent: &str) -> String {
@@ -781,10 +842,11 @@ fn render_scope_block_with_head(
     tuple: &Tuple,
     indent: &str,
 ) -> String {
+    let scope = tuple_to_scope(tuple);
     let unindented = if rel_path.len() == 1 && raw_head == scope_head_text(&rel_path[0]) {
-        cotomet_print::print_scope_block(&rel_path[0], tuple, 0)
+        cotomet_print::print_scope_block(&rel_path[0], &scope, 0)
     } else {
-        let dummy = cotomet_print::print_scope_block("_", tuple, 0);
+        let dummy = cotomet_print::print_scope_block("_", &scope, 0);
         format!("{raw_head}{}", &dummy[1..])
     };
     indent_continuation_lines(&unindented, indent)

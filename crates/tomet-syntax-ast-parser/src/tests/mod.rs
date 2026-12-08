@@ -25,8 +25,8 @@ mod values;
 
 use super::*;
 use tomet_ast::{
-    Block, Element, Expr, ExprKind, Inline, Name, Paragraph, Placement, SoftBreak, Tuple,
-    TupleEntry, Value,
+    Bindings, Block, Element, EntryKey, Expr, ExprKind, Inline, Member, Name, Paragraph, Placement,
+    SoftBreak, Tuple, Value,
 };
 pub(crate) use tomet_cst_parser::parse_cst;
 pub(crate) use tomet_scalar::Scalar;
@@ -60,7 +60,7 @@ fn first_para(blocks: &[Block]) -> &[Inline] {
     }
 }
 
-/// A list item's trailing `{meta}` pairs, if any.
-fn item_attrs(item: &tomet_ast::ListItem) -> Option<Tuple> {
+/// A list item's trailing `{meta}` bindings, if any.
+fn item_attrs(item: &tomet_ast::ListItem) -> Option<Bindings> {
     item.data.meta.clone()
 }

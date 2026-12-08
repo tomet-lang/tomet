@@ -201,9 +201,9 @@ fn describe(value: &Value) -> &'static str {
         Value::Tuple(tuple) => {
             if tuple.is_empty() {
                 "an empty tuple"
-            } else if tuple.has_no_named() {
+            } else if tuple.has_no_bindings() {
                 "a list"
-            } else if tuple.has_no_unnamed() {
+            } else if tuple.has_no_items() {
                 "a map"
             } else {
                 "a list with named entries"
@@ -239,7 +239,7 @@ mod tests {
     use std::cell::Cell;
     use std::collections::HashMap;
 
-    use tomet_ast::{Block, Inline, Tuple, TupleEntry};
+    use tomet_ast::{Block, Inline, Tuple};
     use tomet_expr::{DocRef, EvalValue, NoResolver};
 
     use super::*;
@@ -308,7 +308,12 @@ mod tests {
         else {
             panic!("expected a ::meta with entries in {:?}", doc.header);
         };
-        tuple.into_named().collect()
+        tuple
+            .into_parts()
+            .1
+            .into_entries()
+            .filter_map(|(k, m)| Some((k.as_name()?.to_string(), m.into_value()?)))
+            .collect()
     }
 
     fn field(doc: &Document, key: &str) -> Value {
@@ -450,16 +455,13 @@ mod tests {
     #[test]
     fn a_list_default_is_a_list_where_a_value_goes() {
         // A list is not written in an expression; one a variable holds is a plain value.
-        let vars = EvalValue::Tuple(
-            Tuple::try_from_entries([TupleEntry::named(
-                "tags".to_string(),
-                EvalValue::Tuple(Tuple::from_unnamed([
-                    EvalValue::Scalar(Scalar::Text("a".into())),
-                    EvalValue::Scalar(Scalar::Text("b".into())),
-                ])),
-            )])
-            .unwrap(),
-        );
+        let vars = EvalValue::Tuple(Tuple::from_named([(
+            "tags".to_string(),
+            EvalValue::Tuple(Tuple::from_unnamed([
+                EvalValue::Scalar(Scalar::Text("a".into())),
+                EvalValue::Scalar(Scalar::Text("b".into())),
+            ])),
+        )]));
         let (doc, _) = made(
             "::blueprint(note)\n::meta(tags: <$list(string, length: 2, default: var.tags)>)\n",
             vars,
@@ -580,15 +582,12 @@ mod tests {
 
     #[test]
     fn a_list_has_no_place_in_running_text() {
-        let vars = EvalValue::Tuple(
-            Tuple::try_from_entries([TupleEntry::named(
-                "tags".to_string(),
-                EvalValue::Tuple(Tuple::from_unnamed([EvalValue::Scalar(Scalar::Text(
-                    "a".into(),
-                ))])),
-            )])
-            .unwrap(),
-        );
+        let vars = EvalValue::Tuple(Tuple::from_named([(
+            "tags".to_string(),
+            EvalValue::Tuple(Tuple::from_unnamed([EvalValue::Scalar(Scalar::Text(
+                "a".into(),
+            ))])),
+        )]));
         for src in [
             "::blueprint(note)\n\nTags: <$list(string, default: var.tags)>\n",
             "::blueprint(note)\n\n<$list(string, default: var.tags)>\n",

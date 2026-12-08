@@ -172,7 +172,11 @@ mod tests {
                 && let Some(Value::Tuple(tuple)) =
                     tomet_semantics::data::attribute_entries(declaration)
             {
-                meta_keys = tuple.named().map(|(key, _)| key.to_string()).collect();
+                meta_keys = tuple
+                    .bindings()
+                    .named()
+                    .map(|(key, _)| key.to_string())
+                    .collect();
             }
         });
         assert_eq!(

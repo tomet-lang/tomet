@@ -109,14 +109,14 @@ fn parse_element_configs(value: &Value) -> Option<BTreeMap<String, ElementConfig
         return Some(elements);
     };
 
-    for (name, val) in tuple.named() {
+    for (name, val) in tuple.bindings().named_values() {
         // "group_order" at root of element is the global default scalar
         if name == "group_order" {
             continue;
         }
         if let Value::Tuple(props) = val {
             let mut elem_cfg = ElementConfig::default();
-            for (prop_k, prop_v) in props.named() {
+            for (prop_k, prop_v) in props.bindings().named_values() {
                 match prop_k {
                     "group_order" => elem_cfg.group_order = parse_group_order(prop_v),
                     "no_space" => elem_cfg.no_space = parse_colon_spacing(prop_v),

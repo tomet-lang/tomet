@@ -22,8 +22,13 @@ pub fn extract_tags(el: ElementView<'_>) -> Vec<String> {
 }
 
 fn extract_tags_from_tuple(tuple: &Tuple, tags: &mut Vec<String>) {
-    for entry in tuple {
-        extract_tags_from_value(entry.value(), tags);
+    for v in tuple.items() {
+        extract_tags_from_value(v, tags);
+    }
+    for (_, member) in tuple.bindings().entries() {
+        if let Some(v) = member.as_value() {
+            extract_tags_from_value(v, tags);
+        }
     }
 }
 

@@ -57,10 +57,16 @@ fn at_sigiled_call_in_a_value_position_is_an_element() {
     assert_eq!(el.name, tomet_ast::Name::namespaced("doc", "icon"));
     assert_eq!(
         el.data.args,
-        Some(Tuple::from_entries(vec![
-            TupleEntry::unnamed(Value::Scalar(Scalar::Text("triangle".to_string()))),
-            TupleEntry::named("pkg", Value::Scalar(Scalar::Text("lucide".to_string()))),
-        ]))
+        Some(
+            Tuple::try_from_parts(
+                [Value::Scalar(Scalar::Text("triangle".to_string()))],
+                [(
+                    EntryKey::Name("pkg".into()),
+                    Member::Value(Value::Scalar(Scalar::Text("lucide".to_string()))),
+                )],
+            )
+            .unwrap()
+        )
     );
 }
 
@@ -88,10 +94,16 @@ fn an_embedded_element_with_content_is_accepted() {
 fn positional_values_must_come_before_named_entries() {
     assert_eq!(
         parse_value(r#""star", pkg:"lucide""#).unwrap(),
-        Value::Tuple(Tuple::from_entries(vec![
-            TupleEntry::unnamed(Value::Scalar(Scalar::Text("star".into()))),
-            TupleEntry::named("pkg", Value::Scalar(Scalar::Text("lucide".into()))),
-        ]))
+        Value::Tuple(
+            Tuple::try_from_parts(
+                [Value::Scalar(Scalar::Text("star".into()))],
+                [(
+                    EntryKey::Name("pkg".into()),
+                    Member::Value(Value::Scalar(Scalar::Text("lucide".into()))),
+                )],
+            )
+            .unwrap()
+        )
     );
     let err = parse_value(r#"pkg:"lucide", "star""#).unwrap_err();
     assert!(
@@ -370,15 +382,15 @@ fn a_pipe_value_is_block_content_that_commas_do_not_end() {
         panic!("expected a tuple, got {v:?}");
     };
     assert_eq!(entries.len(), 2, "{entries:?}");
-    assert_eq!(entries.nth(0).unwrap().name(), Some("about"));
-    let Value::Blocks(blocks) = entries.nth(0).unwrap().value() else {
-        panic!("expected block content, got {:?}", entries.nth(0));
+    assert_eq!(entries.item(0).unwrap().name(), Some("about"));
+    let Some(Value::Blocks(blocks)) = entries.item(0).unwrap().as_value() else {
+        panic!("expected block content, got {:?}", entries.item(0));
     };
     match first_para(blocks) {
         [Inline::Text(t)] => assert_eq!(t.value, "One rule, with {braces} and a comma."),
         other => panic!("expected a single text run, got {other:?}"),
     }
-    assert_eq!(entries.nth(1).unwrap().name(), Some("next"));
+    assert_eq!(entries.item(1).unwrap().name(), Some("next"));
 }
 
 /// Continuation lines line up their `|` under the first one, as an
@@ -391,7 +403,7 @@ fn a_pipe_value_continues_on_aligned_pipe_lines() {
         panic!("expected a tuple");
     };
     assert_eq!(entries.len(), 2, "{entries:?}");
-    let Value::Blocks(blocks) = entries.nth(0).unwrap().value() else {
+    let Some(Value::Blocks(blocks)) = entries.item(0).unwrap().as_value() else {
         panic!("expected block content");
     };
     let text: String = first_para(blocks)
@@ -403,7 +415,7 @@ fn a_pipe_value_continues_on_aligned_pipe_lines() {
         })
         .collect();
     assert_eq!(text, "first line\nsecond line");
-    assert_eq!(entries.nth(1).unwrap().name(), Some("next"));
+    assert_eq!(entries.item(1).unwrap().name(), Some("next"));
 }
 
 /// The shape a vocabulary writes: a pipe value among the keys of nested
@@ -421,7 +433,7 @@ fn a_pipe_value_inside_nested_maps() {
         panic!("expected id tuple");
     };
     assert_eq!(
-        id.named().map(|(k, _)| k).collect::<Vec<_>>(),
+        id.bindings().named().map(|(k, _)| k).collect::<Vec<_>>(),
         ["type", "about"]
     );
     assert!(matches!(id.get("about"), Some(Value::Blocks(_))));

@@ -33,8 +33,8 @@
 use std::collections::HashMap;
 use std::fmt;
 
-pub type Document = tomet_ast::Document<Value>;
-use tomet_ast::Value;
+pub type Document = tomet_ast::Document<Scope>;
+use tomet_ast::{Scope, Value};
 use tomet_attribute::{Attribute, AttributeKind, Host, Problem, check_attributes};
 use tomet_expr::{DocRef, EvalContext, NoResolver};
 use tomet_position::LineIndex;
@@ -146,7 +146,9 @@ pub fn eval_document(
         notes: Default::default(),
     };
 
-    let body = walk_value(doc.body, &lines, &cx, &mut errors);
+    let body = doc
+        .body
+        .map_values(|value| walk_value(value, &lines, &cx, &mut errors));
 
     if errors.is_empty() {
         Ok(Document {
@@ -208,17 +210,14 @@ pos: $macro.vocab("writ", "1.0.0")
 nam: $macro.named(who: "world")
 "#;
         let doc = eval_str(src, &[]).unwrap();
-        let Value::Tuple(tuple) = doc.body else {
-            panic!("expected tuple");
-        };
         assert_eq!(
-            tuple.get("pos"),
+            doc.body.get_value("pos"),
             Some(&Value::Scalar(Scalar::Text(
                 "vocabularies/writ/writ@1.0.0.vocabulary.tmt".to_string()
             )))
         );
         assert_eq!(
-            tuple.get("nam"),
+            doc.body.get_value("nam"),
             Some(&Value::Scalar(Scalar::Text("hello world".to_string())))
         );
     }
@@ -273,11 +272,8 @@ nam: $macro.named(who: "world")
     fn var_default() {
         let src = "::var(rev: (type: string, default: \"main\"))\na: $(var.rev)\n";
         let doc = eval_str(src, &[]).unwrap();
-        let Value::Tuple(tuple) = doc.body else {
-            panic!("expected tuple");
-        };
         assert_eq!(
-            tuple.get("a"),
+            doc.body.get_value("a"),
             Some(&Value::Scalar(Scalar::Text("main".to_string())))
         );
     }
@@ -286,11 +282,8 @@ nam: $macro.named(who: "world")
     fn var_that_holds_a_list_giving_a_list() {
         let src = "::var(tags: (type: list, default: (\"a\", \"b\")))\na: $(var.tags)\n";
         let doc = eval_str(src, &[]).unwrap();
-        let Value::Tuple(tuple) = doc.body else {
-            panic!("expected tuple");
-        };
         assert_eq!(
-            tuple.get("a"),
+            doc.body.get_value("a"),
             Some(&Value::Tuple(Tuple::from_unnamed([
                 Value::Scalar(Scalar::Text("a".to_string())),
                 Value::Scalar(Scalar::Text("b".to_string()))
@@ -316,10 +309,7 @@ nam: $macro.named(who: "world")
             Value::Scalar(Scalar::Text("localhost".to_string())),
         )]));
         let doc = eval_str(src, &[("cfg".to_string(), passed.clone())]).unwrap();
-        let Value::Tuple(tuple) = doc.body else {
-            panic!("expected tuple");
-        };
-        assert_eq!(tuple.get("a"), Some(&passed));
+        assert_eq!(doc.body.get_value("a"), Some(&passed));
     }
 
     #[test]
@@ -333,11 +323,8 @@ nam: $macro.named(who: "world")
             )],
         )
         .unwrap();
-        let Value::Tuple(tuple) = doc.body else {
-            panic!("expected tuple");
-        };
         assert_eq!(
-            tuple.get("a"),
+            doc.body.get_value("a"),
             Some(&Value::Scalar(Scalar::Text("feature".to_string())))
         );
     }
@@ -388,10 +375,7 @@ nam: $macro.named(who: "world")
     fn built_in_add() {
         let src = "a: $add(1, 2)\n";
         let doc = eval_str(src, &[]).unwrap();
-        let Value::Tuple(tuple) = doc.body else {
-            panic!("expected tuple");
-        };
-        assert_eq!(tuple.get("a"), Some(&Value::Scalar(Scalar::Int(3))));
+        assert_eq!(doc.body.get_value("a"), Some(&Value::Scalar(Scalar::Int(3))));
     }
 
     #[test]
@@ -412,11 +396,8 @@ nam: $macro.named(who: "world")
     fn expression_nested_in_map_in_list() {
         let src = "items: ((num: $add(10, 20)))\n";
         let doc = eval_str(src, &[]).unwrap();
-        let Value::Tuple(tuple) = doc.body else {
-            panic!("expected tuple");
-        };
         assert_eq!(
-            tuple.get("items"),
+            doc.body.get_value("items"),
             Some(&Value::Tuple(Tuple::from_unnamed([Value::Tuple(
                 Tuple::from_named([("num".to_string(), Value::Scalar(Scalar::Int(30)))])
             )])))
@@ -427,11 +408,8 @@ nam: $macro.named(who: "world")
     fn quoted_expression_left_as_text() {
         let src = "a: \"$macro.vocab(\\\"writ\\\")\"\n";
         let doc = eval_str(src, &[]).unwrap();
-        let Value::Tuple(tuple) = doc.body else {
-            panic!("expected tuple");
-        };
         assert_eq!(
-            tuple.get("a"),
+            doc.body.get_value("a"),
             Some(&Value::Scalar(Scalar::Text(
                 "$macro.vocab(\"writ\")".to_string()
             )))

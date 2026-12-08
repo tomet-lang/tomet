@@ -1,6 +1,6 @@
 //! AST extraction of `$cache.<kind>(key, local: ..., inputs: ...)` expressions.
 
-use tomet_ast::{Document, Expr, ExprKind, Value};
+use tomet_ast::{Bindings, Document, Expr, ExprKind, Member, Scope};
 use tomet_expr::CacheRequest;
 use tomet_scalar::Scalar;
 use tomet_span::Span;
@@ -25,24 +25,38 @@ pub fn collect_cache_requests(doc: &Document) -> Vec<LocatedCacheRequest> {
     requests
 }
 
-/// Walks a parsed Cotomet data file (`Document<Value>`, header declarations and body
-/// value) and extracts every static `$cache.<kind>(key, local: ..., inputs: ...)`
+/// Walks a parsed Cotomet data file (`Document<Scope>`, header declarations and body
+/// scope) and extracts every static `$cache.<kind>(key, local: ..., inputs: ...)`
 /// call in document order.
-pub fn collect_cache_requests_from_data_file(doc: &Document<Value>) -> Vec<LocatedCacheRequest> {
+pub fn collect_cache_requests_from_data_file(doc: &Document<Scope>) -> Vec<LocatedCacheRequest> {
     let mut requests = Vec::new();
     for decl in &doc.header {
         if let Some(args) = &decl.args {
-            for entry in args.entries() {
-                tomet_tree::for_each_expr_in_value(entry.value(), |interp| {
+            for item in args.items() {
+                tomet_tree::for_each_expr_in_value(item, |interp| {
                     collect_from_expr(&interp.expr, &mut requests);
                 });
             }
+            collect_from_bindings(args.bindings(), &mut requests);
         }
     }
-    tomet_tree::for_each_expr_in_value(&doc.body, |interp| {
-        collect_from_expr(&interp.expr, &mut requests);
-    });
+    collect_from_bindings(doc.body.bindings(), &mut requests);
     requests
+}
+
+fn collect_from_bindings(bindings: &Bindings, requests: &mut Vec<LocatedCacheRequest>) {
+    for (_, member) in bindings.entries() {
+        match member {
+            Member::Value(value) => {
+                tomet_tree::for_each_expr_in_value(value, |interp| {
+                    collect_from_expr(&interp.expr, requests);
+                });
+            }
+            Member::Scope(scope) => {
+                collect_from_bindings(scope.bindings(), requests);
+            }
+        }
+    }
 }
 
 fn unwrap_group(mut expr: &Expr) -> &Expr {

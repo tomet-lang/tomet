@@ -7,7 +7,7 @@ fn section_supports_inline_colon_connection() {
         Block::Section(s) => {
             assert_eq!(
                 s.data.meta,
-                Some(Tuple::from_named(vec![
+                Some(Bindings::from_named(vec![
                     ("id".into(), Value::Scalar(Scalar::Text("intro".into()))),
                     ("tag".into(), Value::Scalar(Scalar::Text("main".into()))),
                 ]))
@@ -25,7 +25,7 @@ fn element_supports_inline_colon_connection() {
             assert_eq!(el.name, Name::bare("task"));
             assert_eq!(
                 el.data.meta,
-                Some(Tuple::from_named(vec![
+                Some(Bindings::from_named(vec![
                     ("id".into(), Value::Scalar(Scalar::Text("taskA".into()))),
                     (
                         "priority".into(),
@@ -52,7 +52,7 @@ fn remote_id_target_element_supports_colon_connection() {
             );
             assert_eq!(
                 el.data.meta,
-                Some(Tuple::from_named(vec![
+                Some(Bindings::from_named(vec![
                     (
                         "priority".into(),
                         Value::Scalar(Scalar::Text("high".into()))
@@ -124,7 +124,7 @@ fn sugar_list_item_and_heading_support_a_meta_connect() {
             assert_eq!(items[0].data.args, None);
             assert_eq!(
                 item_attrs(&items[0]),
-                Some(Tuple::from_named(vec![(
+                Some(Bindings::from_named(vec![(
                     "y".into(),
                     Value::Scalar(Scalar::Int(2))
                 )]))
@@ -146,7 +146,7 @@ fn sugar_list_item_and_heading_support_a_meta_connect() {
         Block::Section(s) => {
             assert_eq!(
                 s.data.meta,
-                Some(Tuple::from_named(vec![(
+                Some(Bindings::from_named(vec![(
                     "y".into(),
                     Value::Scalar(Scalar::Int(2))
                 )]))

@@ -1,11 +1,22 @@
 use serde::de::{self, Deserialize, IntoDeserializer, Visitor};
-use tomet_ast::cotomet::{Tuple, Value};
+use tomet_ast::cotomet::{Member, Scope, Tuple, Value};
 use tomet_scalar::Scalar;
 
 use crate::error::{Error, Result, Segment};
 
+/// Deserialize a cotomet [`Value`] into `T`.
 pub fn from_value<T: for<'de> Deserialize<'de>>(value: Value) -> Result<T> {
-    T::deserialize(ValueDeserializer(value))
+    from_member(Member::Value(value))
+}
+
+/// Deserialize a cotomet [`Scope`] into `T`.
+pub fn from_scope<T: for<'de> Deserialize<'de>>(scope: Scope) -> Result<T> {
+    from_member(Member::Scope(scope))
+}
+
+/// Deserialize a cotomet [`Member`] (either a closed [`Value`] or an open [`Scope`]) into `T`.
+pub fn from_member<T: for<'de> Deserialize<'de>>(member: Member) -> Result<T> {
+    T::deserialize(MemberDeserializer(member))
 }
 
 /// An integer target reads a [`Scalar::Number`](tomet_scalar::Scalar::Number) that is a whole number (`-0`, or
@@ -16,7 +27,7 @@ macro_rules! deserialize_integer {
             match self.0 {
                 // The narrowest visit that holds it: a primitive's visitor takes its own
                 // width and the next one up, not `i128` for every width.
-                Value::Scalar(Scalar::Number(text)) => {
+                Member::Value(Value::Scalar(Scalar::Number(text))) => {
                     if let Ok(n) = text.parse::<i64>() {
                         visitor.visit_i64(n)
                     } else if let Ok(n) = text.parse::<u64>() {
@@ -29,7 +40,7 @@ macro_rules! deserialize_integer {
                         Err(Error::msg(format!("`{text}` is not an integer")))
                     }
                 }
-                other => ValueDeserializer(other).deserialize_any(visitor),
+                other => MemberDeserializer(other).deserialize_any(visitor),
             }
         }
     )*};
@@ -40,28 +51,32 @@ macro_rules! deserialize_float {
     ($($method:ident)*) => {$(
         fn $method<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value> {
             match self.0 {
-                Value::Scalar(Scalar::Number(text)) => match text.parse::<f64>() {
+                Member::Value(Value::Scalar(Scalar::Number(text))) => match text.parse::<f64>() {
                     Ok(f) if f.is_finite() => visitor.visit_f64(f),
                     _ => Err(Error::msg(format!("`{text}` is out of range for a float"))),
                 },
-                other => ValueDeserializer(other).deserialize_any(visitor),
+                other => MemberDeserializer(other).deserialize_any(visitor),
             }
         }
     )*};
 }
 
-/// A local newtype around `Value` -- `serde::Deserializer` is a foreign
-/// trait and `Value` is a foreign type (defined in `tomet-ast`), so
+/// A local newtype around [`Member`] -- `serde::Deserializer` is a foreign
+/// trait and [`Member`] is a foreign type (defined in `tomet-ast`), so
 /// the orphan rules require this wrapper to implement it here.
-struct ValueDeserializer(Value);
+struct MemberDeserializer(Member);
 
-impl<'de> de::Deserializer<'de> for ValueDeserializer {
+impl<'de> de::Deserializer<'de> for MemberDeserializer {
     type Error = Error;
 
     fn deserialize_any<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value> {
         use tomet_scalar::Scalar;
         match self.0 {
-            Value::Scalar(s) => match s {
+            Member::Scope(scope) => visitor.visit_map(MapAccess {
+                iter: scope.into_entries(),
+                value: None,
+            }),
+            Member::Value(Value::Scalar(s)) => match s {
                 Scalar::None => visitor.visit_unit(),
                 Scalar::Auto => Err(Error::msg("`auto` has no serde equivalent")),
                 Scalar::Bool(b) => visitor.visit_bool(b),
@@ -75,41 +90,35 @@ impl<'de> de::Deserializer<'de> for ValueDeserializer {
                 },
                 Scalar::Text(s) => visitor.visit_string(s),
             },
-            Value::Tuple(tuple) => {
+            Member::Value(Value::Tuple(tuple)) => {
                 if tuple.is_empty() {
                     visitor.visit_map(MapAccess {
                         iter: Vec::new().into_iter(),
                         value: None,
                     })
-                } else if tuple.has_no_named() {
+                } else if tuple.has_no_bindings() {
                     visitor.visit_seq(SeqAccess {
-                        iter: tuple.into_unnamed().collect::<Vec<_>>().into_iter(),
+                        iter: tuple.into_unnamed(),
                         index: 0,
                     })
                 } else {
-                    let mut position = 0usize;
-                    let entries: Vec<(String, Value)> = tuple
-                        .into_entries()
-                        .map(|entry| match entry.into_parts() {
-                            (Some(name), value) => (name, value),
-                            (None, value) => {
-                                let key = position.to_string();
-                                position += 1;
-                                (key, value)
-                            }
-                        })
-                        .collect();
+                    let (items, bindings) = tuple.into_parts();
+                    let mut entries = Vec::with_capacity(items.len() + bindings.len());
+                    for (pos, value) in items.into_iter().enumerate() {
+                        entries.push((pos.to_string(), Member::Value(value)));
+                    }
+                    entries.extend(bindings.into_entries());
                     visitor.visit_map(MapAccess {
                         iter: entries.into_iter(),
                         value: None,
                     })
                 }
             }
-            Value::Constructor(name, args) => Err(Error::msg(format!(
+            Member::Value(Value::Constructor(name, args)) => Err(Error::msg(format!(
                 "call syntax `{name}(...)` has no serde equivalent (got {} arg(s))",
                 args.len()
             ))),
-            Value::Element(el) => Err(Error::msg(format!(
+            Member::Value(Value::Element(el)) => Err(Error::msg(format!(
                 "an embedded element (`@{}(...)`) has no serde equivalent",
                 el.name
             ))),
@@ -118,18 +127,18 @@ impl<'de> de::Deserializer<'de> for ValueDeserializer {
 
     fn deserialize_option<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value> {
         match self.0 {
-            Value::Scalar(Scalar::None) => visitor.visit_none(),
-            other => visitor.visit_some(ValueDeserializer(other)),
+            Member::Value(Value::Scalar(Scalar::None)) => visitor.visit_none(),
+            other => visitor.visit_some(MemberDeserializer(other)),
         }
     }
 
     fn deserialize_seq<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value> {
         match self.0 {
-            Value::Tuple(tuple) => visitor.visit_seq(SeqAccess {
-                iter: tuple.into_unnamed().collect::<Vec<_>>().into_iter(),
+            Member::Value(Value::Tuple(tuple)) => visitor.visit_seq(SeqAccess {
+                iter: tuple.into_unnamed(),
                 index: 0,
             }),
-            other => ValueDeserializer(other).deserialize_any(visitor),
+            other => MemberDeserializer(other).deserialize_any(visitor),
         }
     }
 
@@ -148,11 +157,15 @@ impl<'de> de::Deserializer<'de> for ValueDeserializer {
 
     fn deserialize_map<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value> {
         match self.0 {
-            Value::Tuple(tuple) => visitor.visit_map(MapAccess {
-                iter: tuple.into_named().collect::<Vec<_>>().into_iter(),
+            Member::Scope(scope) => visitor.visit_map(MapAccess {
+                iter: scope.into_entries(),
                 value: None,
             }),
-            other => ValueDeserializer(other).deserialize_any(visitor),
+            Member::Value(Value::Tuple(tuple)) => visitor.visit_map(MapAccess {
+                iter: tuple.into_parts().1.into_entries(),
+                value: None,
+            }),
+            other => MemberDeserializer(other).deserialize_any(visitor),
         }
     }
 
@@ -163,14 +176,18 @@ impl<'de> de::Deserializer<'de> for ValueDeserializer {
         visitor: V,
     ) -> Result<V::Value> {
         match self.0 {
-            Value::Tuple(tuple) => {
+            Member::Scope(scope) => visitor.visit_map(MapAccess {
+                iter: scope.into_entries(),
+                value: None,
+            }),
+            Member::Value(Value::Tuple(tuple)) => {
                 let entries = bind_struct_entries(tuple, fields)?;
                 visitor.visit_map(MapAccess {
                     iter: entries.into_iter(),
                     value: None,
                 })
             }
-            other => ValueDeserializer(other).deserialize_any(visitor),
+            other => MemberDeserializer(other).deserialize_any(visitor),
         }
     }
 
@@ -181,11 +198,15 @@ impl<'de> de::Deserializer<'de> for ValueDeserializer {
         visitor: V,
     ) -> Result<V::Value> {
         match self.0 {
-            Value::Scalar(Scalar::Text(s)) => visitor.visit_enum(s.into_deserializer()),
-            Value::Constructor(variant, args) => visitor.visit_enum(EnumAccess { variant, args }),
+            Member::Value(Value::Scalar(Scalar::Text(s))) => {
+                visitor.visit_enum(s.into_deserializer())
+            }
+            Member::Value(Value::Constructor(variant, args)) => {
+                visitor.visit_enum(EnumAccess { variant, args })
+            }
             other => Err(Error::msg(format!(
                 "expected a variant name or call `Variant(...)` for an enum, got {}",
-                describe_value(&other)
+                describe_member(&other)
             ))),
         }
     }
@@ -196,7 +217,8 @@ impl<'de> de::Deserializer<'de> for ValueDeserializer {
     fn deserialize_string<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value> {
         match self
             .0
-            .as_scalar()
+            .as_value()
+            .and_then(Value::as_scalar)
             .and_then(|s| s.text())
             .map(std::borrow::Cow::into_owned)
         {
@@ -256,7 +278,7 @@ impl<'de> de::SeqAccess<'de> for SeqAccess {
             Some(v) => {
                 let index = self.index;
                 self.index += 1;
-                seed.deserialize(ValueDeserializer(v))
+                seed.deserialize(MemberDeserializer(Member::Value(v)))
                     .map(Some)
                     .map_err(|e| e.within(Segment::Index(index)))
             }
@@ -269,29 +291,31 @@ impl<'de> de::SeqAccess<'de> for SeqAccess {
 }
 
 struct MapAccess {
-    iter: std::vec::IntoIter<(String, Value)>,
+    iter: std::vec::IntoIter<(String, Member)>,
     /// The entry whose key was just handed out, until its value is asked for.
-    value: Option<(String, Value)>,
+    value: Option<(String, Member)>,
 }
 
 impl<'de> de::MapAccess<'de> for MapAccess {
     type Error = Error;
     fn next_key_seed<K: de::DeserializeSeed<'de>>(&mut self, seed: K) -> Result<Option<K::Value>> {
         match self.iter.next() {
-            Some((k, v)) => {
-                self.value = Some((k.clone(), v));
-                seed.deserialize(ValueDeserializer(Value::Scalar(Scalar::Text(k))))
-                    .map(Some)
+            Some((k, m)) => {
+                self.value = Some((k.clone(), m));
+                seed.deserialize(MemberDeserializer(Member::Value(Value::Scalar(
+                    Scalar::Text(k),
+                ))))
+                .map(Some)
             }
             None => Ok(None),
         }
     }
     fn next_value_seed<V: de::DeserializeSeed<'de>>(&mut self, seed: V) -> Result<V::Value> {
-        let (key, v) = self
+        let (key, m) = self
             .value
             .take()
             .ok_or_else(|| Error::msg("value requested before key"))?;
-        seed.deserialize(ValueDeserializer(v))
+        seed.deserialize(MemberDeserializer(m))
             .map_err(|e| e.within(Segment::Key(key)))
     }
     fn size_hint(&self) -> Option<usize> {
@@ -299,14 +323,15 @@ impl<'de> de::MapAccess<'de> for MapAccess {
     }
 }
 
-/// Binds positional (unnamed) entries in `tuple` to `fields[0..positional_count]`
-/// and appends named entries, rejecting excess positional entries and
-/// named entries that collide with an already-bound positional field.
+/// Binds positional (unnamed) items in `tuple` to `fields[0..items.len()]`
+/// and appends keyed bindings, rejecting excess positional items and
+/// keyed bindings that collide with an already-bound positional field.
 fn bind_struct_entries(
     tuple: Tuple,
     fields: &'static [&'static str],
-) -> Result<Vec<(String, Value)>> {
-    let positional_count = tuple.unnamed().count();
+) -> Result<Vec<(String, Member)>> {
+    let (items, bindings) = tuple.into_parts();
+    let positional_count = items.len();
     if positional_count > fields.len() {
         return Err(Error::msg(format!(
             "too many positional fields: expected at most {}, got {}",
@@ -315,33 +340,30 @@ fn bind_struct_entries(
         )));
     }
     let positional_fields = &fields[..positional_count];
-    let mut out = Vec::with_capacity(tuple.len());
-    let mut pos = 0usize;
-    for entry in tuple.into_entries() {
-        match entry.into_parts() {
-            (None, value) => {
-                out.push((fields[pos].to_string(), value));
-                pos += 1;
-            }
-            (Some(key), value) => {
-                if positional_fields.contains(&key.as_str()) {
-                    return Err(Error::msg(format!(
-                        "duplicate field `{key}`: already set by positional argument"
-                    )));
-                }
-                out.push((key, value));
-            }
+    let mut out = Vec::with_capacity(positional_count + bindings.len());
+    for (pos, value) in items.into_iter().enumerate() {
+        out.push((fields[pos].to_string(), Member::Value(value)));
+    }
+    for (key, member) in bindings.into_entries() {
+        if positional_fields.contains(&key.as_str()) {
+            return Err(Error::msg(format!(
+                "duplicate field `{key}`: already set by positional argument"
+            )));
         }
+        out.push((key, member));
     }
     Ok(out)
 }
 
-fn describe_value(v: &Value) -> String {
-    match v {
-        Value::Scalar(s) => s.describe(),
-        Value::Tuple(_) => "a tuple `(...)`".to_string(),
-        Value::Constructor(name, _) => format!("call syntax `{name}(...)`"),
-        Value::Element(el) => format!("an element `@{}(...)`", el.name),
+fn describe_member(m: &Member) -> String {
+    match m {
+        Member::Scope(_) => "a scope `{ ... }`".to_string(),
+        Member::Value(v) => match v {
+            Value::Scalar(s) => s.describe(),
+            Value::Tuple(_) => "a tuple `(...)`".to_string(),
+            Value::Constructor(name, _) => format!("call syntax `{name}(...)`"),
+            Value::Element(el) => format!("an element `@{}(...)`", el.name),
+        },
     }
 }
 
@@ -357,8 +379,8 @@ impl<'de> de::EnumAccess<'de> for EnumAccess {
         self,
         seed: S,
     ) -> Result<(S::Value, VariantAccess)> {
-        let v = seed.deserialize(ValueDeserializer(Value::Scalar(Scalar::Text(
-            self.variant.clone(),
+        let v = seed.deserialize(MemberDeserializer(Member::Value(Value::Scalar(
+            Scalar::Text(self.variant.clone()),
         ))))?;
         Ok((
             v,
@@ -370,7 +392,7 @@ impl<'de> de::EnumAccess<'de> for EnumAccess {
     }
 }
 
-/// The payload of a `Call`-encoded enum variant (`Variant(...)`), so its
+/// The payload of a `Constructor`-encoded enum variant (`Variant(...)`), so its
 /// errors are reported under `Segment::Key(variant)`.
 struct VariantAccess {
     variant: String,
@@ -393,7 +415,7 @@ impl<'de> de::VariantAccess<'de> for VariantAccess {
     }
 
     fn newtype_variant_seed<T: de::DeserializeSeed<'de>>(self, seed: T) -> Result<T::Value> {
-        if !self.args.has_no_named() {
+        if !self.args.has_no_bindings() {
             return Err(Error::msg(
                 "expected 1 positional argument for newtype variant, got named argument(s)",
             )
@@ -407,12 +429,12 @@ impl<'de> de::VariantAccess<'de> for VariantAccess {
             .within(Segment::Key(self.variant)));
         }
         let value = self.args.into_unnamed().next().unwrap();
-        seed.deserialize(ValueDeserializer(value))
+        seed.deserialize(MemberDeserializer(Member::Value(value)))
             .map_err(|e| e.within(Segment::Key(self.variant)))
     }
 
     fn tuple_variant<V: Visitor<'de>>(self, _len: usize, visitor: V) -> Result<V::Value> {
-        if let Some((key, _)) = self.args.named().next() {
+        if let Some((key, _)) = self.args.bindings().entries().next() {
             return Err(Error::msg(format!(
                 "expected positional arguments for tuple variant, got named argument `{key}`"
             ))
@@ -420,7 +442,7 @@ impl<'de> de::VariantAccess<'de> for VariantAccess {
         }
         visitor
             .visit_seq(SeqAccess {
-                iter: self.args.into_unnamed().collect::<Vec<_>>().into_iter(),
+                iter: self.args.into_unnamed(),
                 index: 0,
             })
             .map_err(|e| e.within(Segment::Key(self.variant)))

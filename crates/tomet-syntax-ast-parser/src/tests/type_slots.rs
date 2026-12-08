@@ -215,7 +215,7 @@ fn a_seat_sits_where_a_value_goes() {
     let Some(meta) = &card.data.meta else {
         panic!("expected a value group");
     };
-    assert!(matches!(meta.get("tags"), Some(Value::TypeSlot(_))));
+    assert!(matches!(meta.get_value("tags"), Some(Value::TypeSlot(_))));
 }
 
 #[test]
@@ -427,11 +427,8 @@ fn a_seat_in_a_value_file_is_a_value() {
 
     let file =
         parse_data_document("::kind(blueprint)\n\ncreated: <$date(default: auto)>\n").unwrap();
-    let Value::Tuple(entries) = &file.body else {
-        panic!("expected a tuple");
-    };
-    let Some(Value::TypeSlot(seat)) = entries.get("created") else {
-        panic!("expected a seat, got {:?}", entries.get("created"));
+    let Some(Value::TypeSlot(seat)) = file.body.get_value("created") else {
+        panic!("expected a seat, got {:?}", file.body.get("created"));
     };
     // Its place is in the file, not in the body.
     let src = "::kind(blueprint)\n\ncreated: <$date(default: auto)>\n";
@@ -485,14 +482,14 @@ fn type_seat_as_tuple_entry_key_lowers_and_rejects_duplicates() {
         panic!("expected tuple, got {val:?}");
     };
     assert_eq!(tuple.len(), 1);
-    let entry = tuple.nth(0).unwrap();
+    let (key, member) = tuple.bindings().nth(0).unwrap();
     assert_eq!(
-        entry.type_slot_key().map(|s| s.to_string()).as_deref(),
+        key.as_type_slot().map(|s| s.to_string()).as_deref(),
         Some("<$string>")
     );
     assert!(matches!(
-        entry.value(),
-        Value::TypeSlot(seat) if seat.to_string() == "<$int>"
+        member.as_value(),
+        Some(Value::TypeSlot(seat)) if seat.to_string() == "<$int>"
     ));
 
     // Duplicate type slot key is rejected.

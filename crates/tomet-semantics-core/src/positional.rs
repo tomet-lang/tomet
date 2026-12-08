@@ -92,15 +92,15 @@ impl<'a, 's, V: Clone> TupleView<'a, 's, V> {
         &self.slots
     }
 
-    /// Resolves `key` to an entry index in `self.tuple.entries()`:
-    /// 1. An entry explicitly named `key`.
-    /// 2. An unnamed entry aliased by the slot name `key`.
-    /// 3. A decimal position or key matching `self.tuple.index_of(key)`.
+    /// Resolves `key` to an item index in `self.tuple` (`items` first, then `bindings`):
+    /// 1. A binding explicitly named `key`.
+    /// 2. An unnamed positional item aliased by the slot name `key`.
+    /// 3. A canonical decimal position `"0"`, `"1"`, ... within `self.tuple.items()`.
     pub fn index_of(&self, key: &str) -> Option<usize> {
         let tuple = self.tuple();
-        // 1. Explicitly named entry matching `key`.
-        if let Some(idx) = tuple.entries().position(|e| e.name() == Some(key)) {
-            return Some(idx);
+        // 1. Explicitly named binding matching `key`.
+        if let Some(binding_idx) = tuple.bindings().index_of(key) {
+            return Some(tuple.items().len() + binding_idx);
         }
 
         // 2. Signature slot matching `key`.
@@ -108,32 +108,31 @@ impl<'a, 's, V: Clone> TupleView<'a, 's, V> {
         for i in 0..self.slots.len() {
             let slot = self.slots.get(i).unwrap();
             // Skip slots that are already explicitly named.
-            if tuple.entries().any(|e| e.name() == Some(slot)) {
+            if tuple.bindings().contains_key(slot) {
                 continue;
             }
             if slot == key {
-                let mut seen_unnamed = 0;
-                for (idx, entry) in tuple.entries().enumerate() {
-                    if entry.name().is_none() {
-                        if seen_unnamed == free_slot_idx {
-                            return Some(idx);
-                        }
-                        seen_unnamed += 1;
-                    }
-                }
-                return None;
+                return (free_slot_idx < tuple.items().len()).then_some(free_slot_idx);
             }
             free_slot_idx += 1;
         }
 
-        // 3. Literal key (e.g. decimal position "0", "1").
-        tuple.index_of(key)
+        // 3. Literal decimal position ("0", "1", ...).
+        let is_canonical_pos = (key == "0" || (!key.starts_with('0') && !key.is_empty()))
+            && key.bytes().all(|b| b.is_ascii_digit());
+        if is_canonical_pos {
+            return key
+                .parse::<usize>()
+                .ok()
+                .filter(|&pos| pos < tuple.items().len());
+        }
+        None
     }
 
     /// The value of the entry whose key or slot alias is `key`.
     pub fn get(&self, key: &str) -> Option<&V> {
         self.index_of(key)
-            .and_then(|idx| self.tuple().nth(idx).map(|e| e.value()))
+            .and_then(|idx| self.tuple().item(idx).and_then(|item| item.as_value()))
     }
 
     /// Whether an entry is reached by `key` (as an explicit name, a slot alias, or a position).
@@ -146,7 +145,7 @@ impl<'a, 's, V: Clone> TupleView<'a, 's, V> {
         let mut free_slot_idx = 0;
         for i in 0..self.slots.len() {
             let slot = self.slots.get(i).unwrap();
-            if self.tuple().entries().any(|e| e.name() == Some(slot)) {
+            if self.tuple().bindings().contains_key(slot) {
                 continue;
             }
             if free_slot_idx == unnamed_index {
@@ -160,35 +159,24 @@ impl<'a, 's, V: Clone> TupleView<'a, 's, V> {
     /// The slot alias assigned to the entry at written `entry_index`, if it is an unnamed entry
     /// that takes a slot.
     pub fn entry_alias(&self, entry_index: usize) -> Option<&str> {
-        let entry = self.tuple().nth(entry_index)?;
-        if entry.name().is_some() {
+        if entry_index >= self.tuple().items().len() {
             return None;
         }
-        let unnamed_index = self
-            .tuple()
-            .entries()
-            .take(entry_index)
-            .filter(|e| e.name().is_none())
-            .count();
-        self.alias_of_unnamed(unnamed_index)
+        self.alias_of_unnamed(entry_index)
     }
 
     /// The name as written, or the slot alias if unnamed, for the entry at written `entry_index`.
     pub fn entry_name_or_alias(&self, entry_index: usize) -> Option<&str> {
-        let entry = self.tuple().nth(entry_index)?;
-        entry.name().or_else(|| self.entry_alias(entry_index))
+        let item = self.tuple().item(entry_index)?;
+        item.name().or_else(|| self.entry_alias(entry_index))
     }
 
     /// Number of unnamed entries that did not receive a slot alias.
     pub fn unaliased_unnamed_count(&self) -> usize {
-        let unnamed_count = self
-            .tuple()
-            .entries()
-            .filter(|e| e.name().is_none())
-            .count();
+        let unnamed_count = self.tuple().items().len();
         let free_slots_count = (0..self.slots.len())
             .filter_map(|i| self.slots.get(i))
-            .filter(|&s| !self.tuple().entries().any(|e| e.name() == Some(s)))
+            .filter(|&s| !self.tuple().bindings().contains_key(s))
             .count();
         unnamed_count.saturating_sub(free_slots_count)
     }
@@ -210,7 +198,7 @@ impl<'a, 's, V: Clone> std::ops::Deref for TupleView<'a, 's, V> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use tomet_ast::{TupleEntry, Value};
+    use tomet_ast::{EntryKey, Member, Value};
     use tomet_scalar::Scalar;
 
     fn text(s: &str) -> Value {
@@ -245,10 +233,14 @@ mod tests {
     #[test]
     fn a_slot_a_real_key_already_fills_is_skipped() {
         // `::kind(config, version: 2)`
-        let args = Tuple::from_entries([
-            TupleEntry::unnamed(text("config")),
-            TupleEntry::named("version", Value::Scalar(Scalar::Int(2))),
-        ]);
+        let args = Tuple::try_from_parts(
+            [text("config")],
+            [(
+                EntryKey::from("version"),
+                Member::Value(Value::Scalar(Scalar::Int(2))),
+            )],
+        )
+        .unwrap();
         let view = TupleView::new(&args, &["kind", "version"]);
         assert_eq!(view.get("kind"), Some(&text("config")));
         assert_eq!(view.get("0"), Some(&text("config")));
@@ -279,10 +271,14 @@ mod tests {
 
     #[test]
     fn with_no_slots_all_unnamed_entries_are_unaliased() {
-        let args = Tuple::from_entries([
-            TupleEntry::unnamed(text("a")),
-            TupleEntry::named("k", Value::Scalar(Scalar::Int(1))),
-        ]);
+        let args = Tuple::try_from_parts(
+            [text("a")],
+            [(
+                EntryKey::from("k"),
+                Member::Value(Value::Scalar(Scalar::Int(1))),
+            )],
+        )
+        .unwrap();
         let view = TupleView::new(&args, &[]);
         assert_eq!(view.get("0"), Some(&text("a")));
         assert_eq!(view.get("k"), Some(&Value::Scalar(Scalar::Int(1))));

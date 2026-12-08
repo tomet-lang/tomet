@@ -27,19 +27,18 @@
 //!   `{$ var... }` expressions in `.ctmt` files.
 
 pub use cotomet_print as print;
-pub use cotomet_print::print_value;
+pub use cotomet_print::{print_scope, print_value};
 #[cfg(feature = "serde")]
 pub use serde_cotomet::{
-    Error as SerdeError, Value as SerdeValue, from_str, from_str_with_header, from_value,
-    to_string, to_value,
+    Error as SerdeError, Value as SerdeValue, from_member, from_scope, from_str,
+    from_str_with_header, from_value, to_string, to_value,
 };
-pub use tomet_ast::cotomet::{NotData, NotDataReason, Tuple, TupleEntry, Value};
+pub use tomet_ast::cotomet::{
+    Bindings, Document, Member, NotData, NotDataReason, Scope, Tuple, Value,
+};
 pub use tomet_ast::{Attribute, DuplicateKey, Element, Name, PlainValue};
 pub use tomet_ast_parser::{Error, Result};
 pub use tomet_scalar::Scalar;
-
-/// A parsed standalone cotomet data file (`.ctmt`) whose body holds pure cotomet [`Value`]s.
-pub type Document = tomet_ast::Document<Value>;
 
 /// Comment- and format-preserving CST editor for `.ctmt` documents (opt-in feature `edit`).
 #[cfg(feature = "edit")]
@@ -125,7 +124,7 @@ pub fn parse_value(src: &str) -> Result<Value> {
 
 /// Parse a standalone cotomet file (`.ctmt`) allowing unquoted `{$ ... }` expressions
 /// and type slots (`<$type>`) (e.g. for expression evaluation, formatting, or blueprints).
-pub fn parse_document_with_expressions(src: &str) -> Result<tomet_ast::Document<tomet_ast::Value>> {
+pub fn parse_document_with_expressions(src: &str) -> Result<tomet_ast::Document<tomet_ast::Scope>> {
     tomet_ast_parser::parse_data_document(src)
 }
 
@@ -136,14 +135,14 @@ pub fn parse_value_with_expressions(src: &str) -> Result<tomet_ast::Value> {
 
 pub mod syntax {
     pub use crate::{
-        Attribute, Document, Error, Result, Tuple, TupleEntry, Value, parse_document,
+        Attribute, Bindings, Document, Error, Member, Result, Scope, Tuple, Value, parse_document,
         parse_document_with_expressions, parse_value, parse_value_with_expressions,
     };
 
     pub fn parse_document_with<H>(
         _src: &str,
         _hook: &mut H,
-    ) -> Result<tomet_ast::Document<tomet_ast::Value>> {
+    ) -> Result<tomet_ast::Document<tomet_ast::Scope>> {
         crate::parse_document_with_expressions(_src)
     }
 }
@@ -161,6 +160,14 @@ mod tests {
         Value::Tuple(Tuple::from_named(
             entries.iter().map(|(k, v)| (k.to_string(), v.clone())),
         ))
+    }
+
+    fn scope_named(entries: &[(&str, Value)]) -> Scope {
+        Scope::from_named(entries.iter().map(|(k, v)| (k.to_string(), v.clone())))
+    }
+
+    fn scope(entries: Vec<(&str, Member)>) -> Scope {
+        Scope::from_entries(entries.into_iter().map(|(k, m)| (k.to_string(), m)))
     }
 
     fn declared(doc: &Document) -> Vec<(String, Option<Tuple>)> {
@@ -187,26 +194,29 @@ call: enum(card, 2)
 element: @icon(flame, color: "#f97316")
 "##;
         let file = parse_document(src).unwrap();
-        let root = file.body.as_tuple().expect("tuple root");
+        let root = &file.body;
         assert_eq!(root.len(), 5);
         assert!(!root.is_empty());
-        assert_eq!(root.get("scalar").and_then(Value::as_i64), Some(42));
-        assert_eq!(root.get("flag").and_then(Value::as_bool), Some(true));
-        let list = root.get("list").and_then(Value::as_tuple).unwrap();
+        assert_eq!(root.get_value("scalar").and_then(Value::as_i64), Some(42));
+        assert_eq!(root.get_value("flag").and_then(Value::as_bool), Some(true));
+        let list = root.get_value("list").and_then(Value::as_tuple).unwrap();
         assert_eq!(
             list.unnamed().filter_map(Value::as_str).collect::<Vec<_>>(),
             ["a", "b"]
         );
-        let (callee, args) = root.get("call").and_then(Value::as_constructor).unwrap();
+        let (callee, args) = root
+            .get_value("call")
+            .and_then(Value::as_constructor)
+            .unwrap();
         assert_eq!(callee, "enum");
         assert_eq!(args.nth_unnamed(0).and_then(Value::as_str), Some("card"));
         assert_eq!(args.nth_unnamed(1).and_then(Value::as_i64), Some(2));
-        let el = root.get("element").and_then(Value::as_element).unwrap();
+        let el = root.get_value("element").and_then(Value::as_element).unwrap();
         assert_eq!(el.name, Name::bare("icon"));
 
-        // Lossless upward conversion to `tomet_ast::Value`
-        let ast_val: tomet_ast::Value = file.body.clone().into();
-        assert_eq!(Value::try_from(ast_val).unwrap(), file.body);
+        // Lossless upward conversion to `tomet_ast::Scope`
+        let ast_scope: tomet_ast::Scope = file.body.clone().into();
+        assert_eq!(Scope::try_from(ast_scope).unwrap(), file.body);
     }
 
     #[test]
@@ -304,11 +314,8 @@ element: @icon(flame, color: "#f97316")
     fn eval_feature_evaluates_expression() {
         let src = "::macro(vocab: \"vocabularies/$(1)/$(1)@$(2).vocabulary.tmt\")\na: $macro.vocab(\"writ\", \"1.0.0\")\n";
         let file = eval::eval_str(src, &[]).unwrap();
-        let tomet_ast::Value::Tuple(tuple) = file.body else {
-            panic!("expected tuple");
-        };
         assert_eq!(
-            tuple.get("a"),
+            file.body.get_value("a"),
             Some(&tomet_ast::Value::Scalar(Scalar::Text(
                 "vocabularies/writ/writ@1.0.0.vocabulary.tmt".to_string()
             )))
@@ -343,7 +350,7 @@ element: @icon(flame, color: "#f97316")
         );
         assert_eq!(
             f.body,
-            map(&[
+            scope_named(&[
                 ("a/b", Value::Scalar(Scalar::Int(1))),
                 ("m", map(&[("k", text("v"))]))
             ])
@@ -357,11 +364,13 @@ element: @icon(flame, color: "#f97316")
             declared(&f),
             [(
                 "x".to_string(),
-                Some(Tuple::from_entries([
-                    TupleEntry::unnamed(text("a")),
-                    TupleEntry::unnamed(text("b")),
-                    TupleEntry::named("c", Value::Scalar(Scalar::Int(1))),
-                ])),
+                Some(
+                    Tuple::try_from_parts(
+                        [text("a"), text("b")],
+                        [("c".to_string(), Member::Value(Value::Scalar(Scalar::Int(1))))],
+                    )
+                    .unwrap()
+                ),
             )]
         );
         // A declaration takes no `{...}`: what it holds is in its `(...)`.
@@ -377,19 +386,23 @@ element: @icon(flame, color: "#f97316")
         let f = parse_document("::kind(note, version: 2)\n").unwrap();
         assert_eq!(
             f.header[0].args,
-            Some(tomet_ast::Tuple::from_entries([
-                tomet_ast::TupleEntry::unnamed(tomet_ast::Value::Scalar(Scalar::Text(
-                    "note".to_string()
-                ))),
-                tomet_ast::TupleEntry::named("version", tomet_ast::Value::Scalar(Scalar::Int(2))),
-            ]))
+            Some(
+                tomet_ast::Tuple::try_from_parts(
+                    [tomet_ast::Value::Scalar(Scalar::Text("note".to_string()))],
+                    [(
+                        tomet_ast::EntryKey::from("version"),
+                        tomet_ast::Member::Value(tomet_ast::Value::Scalar(Scalar::Int(2))),
+                    )],
+                )
+                .unwrap()
+            )
         );
     }
 
     #[test]
     fn a_file_with_only_a_header_has_an_empty_body() {
         let f = parse_document("::kind(catalog)\n").unwrap();
-        assert_eq!(f.body, Value::Tuple(Tuple::new()));
+        assert_eq!(f.body, Scope::new());
         assert_eq!(f.header.len(), 1);
     }
 
@@ -428,7 +441,7 @@ element: @icon(flame, color: "#f97316")
         assert!(parse_document("::\n").is_err());
         assert_eq!(
             parse_document("a: std::vec\n").unwrap().body,
-            map(&[("a", text("std::vec"))])
+            scope_named(&[("a", text("std::vec"))])
         );
         assert!(parse_document("::kind(x)\nstray\n").is_err());
     }
@@ -452,15 +465,15 @@ element: @icon(flame, color: "#f97316")
             parse_document("a: 1\n// note\n\"b/c\": (x)\n")
                 .unwrap()
                 .body,
-            map(&[
+            scope_named(&[
                 ("a", Value::Scalar(Scalar::Int(1))),
                 ("b/c", Value::Tuple(Tuple::from_unnamed([text("x")]))),
             ])
         );
-        assert_eq!(parse_document("").unwrap().body, Value::Tuple(Tuple::new()));
+        assert_eq!(parse_document("").unwrap().body, Scope::new());
         assert_eq!(
             parse_document("// only a comment\n").unwrap().body,
-            Value::Tuple(Tuple::new())
+            Scope::new()
         );
         assert!(parse_document("a: 1\n").unwrap().header.is_empty());
     }
@@ -473,13 +486,11 @@ element: @icon(flame, color: "#f97316")
         assert_eq!((err.line, err.column), (1, 1));
 
         let file = parse_document_with_expressions(src).unwrap();
-        let tomet_ast::Value::Tuple(tuple) = &file.body else {
-            panic!("expected tuple body");
-        };
         assert_eq!(
-            tuple
+            file.body
+                .bindings()
                 .nth(0)
-                .and_then(|e| e.type_slot_key())
+                .and_then(|(k, _)| k.as_type_slot())
                 .map(|s| s.to_string())
                 .as_deref(),
             Some("<$string>")
@@ -487,7 +498,7 @@ element: @icon(flame, color: "#f97316")
     }
 
     #[test]
-    fn scopes_and_dotted_keys_parse_identically_in_parse_file_and_parse_value() {
+    fn scopes_and_dotted_keys_parse_into_scope_hierarchy() {
         let src = r#"book {
   title: "tomet-shelf docs"
   lang:  en
@@ -505,28 +516,18 @@ ui.hero_chips: (
 empty {}
 "#;
         let file = parse_document(src).unwrap();
-        let val = parse_value(src).unwrap();
-        assert_eq!(file.body, val);
-
-        let Value::Tuple(root) = &file.body else {
-            panic!("expected tuple");
-        };
-        assert_eq!(root.get("empty"), Some(&Value::Tuple(Tuple::new())));
-        let Some(Value::Tuple(ab)) = root.get("a/b") else {
-            panic!("expected quoted scope");
-        };
-        assert_eq!(ab.get("c.tmt"), Some(&Value::Scalar(Scalar::Int(42))));
-        let Some(Value::Tuple(ui)) = root.get("ui") else {
-            panic!("expected merged ui scope");
-        };
-        let Some(Value::Tuple(markers)) = ui.get("markers") else {
-            panic!("expected markers scope");
-        };
+        let root = &file.body;
+        assert_eq!(root.get_scope("empty"), Some(&Scope::new()));
+        let ab = root.get_scope("a/b").expect("expected quoted scope");
+        assert_eq!(ab.get_value("c.tmt"), Some(&Value::Scalar(Scalar::Int(42))));
+        let ui = root.get_scope("ui").expect("expected merged ui scope");
+        let markers = ui.get_scope("markers").expect("expected markers scope");
         assert_eq!(
             markers
-                .get("custom")
-                .and_then(|v| v.get("a"))
-                .and_then(|v| v.get("b")),
+                .get_value("custom")
+                .and_then(Value::as_tuple)
+                .and_then(|t| t.get_scope("a"))
+                .and_then(|a| a.get_value("b")),
             Some(&Value::Scalar(Scalar::Int(1)))
         );
     }
@@ -609,22 +610,32 @@ empty {}
             "::constructor(git { args.url { type: string } })\ncustom: (book { title: \"a\" })\n",
         )
         .unwrap();
-        assert!(ok.header[0].args.as_ref().unwrap().get("git").is_some());
+        assert!(
+            ok.header[0]
+                .args
+                .as_ref()
+                .unwrap()
+                .get_scope("git")
+                .is_some()
+        );
     }
 
     #[test]
     fn print_exports_work_without_serde() {
-        let doc = map(&[
+        let doc = scope(vec![
             (
                 "book",
-                map(&[("title", text("Guide")), ("lang", text("en"))]),
+                Member::Scope(scope_named(&[
+                    ("title", text("Guide")),
+                    ("lang", text("en")),
+                ])),
             ),
             (
                 "tags",
-                Value::Tuple(Tuple::from_unnamed([text("a"), text("b")])),
+                Member::Value(Value::Tuple(Tuple::from_unnamed([text("a"), text("b")]))),
             ),
         ]);
-        let printed = print_value(&doc);
+        let printed = print_scope(&doc);
         assert_eq!(
             printed,
             "book {\n  title: Guide\n  lang: en\n}\ntags: (a, b)"

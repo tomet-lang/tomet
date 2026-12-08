@@ -6,7 +6,7 @@ use crate::{
     lower_cotomet_value, lower_data_document, lower_data_document_or_value, lower_document,
     lower_value,
 };
-use tomet_ast::{Block, Tuple, Value};
+use tomet_ast::{Block, EntryKey, Member, Scope, Tuple, Value};
 use tomet_cst_parser::{parse_cst, parse_cst_data_file, parse_cst_value};
 use tomet_tree::ValueExt;
 
@@ -262,12 +262,12 @@ fn meta_pairs_merge_disjoint_and_recursive() {
     };
     let meta = el.data.meta.as_ref().unwrap();
     assert_eq!(meta.len(), 2);
-    let Some(Value::Tuple(a)) = meta.get("a") else {
+    let Some(Value::Tuple(a)) = meta.get_value("a") else {
         panic!("{meta:?}")
     };
     assert_eq!(a.get("x").and_then(|v| v.as_i64()), Some(1));
     assert_eq!(a.get("y").and_then(|v| v.as_i64()), Some(3));
-    assert_eq!(meta.get("b").and_then(|v| v.as_i64()), Some(2));
+    assert_eq!(meta.get_value("b").and_then(|v| v.as_i64()), Some(2));
 }
 
 #[test]
@@ -335,8 +335,8 @@ fn tuple_duplicate_keys_and_literal_constructors() {
     };
     let args = el.data.args.as_ref().unwrap();
     assert_eq!(args.len(), 2);
-    assert_eq!(args.nth(0).unwrap().name(), None);
-    assert_eq!(args.nth(1).unwrap().name(), Some("2"));
+    assert_eq!(args.item(0).unwrap().name(), None);
+    assert_eq!(args.item(1).unwrap().name(), Some("2"));
 
     // ("404": x, "500": y) is a tuple with two keys and nothing more
     let doc = file("@memo(\"404\": x, \"500\": y)\n").unwrap();
@@ -474,7 +474,7 @@ fn positions_only_on_the_left_for_all_four_paren_kinds() {
 }
 
 #[test]
-fn cotomet_scopes_and_dotted_keys_lower_to_equivalent_nested_tuples() {
+fn cotomet_scopes_and_dotted_keys_lower_to_equivalent_nested_scopes() {
     use tomet_scalar::Scalar;
 
     let a = value("ui.markers.enable: true\n").unwrap();
@@ -482,18 +482,19 @@ fn cotomet_scopes_and_dotted_keys_lower_to_equivalent_nested_tuples() {
     let c = value("ui { markers { enable: true } }\n").unwrap();
     assert_eq!(a, b);
     assert_eq!(b, c);
+    let expected_scope = Scope::from_entries([(
+        EntryKey::Name("ui".into()),
+        Member::Scope(Scope::from_entries([(
+            EntryKey::Name("markers".into()),
+            Member::Scope(Scope::from_named([(
+                "enable".into(),
+                Value::Scalar(Scalar::Bool(true)),
+            )])),
+        )])),
+    )]);
     assert_eq!(
         a,
-        Value::Tuple(Tuple::from_named([(
-            "ui".to_string(),
-            Value::Tuple(Tuple::from_named([(
-                "markers".to_string(),
-                Value::Tuple(Tuple::from_named([(
-                    "enable".to_string(),
-                    Value::Scalar(Scalar::Bool(true)),
-                )]))
-            )]))
-        )]))
+        Value::Tuple(Tuple::try_from_bindings(expected_scope.bindings().clone()).unwrap())
     );
 
     let root = parse_cst_value("ui.markers.enable: true\n");
@@ -501,7 +502,7 @@ fn cotomet_scopes_and_dotted_keys_lower_to_equivalent_nested_tuples() {
         lower_data_document(&root, "ui.markers.enable: true\n")
             .unwrap()
             .body,
-        a
+        expected_scope
     );
 }
 
@@ -514,10 +515,10 @@ fn quoted_keys_and_float_keys_are_never_split_on_dot() {
         panic!("expected tuple");
     };
     assert_eq!(top.get("a.tmt"), Some(&Value::Scalar(Scalar::Int(1))));
-    let Some(Value::Tuple(ab)) = top.get("a.b") else {
-        panic!("expected quoted scope tuple");
+    let Some(ab) = top.get_scope("a.b") else {
+        panic!("expected quoted scope");
     };
-    assert_eq!(ab.get("c"), Some(&Value::Scalar(Scalar::Int(2))));
+    assert_eq!(ab.get_value("c"), Some(&Value::Scalar(Scalar::Int(2))));
     assert_eq!(top.get("1.0"), Some(&Value::Scalar(Scalar::Int(3))));
 }
 
@@ -529,8 +530,8 @@ fn cotomet_empty_comment_only_and_merged_scopes() {
     let Value::Tuple(top) = empty else {
         panic!("expected tuple");
     };
-    assert_eq!(top.get("book"), Some(&Value::Tuple(Tuple::new())));
-    assert_eq!(top.get("notes"), Some(&Value::Tuple(Tuple::new())));
+    assert_eq!(top.get_scope("book"), Some(&Scope::new()));
+    assert_eq!(top.get_scope("notes"), Some(&Scope::new()));
 
     let merged = value(
         "ui.markers { enable: true }\nbook { title: \"a\" }\nui.hero_chips: (status)\nbook { lang: en }\n",
@@ -539,48 +540,42 @@ fn cotomet_empty_comment_only_and_merged_scopes() {
     let Value::Tuple(top) = merged else {
         panic!("expected tuple");
     };
-    let keys: Vec<&str> = top.named().map(|(k, _)| k).collect();
+    let keys: Vec<&str> = top.bindings().named().map(|(k, _)| k).collect();
     assert_eq!(keys, ["ui", "book"]);
 
-    let Some(Value::Tuple(ui)) = top.get("ui") else {
-        panic!("expected ui tuple");
-    };
-    let Some(Value::Tuple(markers)) = ui.get("markers") else {
-        panic!("expected markers tuple");
-    };
+    let ui = top.get_scope("ui").expect("expected ui scope");
+    let markers = ui.get_scope("markers").expect("expected markers scope");
     assert_eq!(
-        markers.get("enable"),
+        markers.get_value("enable"),
         Some(&Value::Scalar(Scalar::Bool(true)))
     );
     assert_eq!(
-        ui.get("hero_chips"),
+        ui.get_value("hero_chips"),
         Some(&Value::Tuple(Tuple::from_unnamed([Value::Scalar(
             Scalar::Text("status".into())
         )])))
     );
 
-    let Some(Value::Tuple(book)) = top.get("book") else {
-        panic!("expected book tuple");
-    };
+    let book = top.get_scope("book").expect("expected book scope");
+    assert_eq!(book.spans().len(), 2);
     assert_eq!(
-        book.get("title"),
+        book.get_value("title"),
         Some(&Value::Scalar(Scalar::Text("a".into())))
     );
     assert_eq!(
-        book.get("lang"),
+        book.get_value("lang"),
         Some(&Value::Scalar(Scalar::Text("en".into())))
     );
 
-    // Empty scope + non-empty scope merges cleanly.
+    // Empty scope + non-empty scope merges cleanly and tracks all 3 opening spans.
     let re_opened = value("book {}\nbook { title: \"a\" }\nbook {}\n").unwrap();
     let Value::Tuple(re_top) = re_opened else {
         panic!("expected tuple");
     };
-    let Some(Value::Tuple(re_book)) = re_top.get("book") else {
-        panic!("expected book tuple");
-    };
+    let re_book = re_top.get_scope("book").expect("expected book scope");
+    assert_eq!(re_book.spans().len(), 3);
     assert_eq!(
-        re_book.get("title"),
+        re_book.get_value("title"),
         Some(&Value::Scalar(Scalar::Text("a".into())))
     );
 }
@@ -712,32 +707,26 @@ fn single_pass_data_file_preserves_exact_spans_past_header_declarations() {
     let file = lower_data_document(&root, src).unwrap();
     assert_eq!(file.header.len(), 1);
 
-    let Value::Tuple(top) = &file.body else {
-        panic!("expected tuple");
-    };
+    let top = &file.body;
     let body_start = src.find("book").unwrap();
     assert!(
-        top.span()
-            .unwrap()
+        top.spans()[0]
             .exact_eq(&tomet_span::Span::new(body_start, src.len() - 1))
     );
-    let Some(Value::Tuple(book)) = top.get("book") else {
-        panic!("expected book tuple");
-    };
+    let book = top.get_scope("book").expect("expected book scope");
     let brace_start = src.find('{').unwrap();
     assert!(
-        book.span()
-            .unwrap()
+        book.spans()[0]
             .exact_eq(&tomet_span::Span::new(brace_start, src.len() - 1))
     );
-    let Some(Value::Expr(interp)) = book.get("expr") else {
+    let Some(Value::Expr(interp)) = book.get_value("expr") else {
         panic!("expected interp");
     };
     let expr_start = src.find("$(var.x)").unwrap();
     assert_eq!(interp.span.start, expr_start);
     assert_eq!(interp.expr.span.start, expr_start + 2);
 
-    let Some(Value::TypeSlot(seat)) = book.get("seat") else {
+    let Some(Value::TypeSlot(seat)) = book.get_value("seat") else {
         panic!("expected type seat");
     };
     let seat_start = src.find("<$int>").unwrap();
@@ -746,7 +735,7 @@ fn single_pass_data_file_preserves_exact_spans_past_header_declarations() {
 
     let key_seat = book
         .entries()
-        .find_map(|e| e.type_slot_key())
+        .find_map(|(k, _)| k.as_type_slot())
         .expect("type seat key");
     let key_start = src.find("<$string>").unwrap();
     assert_eq!(key_seat.span.start, key_start);
@@ -807,7 +796,7 @@ fn lower_file_or_value_handles_headers_and_lone_values() {
         lower_cotomet_document_or_value(&parse_cst_data_file("::kind(x)\n42\n"), "::kind(x)\n42\n")
             .unwrap();
     assert_eq!(f1.header.len(), 1);
-    assert_eq!(f1.body.as_i64(), Some(42));
+    assert_eq!(f1.body.as_value().and_then(|v| v.as_i64()), Some(42));
 
     let f2 = lower_data_document_or_value(
         &parse_cst_data_file("::kind(x)\nBlur(5)\n"),
@@ -815,7 +804,10 @@ fn lower_file_or_value_handles_headers_and_lone_values() {
     )
     .unwrap();
     assert_eq!(f2.header.len(), 1);
-    assert!(matches!(f2.body, Value::Constructor(ref n, _) if n == "Blur"));
+    assert!(matches!(
+        f2.body,
+        Member::Value(Value::Constructor(ref n, _)) if n == "Blur"
+    ));
 
     let err = lower_cotomet_document_or_value(
         &parse_cst_data_file("a: 1\n::kind(x)\n"),
@@ -838,11 +830,9 @@ fn tmt_markup_expands_bare_dotted_keys_and_keeps_quoted_and_numeric_flat() {
     assert!(!decl_args.contains_key("url.wiki"));
     assert_eq!(
         decl_args
-            .get("url")
+            .get_scope("url")
             .unwrap()
-            .as_tuple()
-            .unwrap()
-            .get("wiki")
+            .get_value("wiki")
             .unwrap()
             .as_tuple()
             .unwrap()
@@ -857,24 +847,27 @@ fn tmt_markup_expands_bare_dotted_keys_and_keeps_quoted_and_numeric_flat() {
     };
     let args = el.data.args.as_ref().unwrap();
     assert_eq!(
-        args.get("a").unwrap().as_tuple().unwrap().get("b"),
+        args.get_scope("a").unwrap().get_value("b"),
         Some(&Value::Scalar(Scalar::Int(1)))
     );
     assert_eq!(args.get("a.b"), Some(&Value::Scalar(Scalar::Int(2))));
     assert_eq!(args.get("1.0"), Some(&Value::Scalar(Scalar::Int(3))));
     assert_eq!(
-        args.get("true").unwrap().as_tuple().unwrap().get("a"),
+        args.get_scope("true").unwrap().get_value("a"),
         Some(&Value::Scalar(Scalar::Int(4)))
     );
 
     let group = el.data.meta.as_ref().unwrap();
     assert_eq!(
-        group.get("c").unwrap().as_tuple().unwrap().get("d"),
+        group.get_scope("c").unwrap().get_value("d"),
         Some(&Value::Scalar(Scalar::Int(5)))
     );
-    assert_eq!(group.get("c.d"), Some(&Value::Scalar(Scalar::Int(6))));
-    assert_eq!(group.get("1.0"), Some(&Value::Scalar(Scalar::Int(7))));
-    assert_eq!(group.get("true"), Some(&Value::Scalar(Scalar::Int(8))));
+    assert_eq!(group.get_value("c.d"), Some(&Value::Scalar(Scalar::Int(6))));
+    assert_eq!(group.get_value("1.0"), Some(&Value::Scalar(Scalar::Int(7))));
+    assert_eq!(
+        group.get_value("true"),
+        Some(&Value::Scalar(Scalar::Int(8)))
+    );
 }
 
 #[test]
@@ -897,100 +890,75 @@ invoked: call(1, b { c: 2 }, d { e: 3 })
     let df = lower_data_document(&root, ctmt_src).unwrap();
     assert_eq!(df.header.len(), 1);
     let ctor_args = df.header[0].args.as_ref().unwrap();
-    let git = ctor_args.get("git").unwrap().as_tuple().unwrap();
-    let args = git.get("args").unwrap().as_tuple().unwrap();
-    let url = args.get("url").unwrap().as_tuple().unwrap();
+    let git = ctor_args.get_scope("git").unwrap();
+    let args = git.get_scope("args").unwrap();
+    let url = args.get_scope("url").unwrap();
     assert_eq!(
-        url.get("type")
+        url.get_value("type")
             .and_then(|v| v.as_scalar())
             .and_then(|s| s.text()),
         Some(std::borrow::Cow::Borrowed("string"))
     );
 
-    let top = df.body.as_tuple().unwrap();
-    let custom = top.get("custom").unwrap().as_tuple().unwrap();
+    let top = &df.body;
+    let custom = top.get_value("custom").unwrap().as_tuple().unwrap();
     assert_eq!(
-        custom
-            .get("b")
-            .unwrap()
-            .as_tuple()
-            .unwrap()
-            .get("c")
-            .unwrap()
-            .as_i64(),
+        custom.get_scope("b").unwrap().get_value("c").unwrap().as_i64(),
         Some(1)
     );
     assert_eq!(
         custom
-            .get("d")
+            .get_scope("d")
             .unwrap()
-            .as_tuple()
+            .get_scope("e")
             .unwrap()
-            .get("e")
+            .get_scope("f")
             .unwrap()
-            .as_tuple()
-            .unwrap()
-            .get("f")
-            .unwrap()
-            .as_tuple()
-            .unwrap()
-            .get("g")
+            .get_value("g")
             .unwrap()
             .as_i64(),
         Some(2)
     );
     assert_eq!(
         custom
-            .get("h.i")
+            .get_scope("h.i")
             .unwrap()
-            .as_tuple()
-            .unwrap()
-            .get("j")
+            .get_value("j")
             .unwrap()
             .as_i64(),
         Some(3)
     );
 
-    let merged = top.get("merged").unwrap().as_tuple().unwrap();
-    let a = merged.get("a").unwrap().as_tuple().unwrap();
+    let merged = top.get_value("merged").unwrap().as_tuple().unwrap();
+    let a = merged.get_scope("a").unwrap();
     assert_eq!(
-        a.get("b")
-            .unwrap()
-            .as_tuple()
-            .unwrap()
-            .get("x")
-            .unwrap()
-            .as_i64(),
+        a.get_scope("b").unwrap().get_value("x").unwrap().as_i64(),
         Some(1)
     );
-    assert_eq!(a.get("y").unwrap().as_i64(), Some(2));
+    assert_eq!(a.get_value("y").unwrap().as_i64(), Some(2));
 
-    let pos_first = top.get("pos_first").unwrap().as_tuple().unwrap();
+    let pos_first = top.get_value("pos_first").unwrap().as_tuple().unwrap();
     assert_eq!(pos_first.nth_unnamed(0).unwrap().as_i64(), Some(1));
     assert_eq!(
         pos_first
-            .get("b")
+            .get_scope("b")
             .unwrap()
-            .as_tuple()
-            .unwrap()
-            .get("c")
+            .get_value("c")
             .unwrap()
             .as_i64(),
         Some(1)
     );
 
-    let Value::Constructor(call_name, call_args) = top.get("invoked").unwrap() else {
+    let Value::Constructor(call_name, call_args) = top.get_value("invoked").unwrap() else {
         panic!("expected call");
     };
     assert_eq!(call_name, "call");
     assert_eq!(call_args.nth_unnamed(0).unwrap().as_i64(), Some(1));
     assert_eq!(
         call_args
-            .get("b")
+            .get_scope("b")
             .unwrap()
-            .as_tuple()
-            .unwrap()
-            .get("c")
+            .get_value("c")
             .unwrap()
             .as_i64(),
         Some(2)
@@ -1015,25 +983,17 @@ invoked: call(1, b { c: 2 }, d { e: 3 })
     let doc = file(tmt_src).unwrap();
     let decl_args = doc.header[0].args.as_ref().unwrap();
     let decl_url = decl_args
-        .get("git")
+        .get_scope("git")
         .unwrap()
-        .as_tuple()
+        .get_scope("args")
         .unwrap()
-        .get("args")
-        .unwrap()
-        .as_tuple()
-        .unwrap()
-        .get("url")
-        .unwrap()
-        .as_tuple()
+        .get_scope("url")
         .unwrap();
     assert_eq!(
         decl_url
-            .get("url")
+            .get_scope("url")
             .unwrap()
-            .as_tuple()
-            .unwrap()
-            .get("wiki")
+            .get_value("wiki")
             .unwrap()
             .as_scalar()
             .unwrap()
@@ -1050,11 +1010,9 @@ invoked: call(1, b { c: 2 }, d { e: 3 })
             .meta
             .as_ref()
             .unwrap()
-            .get("ui")
+            .get_scope("ui")
             .unwrap()
-            .as_tuple()
-            .unwrap()
-            .get("theme")
+            .get_value("theme")
             .unwrap()
             .as_scalar()
             .unwrap()
@@ -1070,21 +1028,15 @@ invoked: call(1, b { c: 2 }, d { e: 3 })
         .meta
         .as_ref()
         .unwrap()
-        .get("ui")
+        .get_scope("ui")
         .unwrap()
-        .as_tuple()
-        .unwrap()
-        .get("colors")
-        .unwrap()
-        .as_tuple()
+        .get_scope("colors")
         .unwrap();
     assert_eq!(
         colors
-            .get("text")
+            .get_scope("text")
             .unwrap()
-            .as_tuple()
-            .unwrap()
-            .get("primary")
+            .get_value("primary")
             .unwrap()
             .as_scalar()
             .unwrap()
@@ -1102,10 +1054,10 @@ invoked: call(1, b { c: 2 }, d { e: 3 })
         .meta
         .as_ref()
         .unwrap_or_else(|| panic!("expected data value on item[0]: {:?}", list.items[0]));
-    let item_ui = item0_val.get("ui").unwrap().as_tuple().unwrap();
+    let item_ui = item0_val.get_scope("ui").unwrap();
     assert_eq!(
         item_ui
-            .get("theme")
+            .get_value("theme")
             .unwrap()
             .as_scalar()
             .unwrap()
@@ -1122,33 +1074,19 @@ invoked: call(1, b { c: 2 }, d { e: 3 })
         panic!("expected card element");
     };
     let card_args = card.data.args.as_ref().unwrap();
-    let card_b = card_args
-        .get("a")
-        .unwrap()
-        .as_tuple()
-        .unwrap()
-        .get("b")
-        .unwrap()
-        .as_tuple()
-        .unwrap();
+    let card_b = card_args.get_scope("a").unwrap().get_scope("b").unwrap();
     assert_eq!(
-        card_b
-            .get("y")
-            .unwrap()
-            .as_tuple()
-            .unwrap()
-            .get("z")
-            .unwrap()
-            .as_i64(),
+        card_b.get_scope("y").unwrap().get_value("z").unwrap().as_i64(),
         Some(2)
     );
 
     let card_group = card.data.meta.as_ref().unwrap();
     let keys: Vec<&str> = card_group.named().map(|(k, _)| k).collect();
     assert_eq!(keys, ["ui", "x.y"]);
-    let ui_merged = card_group.get("ui").unwrap().as_tuple().unwrap();
-    assert_eq!(ui_merged.get("a").unwrap().as_i64(), Some(1));
-    assert_eq!(ui_merged.get("b").unwrap().as_i64(), Some(2));
+    let ui_merged = card_group.get_scope("ui").unwrap();
+    assert_eq!(ui_merged.spans().len(), 2);
+    assert_eq!(ui_merged.get_value("a").unwrap().as_i64(), Some(1));
+    assert_eq!(ui_merged.get_value("b").unwrap().as_i64(), Some(2));
 }
 
 #[test]
@@ -1188,33 +1126,23 @@ fn scopes_in_tmt_groups_and_connects_validate_conflicts_and_merges() {
             .args
             .as_ref()
             .unwrap()
-            .get("a")
+            .get_scope("a")
             .unwrap()
-            .as_tuple()
-            .unwrap()
-            .get("x")
+            .get_value("x")
             .unwrap()
             .as_i64(),
         Some(1)
     );
-    let ui = el
-        .data
-        .meta
-        .as_ref()
-        .unwrap()
-        .get("ui")
-        .unwrap()
-        .as_tuple()
-        .unwrap();
-    assert_eq!(ui.get("a").unwrap().as_i64(), Some(1));
-    assert_eq!(ui.get("b").unwrap().as_i64(), Some(2));
+    let ui = el.data.meta.as_ref().unwrap().get_scope("ui").unwrap();
+    assert_eq!(ui.spans().len(), 2);
+    assert_eq!(ui.get_value("a").unwrap().as_i64(), Some(1));
+    assert_eq!(ui.get_value("b").unwrap().as_i64(), Some(2));
 
-    // An element as the value of a key inside `{...}`, interpolation gates, and quoted vs dotted keys in `::decl`.
     let nested_el = file("@elem(){ child: @child(){ ui { a: 1 } } }\n").unwrap();
     let Block::Element(outer) = &nested_el.body[0] else {
         panic!("expected outer element");
     };
-    let Some(Value::Element(child)) = outer.data.meta.as_ref().unwrap().get("child") else {
+    let Some(Value::Element(child)) = outer.data.meta.as_ref().unwrap().get_value("child") else {
         panic!("expected an element as the value of `child`");
     };
     assert_eq!(
@@ -1223,11 +1151,9 @@ fn scopes_in_tmt_groups_and_connects_validate_conflicts_and_merges() {
             .meta
             .as_ref()
             .unwrap()
-            .get("ui")
+            .get_scope("ui")
             .unwrap()
-            .as_tuple()
-            .unwrap()
-            .get("a")
+            .get_value("a")
             .unwrap()
             .as_i64(),
         Some(1)
@@ -1256,11 +1182,9 @@ fn scopes_in_tmt_groups_and_connects_validate_conflicts_and_merges() {
     let decl_args = decl_quoted.header[0].args.as_ref().unwrap();
     assert_eq!(
         decl_args
-            .get("a")
+            .get_scope("a")
             .unwrap()
-            .as_tuple()
-            .unwrap()
-            .get("x")
+            .get_value("x")
             .unwrap()
             .as_i64(),
         Some(1)
@@ -1297,11 +1221,19 @@ fn a_brace_group_holds_what_meta_takes_and_a_connect_has_a_name() {
         "==[ H ]{ <?m> }\n",
         "- item { a: 1, @x(1) }\n",
         "@card(){ 0: x }\n",
-        "@card(){ \"0\" { a: 1 } }\n",
     ] {
         let e = refusal(file(src), src);
         assert!(
             e.message.contains("holds 'key: value' pairs only"),
+            "{src:?}: {}",
+            e.message
+        );
+    }
+    // Numeric-key scopes are rejected inside `{...}` meta groups.
+    for src in ["@card(){ \"0\" { a: 1 } }\n", "@card(){ \"5\" { a: 1 } }\n"] {
+        let e = refusal(file(src), src);
+        assert!(
+            e.message.contains("cannot open a scope"),
             "{src:?}: {}",
             e.message
         );
@@ -1326,8 +1258,8 @@ fn a_brace_group_holds_what_meta_takes_and_a_connect_has_a_name() {
         panic!("expected element");
     };
     let meta = el.data.meta.as_ref().unwrap();
-    assert_eq!(meta.get("a").and_then(|v| v.as_i64()), Some(1));
-    assert_eq!(meta.get("b").and_then(|v| v.as_i64()), Some(2));
+    assert_eq!(meta.get_value("a").and_then(|v| v.as_i64()), Some(1));
+    assert_eq!(meta.get_value("b").and_then(|v| v.as_i64()), Some(2));
     // A `{...}` right after `::meta(...)` is that connect's own, and `::meta` takes its `(...)` only.
     let src = "@card()::meta(b: 2){ a: 1 }\n";
     let e = refusal(file(src), src);
@@ -1354,28 +1286,20 @@ fn value_groups_expand_and_deduplicate_dotted_keys_like_scopes() {
     let keys: Vec<&str> = group.named().map(|(k, _)| k).collect();
     assert_eq!(keys, ["a", "a.b", "1.0", "true"]);
 
-    let a = group.get("a").unwrap().as_tuple().unwrap();
-    assert_eq!(a.get("b").unwrap().as_i64(), Some(1));
-    assert_eq!(a.get("c").unwrap().as_i64(), Some(2));
-    assert_eq!(a.get("d").unwrap().as_i64(), Some(3));
-    assert_eq!(group.get("a.b").unwrap().as_i64(), Some(4));
-    assert_eq!(group.get("1.0").unwrap().as_i64(), Some(5));
-    assert_eq!(group.get("true").unwrap().as_i64(), Some(6));
+    let a = group.get_scope("a").unwrap();
+    assert_eq!(a.get_value("b").unwrap().as_i64(), Some(1));
+    assert_eq!(a.get_value("c").unwrap().as_i64(), Some(2));
+    assert_eq!(a.get_value("d").unwrap().as_i64(), Some(3));
+    assert_eq!(group.get_value("a.b").unwrap().as_i64(), Some(4));
+    assert_eq!(group.get_value("1.0").unwrap().as_i64(), Some(5));
+    assert_eq!(group.get_value("true").unwrap().as_i64(), Some(6));
 
     let Block::Section(sec) = &doc.body[1] else {
         panic!("expected section");
     };
-    let ui = sec
-        .data
-        .meta
-        .as_ref()
-        .unwrap()
-        .get("ui")
-        .unwrap()
-        .as_tuple()
-        .unwrap();
+    let ui = sec.data.meta.as_ref().unwrap().get_scope("ui").unwrap();
     assert_eq!(
-        ui.get("theme")
+        ui.get_value("theme")
             .unwrap()
             .as_scalar()
             .unwrap()
@@ -1384,11 +1308,9 @@ fn value_groups_expand_and_deduplicate_dotted_keys_like_scopes() {
         Some("dark")
     );
     assert_eq!(
-        ui.get("colors")
+        ui.get_scope("colors")
             .unwrap()
-            .as_tuple()
-            .unwrap()
-            .get("bg")
+            .get_value("bg")
             .unwrap()
             .as_scalar()
             .unwrap()
@@ -1405,13 +1327,11 @@ fn value_groups_expand_and_deduplicate_dotted_keys_like_scopes() {
         .meta
         .as_ref()
         .unwrap()
-        .get("meta")
-        .unwrap()
-        .as_tuple()
+        .get_scope("meta")
         .unwrap();
     assert_eq!(
         item_meta
-            .get("tag")
+            .get_value("tag")
             .unwrap()
             .as_scalar()
             .unwrap()
@@ -1419,7 +1339,7 @@ fn value_groups_expand_and_deduplicate_dotted_keys_like_scopes() {
             .as_deref(),
         Some("ok")
     );
-    assert_eq!(item_meta.get("rank").unwrap().as_i64(), Some(1));
+    assert_eq!(item_meta.get_value("rank").unwrap().as_i64(), Some(1));
 }
 
 #[test]
@@ -1487,19 +1407,13 @@ fn meta_merges_and_clashes_handle_dotted_keys_and_prefix_depths() {
     };
     let args = el.data.args.as_ref().unwrap();
     assert_eq!(args.get("a.b").unwrap().as_i64(), Some(2));
-    let args_a = args.get("a").unwrap().as_tuple().unwrap();
-    assert_eq!(args_a.get("b").unwrap().as_i64(), Some(1));
+    let args_a = args.get_scope("a").unwrap();
+    assert_eq!(args_a.get_value("b").unwrap().as_i64(), Some(1));
 
     let val = el.data.meta.as_ref().unwrap();
-    assert_eq!(val.get("a.d").unwrap().as_i64(), Some(4));
+    assert_eq!(val.get_value("a.d").unwrap().as_i64(), Some(4));
     assert_eq!(
-        val.get("a")
-            .unwrap()
-            .as_tuple()
-            .unwrap()
-            .get("d")
-            .unwrap()
-            .as_i64(),
+        val.get_scope("a").unwrap().get_value("d").unwrap().as_i64(),
         Some(5)
     );
 
@@ -1517,12 +1431,12 @@ fn meta_merges_and_clashes_handle_dotted_keys_and_prefix_depths() {
         ),
         (
             "@memo(){ a: (b.c: 1) }::meta(a.b: 2)\n",
-            "duplicate key `a.b`: first written at 1:14",
+            "duplicate key `a`: first written at 1:10",
             30,
         ),
         (
             "@memo(){ a.b: (c: 1) }::meta(a.b.c: 2)\n",
-            "duplicate key `a.b.c`: first written at 1:16",
+            "duplicate key `a.b`: first written at 1:10",
             30,
         ),
         (

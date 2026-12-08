@@ -1,22 +1,25 @@
 //! Schema extraction and validation for cotomet blueprints (`.blueprint.ctmt`).
 //!
-//! A `.blueprint.ctmt` document is a [`Document<Value>`] declaring `::kind(blueprint)` and
+//! A `.blueprint.ctmt` document is a [`Document<Scope>`] declaring `::kind(blueprint)` and
 //! `::blueprint(<target-kind>)`. It describes the allowed shape of target `.ctmt` documents:
 //!
 //! - **Header attributes** (`header_attrs`): non-standard header declarations (such as
 //!   `::upstream(<$string>: <$catasto.git>)`) are required in target documents unless all of
 //!   their entries (or their top-level seat) are marked `optional: true` (or have a `default`),
 //!   or the attribute declaration is empty (`::attr()`).
-//! - **Body and nested maps** (`MapSchema`): fixed named keys (`key: ...`) are required unless
-//!   their value schema is optional — either a [`SlotSpec`] with `optional: true` or a
-//!   `default`, or a [`TupleSchema`] whose entries are all optional
-//!   ([`TupleSchema::is_all_optional`], including empty `()`). Dynamic keys (`<$type>: <schema>`)
-//!   accept any key matching `<$type>` that is not already a fixed key. Maps without a dynamic key
-//!   are closed: unrecognized keys produce [`Diagnostic::UnknownKey`].
+//! - **Body and nested scopes/maps** (`MapSchema`): fixed named keys (`key: ...` or `key { ... }`)
+//!   are required unless their member schema is optional — either a [`SlotSpec`] with
+//!   `optional: true` or a `default`, a [`TupleSchema`] whose entries are all optional
+//!   ([`TupleSchema::is_all_optional`], including empty `()`), or a [`MemberSchema::Scope`] whose
+//!   entries are all optional ([`MapSchema::is_all_optional`]). Scope bindings (`key { ... }`) and
+//!   value bindings (`key: (...)`) are kept distinct via [`MemberSchema`]. Dynamic keys
+//!   (`<$type>: <schema>` or `<$type> { ... }`) accept any key matching `<$type>` that is not
+//!   already a fixed key. Maps without a dynamic key are closed: unrecognized keys produce
+//!   [`Diagnostic::UnknownKey`].
 
 use std::fmt;
 
-use tomet_ast::{Document, EntryKey, Tuple, Value};
+use tomet_ast::{Document, EntryKey, Member, Scope, Tuple, Value};
 use tomet_scalar::Scalar;
 use tomet_semantics::{AttributeKind, Bindings, ElementKind, classify_attribute_lenient};
 use tomet_span::Span;
@@ -45,11 +48,11 @@ pub struct HeaderAttrSchema {
     pub span: Span,
 }
 
-/// Schema for the keyed entries of a cotomet map or tuple.
+/// Schema for the keyed bindings of a cotomet scope or tuple.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct MapSchema {
     pub fixed: Vec<(String, MapEntrySchema)>,
-    pub dynamic: Option<(SlotSpec, ValueSchema)>,
+    pub dynamic: Option<(SlotSpec, MemberSchema)>,
 }
 
 impl MapSchema {
@@ -69,10 +72,28 @@ impl MapSchema {
     }
 }
 
+/// Schema for a keyed binding in a [`MapSchema`]: either a closed value (`key: ...`)
+/// or an open scope (`key { ... }`).
+#[derive(Debug, Clone, PartialEq)]
+pub enum MemberSchema {
+    /// A closed value bound with `key: value`.
+    Value(ValueSchema),
+    /// An open scope opened with `key { ... }`.
+    Scope(Box<MapSchema>),
+}
+
+/// Returns `true` when a member schema may be omitted from a parent map/scope.
+pub(crate) fn member_schema_is_optional(schema: &MemberSchema) -> bool {
+    match schema {
+        MemberSchema::Value(v) => value_schema_is_optional(v),
+        MemberSchema::Scope(m) => m.is_all_optional(),
+    }
+}
+
 /// A fixed named entry inside a [`MapSchema`].
 #[derive(Debug, Clone, PartialEq)]
 pub struct MapEntrySchema {
-    pub schema: ValueSchema,
+    pub schema: MemberSchema,
     pub optional: bool,
     pub span: Span,
 }
@@ -172,6 +193,15 @@ impl fmt::Display for ValueSchema {
     }
 }
 
+impl fmt::Display for MemberSchema {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            MemberSchema::Value(v) => write!(f, "{v}"),
+            MemberSchema::Scope(_) => write!(f, "{{ ... }}"),
+        }
+    }
+}
+
 impl fmt::Display for TupleSchema {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "(")?;
@@ -189,26 +219,42 @@ impl fmt::Display for TupleSchema {
         }
         for (name, entry) in &self.named.fixed {
             sep(f)?;
-            let already_annotated =
-                matches!(&entry.schema, ValueSchema::Slot(spec) if spec.optional);
-            if entry.optional && !already_annotated {
-                write!(f, "{name}: {} (optional)", entry.schema)?;
-            } else {
-                write!(f, "{name}: {}", entry.schema)?;
+            let already_annotated = matches!(
+                &entry.schema,
+                MemberSchema::Value(ValueSchema::Slot(spec)) if spec.optional
+            );
+            match &entry.schema {
+                MemberSchema::Value(val) => {
+                    if entry.optional && !already_annotated {
+                        write!(f, "{name}: {val} (optional)")?;
+                    } else {
+                        write!(f, "{name}: {val}")?;
+                    }
+                }
+                MemberSchema::Scope(_) => {
+                    if entry.optional {
+                        write!(f, "{name} {{ ... }} (optional)")?;
+                    } else {
+                        write!(f, "{name} {{ ... }}")?;
+                    }
+                }
             }
         }
-        if let Some((key_spec, val_schema)) = &self.named.dynamic {
+        if let Some((key_spec, member_schema)) = &self.named.dynamic {
             sep(f)?;
-            write!(f, "<${}>: {val_schema}", key_spec.ty)?;
+            match member_schema {
+                MemberSchema::Value(val) => write!(f, "<${}>: {val}", key_spec.ty)?,
+                MemberSchema::Scope(_) => write!(f, "<${}> {{ ... }}", key_spec.ty)?,
+            }
         }
         write!(f, ")")
     }
 }
 
-/// Extracts a [`CtmtBlueprintSchema`] from a `.blueprint.ctmt` [`Document<Value>`].
+/// Extracts a [`CtmtBlueprintSchema`] from a `.blueprint.ctmt` [`Document<Scope>`].
 ///
 /// Returns `None` if the document has no `::blueprint(...)` declaration.
-pub fn extract_ctmt_blueprint_schema(blueprint: &Document<Value>) -> Option<CtmtBlueprintSchema> {
+pub fn extract_ctmt_blueprint_schema(blueprint: &Document<Scope>) -> Option<CtmtBlueprintSchema> {
     let mut ignored = Vec::new();
     extract_ctmt_schema_with_errors(blueprint, &mut ignored)
 }
@@ -216,7 +262,7 @@ pub fn extract_ctmt_blueprint_schema(blueprint: &Document<Value>) -> Option<Ctmt
 /// Validates a `.blueprint.ctmt` document itself: checks that all `TypeSlot`s decode cleanly
 /// and that any referenced constructors (`ns.name`) exist in `bindings`.
 pub fn validate_ctmt_blueprint(
-    blueprint: &Document<Value>,
+    blueprint: &Document<Scope>,
     bindings: &Bindings,
 ) -> Vec<Diagnostic> {
     let mut errors = Vec::new();
@@ -232,8 +278,8 @@ pub fn validate_ctmt_blueprint(
 
 /// Validates a target `.ctmt` document against a `.blueprint.ctmt` file.
 pub fn validate_ctmt_against_blueprint(
-    doc: &Document<Value>,
-    blueprint: &Document<Value>,
+    doc: &Document<Scope>,
+    blueprint: &Document<Scope>,
     bindings: &Bindings,
 ) -> Vec<Diagnostic> {
     let Some(schema) = extract_ctmt_blueprint_schema(blueprint) else {
@@ -244,7 +290,7 @@ pub fn validate_ctmt_against_blueprint(
 
 /// Validates a target `.ctmt` document against an extracted [`CtmtBlueprintSchema`].
 pub fn validate_ctmt_against_schema(
-    doc: &Document<Value>,
+    doc: &Document<Scope>,
     schema: &CtmtBlueprintSchema,
     bindings: &Bindings,
 ) -> Vec<Diagnostic> {
@@ -288,28 +334,16 @@ pub fn validate_ctmt_against_schema(
         }
     }
 
-    // 2. Validate body against `schema.body`.
-    match &doc.body {
-        Value::Tuple(tuple) => {
-            validate_map(
-                tuple,
-                &schema.body,
-                "",
-                &schema.target_kind,
-                doc.span,
-                bindings,
-                &mut errors,
-            );
-        }
-        other => {
-            errors.push(Diagnostic::InvalidBlueprintValue {
-                path: "body".to_string(),
-                expected: "a map".to_string(),
-                value: written_value(other),
-                span: doc.span,
-            });
-        }
-    }
+    // 2. Validate body scope against `schema.body`.
+    validate_bindings(
+        doc.body.bindings(),
+        &schema.body,
+        "",
+        &schema.target_kind,
+        doc.span,
+        bindings,
+        &mut errors,
+    );
 
     errors
 }
@@ -319,7 +353,7 @@ fn declaration_value(decl: &tomet_ast::Attribute) -> Value {
 }
 
 fn extract_ctmt_schema_with_errors(
-    blueprint: &Document<Value>,
+    blueprint: &Document<Scope>,
     errors: &mut Vec<Diagnostic>,
 ) -> Option<CtmtBlueprintSchema> {
     let mut target_kind = "unknown".to_string();
@@ -359,17 +393,7 @@ fn extract_ctmt_schema_with_errors(
         return None;
     }
 
-    let body = match &blueprint.body {
-        Value::Tuple(tuple) => extract_map_schema(tuple, blueprint.span, errors),
-        _ => {
-            errors.push(Diagnostic::InvalidTypeSlot {
-                slot: written_value(&blueprint.body),
-                reason: "blueprint body must be a map of entries".to_string(),
-                span: blueprint.span,
-            });
-            MapSchema::default()
-        }
-    };
+    let body = extract_bindings_schema(blueprint.body.bindings(), blueprint.span, errors);
 
     Some(CtmtBlueprintSchema {
         target_kind,
@@ -410,27 +434,44 @@ fn extract_value_schema(val: &Value, span: Span, errors: &mut Vec<Diagnostic>) -
     }
 }
 
-fn extract_tuple_schema(tuple: &Tuple, span: Span, errors: &mut Vec<Diagnostic>) -> TupleSchema {
-    let mut positional = Vec::new();
-    let mut fixed = Vec::new();
-    let mut dynamic: Option<(SlotSpec, ValueSchema)> = None;
+fn extract_member_schema(member: &Member, span: Span, errors: &mut Vec<Diagnostic>) -> MemberSchema {
+    match member {
+        Member::Value(val) => MemberSchema::Value(extract_value_schema(val, span, errors)),
+        Member::Scope(scope) => {
+            let scope_span = scope.spans().first().copied().unwrap_or(span);
+            MemberSchema::Scope(Box::new(extract_bindings_schema(
+                scope.bindings(),
+                scope_span,
+                errors,
+            )))
+        }
+    }
+}
 
-    for entry in tuple.entries() {
-        match entry.key() {
-            Some(EntryKey::Name(name)) => {
-                let val_schema = extract_value_schema(entry.value(), span, errors);
-                let optional = value_schema_is_optional(&val_schema);
+fn extract_bindings_schema(
+    bindings: &tomet_ast::Bindings,
+    span: Span,
+    errors: &mut Vec<Diagnostic>,
+) -> MapSchema {
+    let mut fixed = Vec::new();
+    let mut dynamic: Option<(SlotSpec, MemberSchema)> = None;
+
+    for (key, member) in bindings.entries() {
+        match key {
+            EntryKey::Name(name) => {
+                let member_schema = extract_member_schema(member, span, errors);
+                let optional = member_schema_is_optional(&member_schema);
                 fixed.push((
                     name.clone(),
                     MapEntrySchema {
-                        schema: val_schema,
+                        schema: member_schema,
                         optional,
                         span,
                     },
                 ));
             }
-            Some(EntryKey::TypeSlot(seat)) => {
-                let val_schema = extract_value_schema(entry.value(), seat.span, errors);
+            EntryKey::TypeSlot(seat) => {
+                let member_schema = extract_member_schema(member, seat.span, errors);
                 match SlotSpec::from_type_slot(seat) {
                     Ok(key_spec) => {
                         if dynamic.is_some() {
@@ -441,7 +482,7 @@ fn extract_tuple_schema(tuple: &Tuple, span: Span, errors: &mut Vec<Diagnostic>)
                                 span: seat.span,
                             });
                         } else {
-                            dynamic = Some((key_spec, val_schema));
+                            dynamic = Some((key_spec, member_schema));
                         }
                     }
                     Err(reason) => {
@@ -453,39 +494,41 @@ fn extract_tuple_schema(tuple: &Tuple, span: Span, errors: &mut Vec<Diagnostic>)
                     }
                 }
             }
-            None => {
-                positional.push(extract_value_schema(entry.value(), span, errors));
-            }
         }
     }
 
-    TupleSchema {
-        positional,
-        named: MapSchema { fixed, dynamic },
-    }
+    MapSchema { fixed, dynamic }
 }
 
-fn extract_map_schema(tuple: &Tuple, span: Span, errors: &mut Vec<Diagnostic>) -> MapSchema {
-    let tuple_schema = extract_tuple_schema(tuple, span, errors);
-    if !tuple_schema.positional.is_empty() {
-        for item in tuple.unnamed() {
-            errors.push(Diagnostic::InvalidTypeSlot {
-                slot: written_value(item),
-                reason: "map schema cannot contain positional entries".to_string(),
-                span,
-            });
-        }
+fn extract_tuple_schema(tuple: &Tuple, span: Span, errors: &mut Vec<Diagnostic>) -> TupleSchema {
+    let tuple_span = tuple.span().unwrap_or(span);
+    let positional = tuple
+        .items()
+        .iter()
+        .map(|item| extract_value_schema(item, tuple_span, errors))
+        .collect();
+    let named = extract_bindings_schema(tuple.bindings(), tuple_span, errors);
+    TupleSchema { positional, named }
+}
+
+fn check_member_schema_bindings(
+    schema: &MemberSchema,
+    bindings: &Bindings,
+    errors: &mut Vec<Diagnostic>,
+) {
+    match schema {
+        MemberSchema::Value(v) => check_value_schema_bindings(v, bindings, errors),
+        MemberSchema::Scope(m) => check_map_schema_bindings(m, bindings, errors),
     }
-    tuple_schema.named
 }
 
 fn check_map_schema_bindings(map: &MapSchema, bindings: &Bindings, errors: &mut Vec<Diagnostic>) {
     for (_, entry) in &map.fixed {
-        check_value_schema_bindings(&entry.schema, bindings, errors);
+        check_member_schema_bindings(&entry.schema, bindings, errors);
     }
-    if let Some((key_spec, val_schema)) = &map.dynamic {
+    if let Some((key_spec, member_schema)) = &map.dynamic {
         check_slot_bindings(key_spec, bindings, errors);
-        check_value_schema_bindings(val_schema, bindings, errors);
+        check_member_schema_bindings(member_schema, bindings, errors);
     }
 }
 
@@ -594,11 +637,56 @@ fn validate_map(
             });
         }
     }
-    validate_map_entries(tuple, schema, path, kind, span, bindings, errors);
+    validate_bindings(tuple.bindings(), schema, path, kind, span, bindings, errors);
 }
 
-fn validate_map_entries(
-    tuple: &Tuple,
+fn validate_member(
+    member: &Member,
+    schema: &MemberSchema,
+    path: &str,
+    kind: &str,
+    span: Span,
+    bindings: &Bindings,
+    errors: &mut Vec<Diagnostic>,
+) {
+    match (member, schema) {
+        (Member::Value(val), MemberSchema::Value(val_schema)) => {
+            validate_value(val, val_schema, path, kind, span, bindings, errors);
+        }
+        (Member::Scope(scope), MemberSchema::Scope(map_schema)) => {
+            let scope_span = scope.spans().first().copied().unwrap_or(span);
+            validate_bindings(
+                scope.bindings(),
+                map_schema,
+                path,
+                kind,
+                scope_span,
+                bindings,
+                errors,
+            );
+        }
+        (Member::Value(val), MemberSchema::Scope(_)) => {
+            errors.push(Diagnostic::InvalidBlueprintValue {
+                path: display_path(path),
+                expected: "a scope `{ ... }`".to_string(),
+                value: written_value(val),
+                span,
+            });
+        }
+        (Member::Scope(scope), MemberSchema::Value(val_schema)) => {
+            let scope_span = scope.spans().first().copied().unwrap_or(span);
+            errors.push(Diagnostic::InvalidBlueprintValue {
+                path: display_path(path),
+                expected: val_schema.to_string(),
+                value: "{ ... }".to_string(),
+                span: scope_span,
+            });
+        }
+    }
+}
+
+fn validate_bindings(
+    doc_bindings: &tomet_ast::Bindings,
     schema: &MapSchema,
     path: &str,
     kind: &str,
@@ -609,10 +697,10 @@ fn validate_map_entries(
     // Check required fixed keys.
     for (req_key, entry_schema) in &schema.fixed {
         let child_path = join_path(path, req_key);
-        match tuple.get(req_key) {
-            Some(val) => {
-                validate_value(
-                    val,
+        match doc_bindings.get(req_key) {
+            Some(member) => {
+                validate_member(
+                    member,
                     &entry_schema.schema,
                     &child_path,
                     kind,
@@ -633,12 +721,12 @@ fn validate_map_entries(
     }
 
     // Check remaining named entries against `dynamic` or reject as unknown.
-    for (doc_key, doc_val) in tuple.named() {
+    for (doc_key, doc_member) in doc_bindings.named() {
         if schema.fixed.iter().any(|(k, _)| k == doc_key) {
             continue;
         }
         let child_path = join_path(path, doc_key);
-        if let Some((key_spec, val_schema)) = &schema.dynamic {
+        if let Some((key_spec, member_schema)) = &schema.dynamic {
             let key_scalar =
                 Scalar::from_bare(doc_key).unwrap_or_else(|_| Scalar::Text(doc_key.to_string()));
             let key_val = Value::Scalar(key_scalar);
@@ -651,9 +739,9 @@ fn validate_map_entries(
                 bindings,
                 errors,
             );
-            validate_value(
-                doc_val,
-                val_schema,
+            validate_member(
+                doc_member,
+                member_schema,
                 &child_path,
                 kind,
                 span,
@@ -716,7 +804,7 @@ fn validate_tuple_value(
     }
 
     if schema.is_list() {
-        if !tuple.has_no_named() {
+        if !tuple.has_no_bindings() {
             errors.push(Diagnostic::InvalidBlueprintValue {
                 path: display_path(path),
                 expected: "a list".to_string(),
@@ -725,7 +813,7 @@ fn validate_tuple_value(
             });
             return;
         }
-        for (i, item) in tuple.values().enumerate() {
+        for (i, item) in tuple.items().iter().enumerate() {
             let item_path = format!("{}[{i}]", display_path(path));
             validate_value(
                 item,
@@ -741,7 +829,7 @@ fn validate_tuple_value(
     }
 
     let (min_pos, max_pos) = schema.positional_arity();
-    if schema.named.is_empty() && !tuple.has_no_named() {
+    if schema.named.is_empty() && !tuple.has_no_bindings() {
         errors.push(Diagnostic::InvalidBlueprintValue {
             path: display_path(path),
             expected: positional_arity_expected(min_pos, max_pos, false),
@@ -767,7 +855,15 @@ fn validate_tuple_value(
     }
 
     if !schema.named.is_empty() {
-        validate_map_entries(tuple, &schema.named, path, kind, span, bindings, errors);
+        validate_bindings(
+            tuple.bindings(),
+            &schema.named,
+            path,
+            kind,
+            span,
+            bindings,
+            errors,
+        );
     }
 }
 
@@ -951,7 +1047,7 @@ mod tests {
     use super::*;
     use tomet_semantics::Vocabulary;
 
-    fn parse_ctmt(src: &str) -> Document<Value> {
+    fn parse_ctmt(src: &str) -> Document<Scope> {
         tomet_ast_parser::parse_data_document(src).expect("valid .ctmt")
     }
 
@@ -1010,20 +1106,20 @@ mode: <$enum(catasto.upstream, "follow", "copy", int, optional: true)>
 
         assert!(matches!(
             &schema.body.fixed[4].1.schema,
-            ValueSchema::Slot(SlotSpec {
+            MemberSchema::Value(ValueSchema::Slot(SlotSpec {
                 ty: SlotType::Constructor { namespace, name },
                 optional: false,
                 ..
-            }) if namespace == "catasto" && name == "git"
+            })) if namespace == "catasto" && name == "git"
         ));
 
         assert!(matches!(
             &schema.body.fixed[6].1.schema,
-            ValueSchema::Slot(SlotSpec {
+            MemberSchema::Value(ValueSchema::Slot(SlotSpec {
                 ty: SlotType::Enum(variants),
                 optional: true,
                 ..
-            }) if variants.len() == 4
+            })) if variants.len() == 4
         ));
     }
 
@@ -1646,6 +1742,8 @@ ui: (
         let errs = validate_ctmt_against_blueprint(&partial, &bp, &bindings);
         assert!(errs.is_empty(), "{errs:?}");
 
+        // Dotted keys create nested scopes (`Member::Scope`), so they do not satisfy
+        // a closed tuple schema (`ui: (...)`), and instead require a scope schema (`ui { ... }`).
         let dotted = parse_ctmt(
             r#"::kind(site-config)
 
@@ -1655,7 +1753,46 @@ empty_section: ()
 "#,
         );
         let errs = validate_ctmt_against_blueprint(&dotted, &bp, &bindings);
-        assert!(errs.is_empty(), "{errs:?}");
+        assert!(
+            matches!(errs.as_slice(), [Diagnostic::InvalidBlueprintValue { path, .. }] if path == "ui"),
+            "dotted scope should be rejected where blueprint expects a closed tuple: {errs:?}"
+        );
+
+        let scope_bp = parse_ctmt(
+            r#"::kind(blueprint)
+::blueprint(site-config)
+
+ui {
+  infobox {
+    enable: <$bool(optional: true)>
+    title: <$string(default: "Note")>
+  }
+  strings {
+    read_more: <$string(optional: true)>
+    back: <$string(optional: true)>
+  }
+  markers {
+    enable: <$bool(optional: true)>
+    custom {
+      <$string(optional: true)>: <$string>
+    }
+  }
+}
+empty_section: ()
+"#,
+        );
+        let scope_errs = validate_ctmt_against_blueprint(&dotted, &scope_bp, &bindings);
+        assert!(scope_errs.is_empty(), "{scope_errs:?}");
+
+        // Conversely, a closed tuple (`ui: (...)`) does not satisfy a scope schema (`ui { ... }`).
+        let tuple_vs_scope_errs = validate_ctmt_against_blueprint(&partial, &scope_bp, &bindings);
+        assert!(
+            matches!(
+                tuple_vs_scope_errs.as_slice(),
+                [Diagnostic::InvalidBlueprintValue { path, .. }] if path == "ui"
+            ),
+            "closed tuple should be rejected where blueprint expects a scope: {tuple_vs_scope_errs:?}"
+        );
     }
 
     #[test]

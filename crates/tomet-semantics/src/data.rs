@@ -20,11 +20,23 @@ pub fn attribute_entries(declaration: &tomet_ast::Attribute) -> Option<tomet_ast
     tomet_attribute::Attribute::from_ast(declaration)?
         .entries()
         .ok()
-        .map(|entries| tomet_ast::Value::Tuple(tomet_ast::Tuple::from_named(entries)))
+        .map(|entries| {
+            tomet_ast::Value::Tuple(
+                tomet_ast::Tuple::try_from_bindings(
+                    entries
+                        .into_iter()
+                        .map(|(k, m)| (tomet_ast::EntryKey::Name(k), m)),
+                )
+                .expect("Attribute::entries keys are distinct"),
+            )
+        })
 }
 
 fn data_of(data: &tomet_ast::Data) -> Option<tomet_ast::Value> {
-    data.meta
-        .as_ref()
-        .map(|meta| tomet_ast::Value::Tuple(meta.clone()))
+    data.meta.as_ref().map(|meta| {
+        tomet_ast::Value::Tuple(
+            tomet_ast::Tuple::try_from_bindings(meta.clone())
+                .expect("Bindings keys are distinct"),
+        )
+    })
 }

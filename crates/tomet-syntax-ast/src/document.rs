@@ -364,7 +364,7 @@ impl std::ops::DerefMut for Text {
 /// A Tomet document: its `::name(...)` attributes in the preamble header, followed by its body.
 ///
 /// For prose documents (`.tmt`), `body` is a list of [`Block`]s; for structured data documents
-/// (`.ctmt`), it is a [`Value`](crate::Value).
+/// (`.ctmt`), it is a [`Scope`](crate::Scope) (or [`cotomet::Scope`](crate::cotomet::Scope)).
 ///
 /// =[ Wire ]
 ///

@@ -38,9 +38,10 @@ where
     };
 
     let is_empty = match &prop_val {
-        Value::Scalar(Scalar::None) => true,
-        Value::Scalar(Scalar::Text(s)) => s.trim().is_empty(),
-        Value::Tuple(tuple) => tuple.is_empty(),
+        tomet_ast::Member::Value(Value::Scalar(Scalar::None)) => true,
+        tomet_ast::Member::Value(Value::Scalar(Scalar::Text(s))) => s.trim().is_empty(),
+        tomet_ast::Member::Value(Value::Tuple(tuple)) => tuple.is_empty(),
+        tomet_ast::Member::Scope(scope) => scope.is_empty(),
         _ => false,
     };
 
@@ -64,8 +65,11 @@ where
 
     let mut new_directive = attribute_new(target_directive_name);
     let args = match prop_val {
-        Value::Tuple(tuple) => tuple,
-        other => Tuple::from_unnamed([other]),
+        tomet_ast::Member::Value(Value::Tuple(tuple)) => tuple,
+        tomet_ast::Member::Value(other) => Tuple::from_unnamed([other]),
+        tomet_ast::Member::Scope(scope) => {
+            Tuple::try_from_bindings(scope.into_bindings()).expect("scope keys are distinct")
+        }
     };
     new_directive.args = Some(args);
 

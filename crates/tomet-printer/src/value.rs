@@ -7,7 +7,7 @@
 
 use crate::element::{render_interp, render_type_seat};
 use crate::inline::render_content_blocks;
-use tomet_ast::{Attribute, Block, EntryKey, Tuple, TupleEntry, Value};
+use tomet_ast::{Attribute, Bindings, Block, EntryKey, Member, Scope, Tuple, Value};
 use tomet_config::{FieldConfig, PrinterConfig};
 use tomet_spelling::{key_text, scalar_spelling, scope_head_text};
 use tomet_style::{ColonSpacing, GroupLayout, MultilineComma, ValueAlignment};
@@ -57,19 +57,12 @@ pub(crate) fn render_value_inner_with_config(v: &Value, config: &PrinterConfig) 
     }
 }
 
-pub(crate) fn as_non_empty_map(v: &Value) -> Option<&Tuple> {
-    match v {
-        Value::Tuple(tuple) if !tuple.is_empty() && tuple.has_no_unnamed() => Some(tuple),
-        _ => None,
-    }
-}
-
 fn render_tuple(tuple: &Tuple, config: &PrinterConfig) -> String {
     if tuple.is_empty() {
         return "()".to_string();
     }
-    if tuple_has_multiline_nested_map(tuple, config) {
-        let lines = render_scope_body_lines(tuple, 1, config);
+    if tuple_has_multiline_scope(tuple, config) {
+        let lines = render_tuple_body_lines(tuple, 1, config);
         let mut out = String::from("(\n");
         for line in lines {
             out.push_str("  ");
@@ -79,46 +72,62 @@ fn render_tuple(tuple: &Tuple, config: &PrinterConfig) -> String {
         out.push(')');
         return out;
     }
-    let mut parts = Vec::new();
-    for entry in tuple.entries() {
-        parts.push(render_entry(entry, config));
+    let mut parts = Vec::with_capacity(tuple.len());
+    for item in tuple.items() {
+        parts.push(render_nested(item, config));
+    }
+    for (key, member) in tuple.bindings().entries() {
+        parts.push(render_inline_binding(key, member, config));
     }
     format!("({})", parts.join(", "))
 }
 
-/// Whether `tuple` contains at least one non-empty named map whose rendered form spans multiple
-/// lines (and therefore should expand into a `name { ... }` scope).
-pub(crate) fn tuple_has_multiline_nested_map(tuple: &Tuple, config: &PrinterConfig) -> bool {
-    tuple.entries().any(|entry| {
-        matches!(entry.key(), Some(EntryKey::Name(_)))
-            && as_non_empty_map(entry.value()).is_some_and(|sub| map_renders_multiline(sub, config))
+/// Whether `tuple` contains at least one [`Member::Scope`] whose rendered form spans multiple
+/// lines.
+pub(crate) fn tuple_has_multiline_scope(tuple: &Tuple, config: &PrinterConfig) -> bool {
+    tuple.bindings().members().any(|member| match member {
+        Member::Scope(scope) => scope_renders_multiline(scope, config),
+        Member::Value(_) => false,
     })
 }
 
-fn map_renders_multiline(tuple: &Tuple, config: &PrinterConfig) -> bool {
-    tuple.entries().any(|entry| {
-        if matches!(entry.key(), Some(EntryKey::Name(_)))
-            && let Some(sub) = as_non_empty_map(entry.value())
-        {
-            return map_renders_multiline(sub, config);
-        }
-        render_nested(entry.value(), config).contains('\n')
+pub(crate) fn scope_renders_multiline(scope: &Scope, config: &PrinterConfig) -> bool {
+    scope.bindings().members().any(|member| match member {
+        Member::Scope(sub) => scope_renders_multiline(sub, config),
+        Member::Value(v) => render_nested(v, config).contains('\n'),
     })
 }
 
-/// Renders a named nested map `name { ... }` at `indent` (relative to the enclosing line).
+/// Renders a named scope `name { ... }` inline on a single line (or `name {}` when empty).
+pub(crate) fn render_inline_scope(name: &str, scope: &Scope, config: &PrinterConfig) -> String {
+    let head = scope_head_text(name);
+    if scope.is_empty() {
+        return format!("{head} {{}}");
+    }
+    let parts: Vec<String> = scope
+        .entries()
+        .map(|(k, m)| render_inline_binding(k, m, config))
+        .collect();
+    format!("{head} {{ {} }}", parts.join(", "))
+}
+
+/// Renders a named scope `name { ... }` at `indent` (relative to the enclosing line).
 /// The opening `name {` has no leading indent; interior lines are indented by `indent + 1`,
-/// and the closing `}` is indented by `indent`.
+/// and the closing `}` is indented by `indent`. An empty scope renders as `name {}`.
 pub(crate) fn render_scope_block(
     name: &str,
-    tuple: &Tuple,
+    scope: &Scope,
     indent: usize,
     config: &PrinterConfig,
 ) -> String {
-    let lines = render_scope_body_lines(tuple, indent + 1, config);
+    let head = scope_head_text(name);
+    if scope.is_empty() {
+        return format!("{head} {{}}");
+    }
+    let lines = render_bindings_body_lines(scope.bindings(), indent + 1, config);
     let child_pad = "  ".repeat(indent + 1);
     let close_pad = "  ".repeat(indent);
-    let mut out = format!("{} {{\n", scope_head_text(name));
+    let mut out = format!("{head} {{\n");
     for line in lines {
         out.push_str(&child_pad);
         out.push_str(&line);
@@ -129,15 +138,32 @@ pub(crate) fn render_scope_block(
     out
 }
 
-fn render_scope_body_lines(tuple: &Tuple, indent: usize, config: &PrinterConfig) -> Vec<String> {
+fn render_tuple_body_lines(tuple: &Tuple, indent: usize, config: &PrinterConfig) -> Vec<String> {
     let mut lines = Vec::with_capacity(tuple.len());
-    for entry in tuple.entries() {
-        if let Some(EntryKey::Name(name)) = entry.key()
-            && let Some(sub) = as_non_empty_map(entry.value())
-        {
-            lines.push(render_scope_block(name, sub, indent, config));
-        } else {
-            lines.push(render_entry(entry, config));
+    for item in tuple.items() {
+        lines.push(render_nested(item, config));
+    }
+    lines.extend(render_bindings_body_lines(tuple.bindings(), indent, config));
+    lines
+}
+
+fn render_bindings_body_lines(
+    bindings: &Bindings,
+    indent: usize,
+    config: &PrinterConfig,
+) -> Vec<String> {
+    let mut lines = Vec::with_capacity(bindings.len());
+    for (key, member) in bindings.entries() {
+        match (key, member) {
+            (EntryKey::Name(name), Member::Scope(scope)) => {
+                lines.push(render_scope_block(name, scope, indent, config));
+            }
+            (EntryKey::TypeSlot(slot), Member::Scope(scope)) => {
+                lines.push(render_scope_block(&slot.to_string(), scope, indent, config));
+            }
+            (key, Member::Value(v)) => {
+                lines.push(render_keyed_value(key, v, config));
+            }
         }
     }
     lines
@@ -190,11 +216,11 @@ fn render_embedded(
     s
 }
 
-/// A `{...}` group of an embedded node, its `key: value` pairs in source order.
-fn render_embedded_value(group: &Tuple, config: &PrinterConfig) -> String {
+/// A `{...}` group of an embedded node, its bindings in source order.
+fn render_embedded_value(group: &Bindings, config: &PrinterConfig) -> String {
     let pairs: Vec<String> = group
-        .named()
-        .map(|(k, v)| format!("{}: {}", key_text(k), render_nested(v, config)))
+        .entries()
+        .map(|(k, m)| render_inline_binding(k, m, config))
         .collect();
     format!("{{{}}}", pairs.join(", "))
 }
@@ -214,15 +240,14 @@ pub(crate) fn render_args(
         let space = target_colon(element_name, config);
         return format!("target:{space}{}", render_nested(val, config));
     }
-    if tuple_has_multiline_nested_map(tuple, config) {
+    if tuple_has_multiline_scope(tuple, config) {
         if tuple.len() == 1
-            && let Some(entry) = tuple.nth(0)
-            && let Some(EntryKey::Name(name)) = entry.key()
-            && let Some(sub) = as_non_empty_map(entry.value())
+            && tuple.items().is_empty()
+            && let Some((EntryKey::Name(name), Member::Scope(scope))) = tuple.bindings().nth(0)
         {
-            return render_scope_block(name, sub, 0, config);
+            return render_scope_block(name, scope, 0, config);
         }
-        let lines = render_scope_body_lines(tuple, 1, config);
+        let lines = render_tuple_body_lines(tuple, 1, config);
         let mut out = String::from("\n");
         for line in lines {
             out.push_str("  ");
@@ -231,20 +256,31 @@ pub(crate) fn render_args(
         }
         return out;
     }
-    let mut parts = Vec::new();
-    for entry in tuple.entries() {
-        parts.push(render_entry(entry, config));
+    let mut parts = Vec::with_capacity(tuple.len());
+    for item in tuple.items() {
+        parts.push(render_nested(item, config));
+    }
+    for (key, member) in tuple.bindings().entries() {
+        parts.push(render_inline_binding(key, member, config));
     }
     parts.join(", ")
 }
 
-/// One entry of a tuple as it is written: `value`, `name: value`, or `<$type>: value`.
-fn render_entry(entry: &TupleEntry, config: &PrinterConfig) -> String {
-    let value = render_nested(entry.value(), config);
-    match entry.key() {
-        None => value,
-        Some(EntryKey::Name(name)) => format!("{}: {value}", key_text(name)),
-        Some(EntryKey::TypeSlot(seat)) => format!("{seat}: {value}"),
+fn render_keyed_value(key: &EntryKey, value: &Value, config: &PrinterConfig) -> String {
+    let rendered = render_nested(value, config);
+    match key {
+        EntryKey::Name(name) => format!("{}: {rendered}", key_text(name)),
+        EntryKey::TypeSlot(seat) => format!("{seat}: {rendered}"),
+    }
+}
+
+fn render_inline_binding(key: &EntryKey, member: &Member, config: &PrinterConfig) -> String {
+    match member {
+        Member::Value(v) => render_keyed_value(key, v, config),
+        Member::Scope(scope) => match key {
+            EntryKey::Name(name) => render_inline_scope(name, scope, config),
+            EntryKey::TypeSlot(seat) => render_inline_scope(&seat.to_string(), scope, config),
+        },
     }
 }
 
@@ -268,7 +304,7 @@ fn render_meta_field_value(
         }
         if cfg.always_newline
             && let Value::Tuple(tuple) = v
-            && tuple.has_no_named()
+            && tuple.has_no_bindings()
         {
             if tuple.is_empty() {
                 return "[]".to_string();
@@ -320,25 +356,52 @@ fn render_meta_tuple_lines(
     indent: usize,
     config: &PrinterConfig,
 ) -> Vec<String> {
-    let alignment = config.format.tuple_align_values.then(|| ValueAlignment {
-        widest_key: config.format.max_key_width(),
-    });
-    let comma = config
-        .format
-        .tuple_multiline_comma
-        .unwrap_or(MultilineComma::Never);
+    let mut rows: Vec<MetaRow> = tuple
+        .items()
+        .iter()
+        .map(|v| MetaRow::Positional {
+            value: render_value_inner_with_config(v, config),
+        })
+        .collect();
+    rows.extend(meta_binding_rows(tuple.bindings(), field_prefix, indent, config));
+    format_meta_rows(rows, config)
+}
 
-    let rows: Vec<MetaRow> = tuple
+fn render_meta_bindings_lines(
+    bindings: &Bindings,
+    field_prefix: Option<&str>,
+    indent: usize,
+    config: &PrinterConfig,
+) -> Vec<String> {
+    let rows = meta_binding_rows(bindings, field_prefix, indent, config);
+    format_meta_rows(rows, config)
+}
+
+fn meta_binding_rows(
+    bindings: &Bindings,
+    field_prefix: Option<&str>,
+    indent: usize,
+    config: &PrinterConfig,
+) -> Vec<MetaRow> {
+    bindings
         .entries()
-        .map(|entry| match entry.key() {
-            Some(EntryKey::Name(k)) => {
+        .map(|(key, member)| match (key, member) {
+            (EntryKey::Name(k), Member::Scope(scope)) => {
                 let child_path = match field_prefix {
                     Some(prefix) => format!("{prefix}.{k}"),
                     None => k.to_string(),
                 };
-                if let Some(sub) = as_non_empty_map(entry.value()) {
-                    let inner_lines =
-                        render_meta_tuple_lines(sub, Some(&child_path), indent + 1, config);
+                if scope.is_empty() {
+                    MetaRow::Scope {
+                        block: format!("{} {{}}", scope_head_text(k)),
+                    }
+                } else {
+                    let inner_lines = render_meta_bindings_lines(
+                        scope.bindings(),
+                        Some(&child_path),
+                        indent + 1,
+                        config,
+                    );
                     let child_pad = "  ".repeat(indent + 1);
                     let close_pad = "  ".repeat(indent);
                     let mut block = format!("{} {{\n", scope_head_text(k));
@@ -350,35 +413,50 @@ fn render_meta_tuple_lines(
                     block.push_str(&close_pad);
                     block.push('}');
                     MetaRow::Scope { block }
+                }
+            }
+            (EntryKey::Name(k), Member::Value(v)) => {
+                let child_path = match field_prefix {
+                    Some(prefix) => format!("{prefix}.{k}"),
+                    None => k.to_string(),
+                };
+                let val_str = render_meta_field_value(
+                    v,
+                    config.meta.fields.get(&child_path),
+                    indent,
+                    config,
+                );
+                if val_str.starts_with('\n') {
+                    MetaRow::BlockList {
+                        key: key_text(k),
+                        body: val_str,
+                    }
                 } else {
-                    let val_str = render_meta_field_value(
-                        entry.value(),
-                        config.meta.fields.get(&child_path),
-                        indent,
-                        config,
-                    );
-                    if val_str.starts_with('\n') {
-                        MetaRow::BlockList {
-                            key: key_text(k),
-                            body: val_str,
-                        }
-                    } else {
-                        MetaRow::Entry {
-                            key: key_text(k),
-                            value: val_str,
-                        }
+                    MetaRow::Entry {
+                        key: key_text(k),
+                        value: val_str,
                     }
                 }
             }
-            Some(EntryKey::TypeSlot(seat)) => MetaRow::Entry {
+            (EntryKey::TypeSlot(seat), Member::Value(v)) => MetaRow::Entry {
                 key: seat.to_string(),
-                value: render_value_inner_with_config(entry.value(), config),
+                value: render_value_inner_with_config(v, config),
             },
-            None => MetaRow::Positional {
-                value: render_value_inner_with_config(entry.value(), config),
+            (EntryKey::TypeSlot(seat), Member::Scope(scope)) => MetaRow::Scope {
+                block: render_scope_block(&seat.to_string(), scope, indent, config),
             },
         })
-        .collect();
+        .collect()
+}
+
+fn format_meta_rows(rows: Vec<MetaRow>, config: &PrinterConfig) -> Vec<String> {
+    let alignment = config.format.tuple_align_values.then(|| ValueAlignment {
+        widest_key: config.format.max_key_width(),
+    });
+    let comma = config
+        .format
+        .tuple_multiline_comma
+        .unwrap_or(MultilineComma::Never);
 
     rows.iter()
         .enumerate()
@@ -785,39 +863,58 @@ mod tests {
     }
 
     #[test]
-    fn render_meta_declaration_emits_scopes_for_nested_maps_when_multiline() {
+    fn render_meta_declaration_emits_scopes_for_nested_scopes_when_multiline() {
         let text = |s: &str| Value::Scalar(Scalar::Text(s.to_string()));
+        let scope = |entries: Vec<(&str, Member)>| {
+            Scope::from_entries(entries.into_iter().map(|(k, m)| (EntryKey::from(k), m)))
+        };
         let mut el = tomet_tree::attribute_new("meta");
-        el.args = Some(Tuple::from_named([
-            ("id".to_string(), text("doc-1")),
-            ("title".to_string(), text("Guide")),
-            (
-                "ui".to_string(),
-                map(&[
-                    ("theme", text("dark")),
-                    ("compact", Value::Scalar(Scalar::Bool(true))),
-                    (
-                        "colors",
-                        map(&[("bg", text("black")), ("fg", text("white"))]),
-                    ),
-                ]),
-            ),
-            ("empty".to_string(), Value::Tuple(Tuple::new())),
-            (
-                "a.tmt".to_string(),
-                map(&[("ok", Value::Scalar(Scalar::Bool(true)))]),
-            ),
-            (
-                "1.0".to_string(),
-                map(&[("v", Value::Scalar(Scalar::Int(1)))]),
-            ),
-        ]));
+        el.args = Some(
+            Tuple::try_from_bindings([
+                (EntryKey::from("id"), Member::Value(text("doc-1"))),
+                (EntryKey::from("title"), Member::Value(text("Guide"))),
+                (
+                    EntryKey::from("ui"),
+                    Member::Scope(scope(vec![
+                        ("theme", Member::Value(text("dark"))),
+                        ("compact", Member::Value(Value::Scalar(Scalar::Bool(true)))),
+                        (
+                            "colors",
+                            Member::Scope(scope(vec![
+                                ("bg", Member::Value(text("black"))),
+                                ("fg", Member::Value(text("white"))),
+                            ])),
+                        ),
+                    ])),
+                ),
+                (
+                    EntryKey::from("closed"),
+                    Member::Value(map(&[("k", Value::Scalar(Scalar::Int(2)))])),
+                ),
+                (EntryKey::from("empty"), Member::Value(Value::Tuple(Tuple::new()))),
+                (
+                    EntryKey::from("a.tmt"),
+                    Member::Scope(scope(vec![(
+                        "ok",
+                        Member::Value(Value::Scalar(Scalar::Bool(true))),
+                    )])),
+                ),
+                (
+                    EntryKey::from("1.0"),
+                    Member::Scope(scope(vec![(
+                        "v",
+                        Member::Value(Value::Scalar(Scalar::Int(1))),
+                    )])),
+                ),
+            ])
+            .unwrap(),
+        );
 
-        // Single-line by default keeps inline `(k: v)`.
+        // Single-line by default preserves `name { ... }` for scopes and `closed: (...)` for tuples.
         let single = render_meta_declaration(&el, &PrinterConfig::default());
         assert_eq!(
             single,
-            "::meta(id: doc-1, title: Guide, ui: (theme: dark, compact: true, colors: (bg: black, fg: white)), empty: (), \"a.tmt\": (ok: true), 1.0: (v: 1))"
+            "::meta(id: doc-1, title: Guide, ui { theme: dark, compact: true, colors { bg: black, fg: white } }, closed: (k: 2), empty: (), \"a.tmt\" { ok: true }, \"1.0\" { v: 1 })"
         );
         let reparsed_single = tomet_ast_parser::parse_document(&format!("{single}\n")).unwrap();
         assert_eq!(reparsed_single.header[0].args, el.args);
@@ -843,7 +940,8 @@ mod tests {
       fg: white
     }
   },
-  empty: (),
+  closed: (k: 2),
+  empty:  (),
   \"a.tmt\" {
     ok: true
   },
@@ -858,7 +956,7 @@ mod tests {
     }
 
     #[test]
-    fn multiline_nested_named_map_in_tuple_and_args_emits_scope_and_roundtrips() {
+    fn multiline_nested_scope_in_tuple_and_args_emits_scope_and_roundtrips() {
         let blocks = Value::Blocks(vec![
             tomet_ast::Block::Paragraph(tomet_ast::Paragraph::new(
                 vec![tomet_ast::Inline::Text("line one".into())],
@@ -870,16 +968,22 @@ mod tests {
             )),
         ]);
 
-        let outer = map(&[
-            ("id", Value::Scalar(Scalar::Text("c1".into()))),
+        let opts_scope = Scope::from_entries([
             (
-                "opts",
-                map(&[
-                    ("title", Value::Scalar(Scalar::Text("Hi".into()))),
-                    ("body", blocks),
-                ]),
+                EntryKey::from("title"),
+                Member::Value(Value::Scalar(Scalar::Text("Hi".into()))),
             ),
+            (EntryKey::from("body"), Member::Value(blocks)),
         ]);
+        let args_tuple = Tuple::try_from_bindings([
+            (
+                EntryKey::from("id"),
+                Member::Value(Value::Scalar(Scalar::Text("c1".into()))),
+            ),
+            (EntryKey::from("opts"), Member::Scope(opts_scope)),
+        ])
+        .unwrap();
+        let outer = Value::Tuple(args_tuple.clone());
 
         let rendered_tuple = render_value(&outer);
         assert_eq!(
@@ -889,9 +993,6 @@ mod tests {
 
         let mut el = tomet_tree::element_new(tomet_ast::Name::bare("card"));
         el.placement = tomet_ast::Placement::Block;
-        let Value::Tuple(args_tuple) = outer else {
-            unreachable!()
-        };
         el.data.args = Some(args_tuple);
         let doc = tomet_ast::Document::new(
             Vec::new(),

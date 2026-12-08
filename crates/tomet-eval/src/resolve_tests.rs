@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use tomet_ast::{Block, Document, Inline, Tuple, TupleEntry, Value};
+use tomet_ast::{Block, Document, Inline, Tuple, Value};
 use tomet_expr::{DocRef, EvalContext, EvalValue, MemoryResolver, NoResolver, Resolver};
 use tomet_scalar::Scalar;
 
@@ -36,10 +36,10 @@ fn macro_entry(entry: &str) -> (String, Value) {
     let Some(tuple) = &file.header[0].args else {
         panic!("expected `(name: template)` entries");
     };
-    let item = tuple.nth(0).expect("macro entry");
+    let item = tuple.item(0).expect("macro entry");
     (
         item.name().expect("named entry").to_string(),
-        item.value().clone(),
+        item.as_value().expect("value").clone(),
     )
 }
 
@@ -250,9 +250,10 @@ fn a_document_in_the_text_says_to_use_include_or_link() {
 #[test]
 fn a_datetime_in_the_text_says_to_format_it() {
     let when = tomet_expr::parse_datetime("2026-11-11T09:30:00+09:00").expect("a datetime");
-    let vars = EvalValue::Tuple(
-        Tuple::try_from_entries([TupleEntry::named("when", EvalValue::DateTime(when))]).unwrap(),
-    );
+    let vars = EvalValue::Tuple(Tuple::from_named([(
+        "when".to_string(),
+        EvalValue::DateTime(when),
+    )]));
     let (_, unresolved) = run_with("When: $(var.when)\n", &vars);
     assert!(
         reasons(&unresolved)[0].contains(".format"),
@@ -478,13 +479,10 @@ fn a_reference_is_answered_from_the_document_the_resolver_holds() {
 
 #[test]
 fn a_document_reads_var() {
-    let vars = EvalValue::Tuple(
-        Tuple::try_from_entries([TupleEntry::named(
-            "title",
-            EvalValue::Scalar(Scalar::Text("Plan".into())),
-        )])
-        .unwrap(),
-    );
+    let vars = EvalValue::Tuple(Tuple::from_named([(
+        "title".to_string(),
+        EvalValue::Scalar(Scalar::Text("Plan".into())),
+    )]));
     let (doc, unresolved) = run_with(
         "::meta(title: $(var.title))\n\nPlan for $(var.title)\n",
         &vars,
@@ -866,13 +864,10 @@ fn instantiate_with_eval(src: &str, vars: EvalValue) -> (Document, tomet_transfo
 #[test]
 fn instantiates_blueprint_to_kind_and_resolves_expressions() {
     let src = "::blueprint(daily-note)\n::meta(\n  file: $(self::filename)\n  title: $(var.title)\n)\n\n=[ Plan for $(var.title) ]#(plan)\n";
-    let vars = EvalValue::Tuple(
-        Tuple::try_from_entries([TupleEntry::named(
-            "title".to_string(),
-            EvalValue::Scalar(Scalar::Text("Sprint 42".into())),
-        )])
-        .unwrap(),
-    );
+    let vars = EvalValue::Tuple(Tuple::from_named([(
+        "title".to_string(),
+        EvalValue::Scalar(Scalar::Text("Sprint 42".into())),
+    )]));
     let (doc, report) = instantiate_with_eval(src, vars);
     assert!(report.changed);
     assert!(report.unresolved.is_empty(), "{:?}", report.unresolved);

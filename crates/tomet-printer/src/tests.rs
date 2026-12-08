@@ -512,7 +512,7 @@ fn a_block_value_in_a_group_keeps_every_block_it_holds() {
 /// `{value}`, `#(id)` or a `::connect`, it would not read back.
 #[test]
 fn an_element_without_a_primary_group_is_printed_with_an_empty_one() {
-    let value = Tuple::from_named([("a".to_string(), Value::Scalar(Scalar::Int(1)))]);
+    let value = tomet_ast::Bindings::from_named([("a".to_string(), Value::Scalar(Scalar::Int(1)))]);
 
     let bare = element_new(Name::bare("memo"));
     let mut with_value = element_new(Name::bare("memo"));
@@ -566,7 +566,7 @@ fn a_named_connect_is_printed_on_a_primary_group() {
         name: Name::bare("rule"),
         data: Data {
             args: None,
-            meta: Some(Tuple::from_named([(
+            meta: Some(tomet_ast::Bindings::from_named([(
                 "k".to_string(),
                 Value::Scalar(Scalar::Int(1)),
             )])),
@@ -643,7 +643,7 @@ fn a_thematic_break_is_printed_as_dashes_and_never_as_a_bare_hr() {
         assert!(matches!(&again.body[0], Block::Element(el) if el.name == Name::bare("hr")));
     }
     let mut hr = element_new(Name::bare("hr"));
-    hr.data.meta = Some(Tuple::from_named([(
+    hr.data.meta = Some(tomet_ast::Bindings::from_named([(
         "a".to_string(),
         Value::Scalar(Scalar::Int(1)),
     )]));

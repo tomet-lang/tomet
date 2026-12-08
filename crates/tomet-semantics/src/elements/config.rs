@@ -42,10 +42,17 @@ impl DocumentConfig {
 pub fn document_config<B>(doc: &Document<B>) -> DocumentConfig {
     let mut config = DocumentConfig::default();
 
-    for (key, value) in tomet_attribute::document_entries(doc, AttributeKind::Export) {
-        match key.as_str() {
-            "type" => process_export_type(&value, &mut config),
-            "path" => process_export_path(&value, &mut config),
+    for (key, member) in tomet_attribute::document_entries(doc, AttributeKind::Export) {
+        match (key.as_str(), member) {
+            ("type", tomet_ast::Member::Value(value)) => process_export_type(&value, &mut config),
+            ("path", tomet_ast::Member::Value(value)) => process_export_path(&value, &mut config),
+            ("path", tomet_ast::Member::Scope(scope)) => {
+                for (fk, fv) in scope.bindings().named_values() {
+                    if let Some(path_str) = clean_path_value(fv) {
+                        config.export_paths.insert(fk.to_string(), path_str);
+                    }
+                }
+            }
             _ => {}
         }
     }
@@ -77,8 +84,8 @@ fn process_export_path(v: &Value, config: &mut DocumentConfig) {
         // (e.g. `{ commonmark: "README.md", html: "index.html" }") -- an
         // export destination is always just a filesystem path, never a
         // "kind of reference" needing a `file:`/`path:`-style key wrapper.
-        Value::Tuple(tuple) if !tuple.has_no_named() => {
-            for (fk, fv) in tuple.named() {
+        Value::Tuple(tuple) if !tuple.has_no_bindings() => {
+            for (fk, fv) in tuple.bindings().named_values() {
                 if let Some(path_str) = clean_path_value(fv) {
                     config.export_paths.insert(fk.to_string(), path_str);
                 }

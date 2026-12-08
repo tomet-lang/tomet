@@ -110,7 +110,7 @@ fn section_sugar_reads_a_trailing_id_and_attrs_together() {
             assert_eq!(s.id, Some(Id("intro".into())));
             assert_eq!(
                 s.data.meta,
-                Some(Tuple::from_named(vec![(
+                Some(Bindings::from_named(vec![(
                     "tag".into(),
                     Value::Scalar(Scalar::Text("x".into()))
                 )]))
@@ -158,7 +158,7 @@ fn list_item_sugar_reads_a_trailing_id_and_attrs_together() {
     assert_eq!(items[0].id, Some(Id("item1".into())));
     assert_eq!(
         items[0].data.meta,
-        Some(Tuple::from_named(vec![(
+        Some(Bindings::from_named(vec![(
             "tag".into(),
             Value::Scalar(Scalar::Text("x".into()))
         )]))

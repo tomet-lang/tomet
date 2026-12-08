@@ -18,7 +18,7 @@
 //! use `.` as a namespace separator, while map keys expand bare `.` paths
 //! into nested maps during lowering.
 
-use tomet_ast::{ElementView, Tuple, Value};
+use tomet_ast::{Bindings, ElementView, Member, Tuple, Value};
 use tomet_scalar::Scalar;
 use tomet_tree::scalar_string;
 
@@ -83,21 +83,15 @@ pub fn flatten_element_data(el: ElementView<'_>) -> FlatData {
 /// Callers pass `None` for a group the surrounding mapping has already
 /// consumed -- a heading's level, a link's target -- so it is not emitted
 /// a second time as an attribute.
-pub fn flatten_data(args: Option<&Tuple>, value: Option<&Tuple>) -> FlatData {
+pub fn flatten_data(args: Option<&Tuple>, value: Option<&Bindings>) -> FlatData {
     let mut pairs = Vec::new();
     let mut positional = None;
     let mut lossy = false;
-    for group in [args, value].into_iter().flatten() {
-        for entry in group.entries() {
-            if let Some(k) = entry.name() {
-                match scalar_string(entry.value()) {
-                    // A key that cannot be spliced into `data-{key}` has no
-                    // readable projection; the exact copy carries it.
-                    Some(s) if is_attribute_key(k) => pairs.push((k.to_string(), s)),
-                    _ => lossy = true,
-                }
-            } else if positional.is_none() {
-                match scalar_string(entry.value()) {
+
+    if let Some(args) = args {
+        for item in args.items() {
+            if positional.is_none() {
+                match scalar_string(item) {
                     Some(s) => positional = Some(s),
                     None => lossy = true,
                 }
@@ -107,13 +101,34 @@ pub fn flatten_data(args: Option<&Tuple>, value: Option<&Tuple>) -> FlatData {
         }
     }
 
+    let mut push_bindings = |bindings: &Bindings| {
+        for (key, member) in bindings.entries() {
+            match (key.as_name(), member) {
+                (Some(k), Member::Value(v)) => match scalar_string(v) {
+                    // A key that cannot be spliced into `data-{key}` has no
+                    // readable projection; the exact copy carries it.
+                    Some(s) if is_attribute_key(k) => pairs.push((k.to_string(), s)),
+                    _ => lossy = true,
+                },
+                _ => lossy = true,
+            }
+        }
+    };
+
+    if let Some(args) = args {
+        push_bindings(args.bindings());
+    }
+    if let Some(meta) = value {
+        push_bindings(meta);
+    }
+
     let exact = lossy.then(|| {
         let mut obj = serde_json::Map::new();
         if let Some(args) = args {
             obj.insert("args".to_string(), tuple_to_json(args));
         }
         if let Some(value) = value {
-            obj.insert("value".to_string(), tuple_to_json(value));
+            obj.insert("value".to_string(), bindings_to_json(value));
         }
         serde_json::Value::Object(obj).to_string()
     });
@@ -125,17 +140,36 @@ pub fn flatten_data(args: Option<&Tuple>, value: Option<&Tuple>) -> FlatData {
     }
 }
 
+/// Bindings as a JSON object, keyed by each binding's key string.
+pub fn bindings_to_json(bindings: &Bindings) -> serde_json::Value {
+    let mut obj = serde_json::Map::new();
+    for (key, member) in bindings.entries() {
+        obj.insert(key.to_string(), member_to_json(member));
+    }
+    serde_json::Value::Object(obj)
+}
+
+fn member_to_json(member: &Member) -> serde_json::Value {
+    match member {
+        Member::Value(v) => value_to_json(v),
+        Member::Scope(s) => bindings_to_json(s.bindings()),
+    }
+}
+
 /// A tuple as JSON, by its keys: no entry is `{}`; keys that are `0`, `1`, ... in the order
 /// written (every entry unnamed) are an array; anything else is an object keyed by the keys.
 pub fn tuple_to_json(tuple: &Tuple) -> serde_json::Value {
     if tuple.is_empty() {
         serde_json::Value::Object(serde_json::Map::new())
-    } else if tuple.has_no_named() {
+    } else if tuple.has_no_bindings() {
         serde_json::Value::Array(tuple.unnamed().map(value_to_json).collect())
     } else {
         let mut obj = serde_json::Map::new();
-        for (key, value) in tuple.keyed() {
-            obj.insert(key.into_owned(), value_to_json(value));
+        for (i, item) in tuple.items().iter().enumerate() {
+            obj.insert(i.to_string(), value_to_json(item));
+        }
+        for (key, member) in tuple.bindings().entries() {
+            obj.insert(key.to_string(), member_to_json(member));
         }
         serde_json::Value::Object(obj)
     }
@@ -235,11 +269,15 @@ mod tests {
     use tomet_ast::{Element, Name};
     use tomet_tree::element_new;
 
-    fn el_with(args: Option<Tuple>, value: Option<Tuple>) -> Element {
+    fn el_with(args: Option<Tuple>, value: Option<Bindings>) -> Element {
         let mut el = element_new(Name::bare("x"));
         el.data.args = args;
         el.data.meta = value;
         el
+    }
+
+    fn bindings_named(entries: &[(&str, Value)]) -> Bindings {
+        Bindings::from_named(entries.iter().map(|(k, v)| (k.to_string(), v.clone())))
     }
 
     fn tuple_named(entries: &[(&str, Value)]) -> Tuple {
@@ -302,7 +340,7 @@ mod tests {
                 "url",
                 Value::Scalar(Scalar::Text("https://e.com".into())),
             )])),
-            Some(tuple_named(&[
+            Some(bindings_named(&[
                 ("id", Value::Scalar(Scalar::Text("b1".into()))),
                 (
                     "meta",

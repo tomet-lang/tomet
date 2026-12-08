@@ -19,7 +19,7 @@ use tomet_spelling::scalar_spelling;
 use tomet_type::{Datum, Kind, Type};
 
 use crate::ctmt::{
-    MapEntrySchema, MapSchema, TupleSchema, ValueSchema, value_matches_tuple,
+    MapEntrySchema, MapSchema, MemberSchema, TupleSchema, ValueSchema, value_matches_tuple,
     value_schema_is_optional,
 };
 
@@ -397,7 +397,7 @@ fn decode_interp_tuple(items: &[Expr]) -> Result<TupleSchema, String> {
                 fixed.push((
                     name.clone(),
                     MapEntrySchema {
-                        schema,
+                        schema: MemberSchema::Value(schema),
                         optional,
                         span: item.span,
                     },
@@ -461,10 +461,7 @@ mod tests {
     fn decode_slot(expr_src: &str) -> Result<SlotSpec, String> {
         let src = format!("::kind(blueprint)\n::blueprint(test)\n\nv: <${expr_src}>\n");
         let file = tomet_ast_parser::parse_data_document(&src).expect("valid .ctmt");
-        let Value::Tuple(body) = file.body else {
-            panic!("expected tuple body");
-        };
-        let Value::TypeSlot(seat) = body.get("v").expect("v entry") else {
+        let Value::TypeSlot(seat) = file.body.get_value("v").expect("v entry") else {
             panic!("expected type slot");
         };
         SlotSpec::from_type_slot(seat)
@@ -503,11 +500,11 @@ mod tests {
         assert!(tuple.named.fixed[0].1.optional);
         assert!(matches!(
             &tuple.named.fixed[0].1.schema,
-            ValueSchema::Slot(SlotSpec {
+            MemberSchema::Value(ValueSchema::Slot(SlotSpec {
                 ty: SlotType::Builtin(_),
                 optional: true,
                 ..
-            })
+            }))
         ));
     }
 

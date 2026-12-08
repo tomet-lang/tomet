@@ -349,7 +349,7 @@ impl Pass<'_> {
     fn data(&mut self, data: Data) -> Data {
         Data {
             args: data.args.map(|t| self.tuple(t)),
-            meta: data.meta.map(|t| self.tuple(t)),
+            meta: data.meta.map(|b| b.map_values(|value| self.value(value))),
         }
     }
 

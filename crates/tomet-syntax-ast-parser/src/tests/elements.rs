@@ -9,7 +9,7 @@ fn parses_section_with_attrs() {
             assert_eq!(s.title, vec![Inline::Text("Hello".into())]);
             assert_eq!(
                 s.data.meta,
-                Some(Tuple::from_named(vec![(
+                Some(Bindings::from_named(vec![(
                     "id".into(),
                     Value::Scalar(Scalar::Text("header1".into()))
                 )]))

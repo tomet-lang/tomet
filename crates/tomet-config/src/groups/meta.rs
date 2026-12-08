@@ -39,7 +39,7 @@ pub struct FieldConfig {
 fn parse_meta_fields(value: &Value) -> Option<BTreeMap<String, FieldConfig>> {
     let mut fields = BTreeMap::new();
     if let Value::Tuple(tuple) = value {
-        for (k, v) in tuple.named() {
+        for (k, v) in tuple.bindings().named_values() {
             if k != "always_newline"
                 && let Value::Tuple(props) = v
             {
@@ -51,7 +51,7 @@ fn parse_meta_fields(value: &Value) -> Option<BTreeMap<String, FieldConfig>> {
 }
 
 fn is_nested_scope(value: &Value) -> bool {
-    matches!(value, Value::Tuple(tuple) if tuple.is_empty() || !tuple.has_no_named())
+    matches!(value, Value::Tuple(tuple) if tuple.is_empty() || !tuple.has_no_bindings())
 }
 
 fn collect_meta_fields(prefix: &str, props: &Tuple, fields: &mut BTreeMap<String, FieldConfig>) {
@@ -61,7 +61,7 @@ fn collect_meta_fields(prefix: &str, props: &Tuple, fields: &mut BTreeMap<String
     }
 
     let mut has_leaf_props = false;
-    for (pk, pv) in props.named() {
+    for (pk, pv) in props.bindings().named_values() {
         if let Value::Tuple(sub) = pv
             && is_nested_scope(pv)
         {
@@ -116,7 +116,7 @@ fn parse_meta_field_props(
     fields: &mut BTreeMap<String, FieldConfig>,
 ) {
     let mut field_cfg = fields.get(field_name).cloned().unwrap_or_default();
-    for (pk, pv) in props.named() {
+    for (pk, pv) in props.bindings().named_values() {
         match pk {
             "type" => {
                 field_cfg.field_type = match tomet_semantics_core::parse_type_spec(pv) {

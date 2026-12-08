@@ -7,7 +7,7 @@
 
 use std::cmp::Ordering;
 
-use tomet_ast::{Tuple, TupleEntry};
+use tomet_ast::{Member, Tuple, TupleItem};
 use tomet_scalar::Scalar;
 use tomet_span::Span;
 
@@ -44,15 +44,9 @@ pub(crate) fn call_method(
             let f = function_arg(member, args)?;
             let mut mapped = Vec::new();
             for item in tuple.unnamed() {
-                mapped.push(TupleEntry::unnamed(super::apply(
-                    &f,
-                    vec![item.clone()],
-                    cx,
-                )?));
+                mapped.push(super::apply(&f, vec![item.clone()], cx)?);
             }
-            Tuple::try_from_entries(mapped)
-                .map(EvalValue::Tuple)
-                .map_err(|e| EvalError::message(e.to_string()))
+            Ok(EvalValue::Tuple(Tuple::from_unnamed(mapped)))
         }
         (EvalValue::Tuple(tuple), "sort") => {
             sort(&tuple.unnamed().cloned().collect::<Vec<_>>(), args, cx)
@@ -88,7 +82,7 @@ pub(crate) fn call_method(
                 }
             };
             Ok(EvalValue::Scalar(Scalar::Bool(
-                tuple.index_of(&key_str).is_some(),
+                tuple.contains_key(&key_str),
             )))
         }
         (EvalValue::Tuple(tuple), "len") => {
@@ -113,8 +107,14 @@ pub(crate) fn call_method(
             };
             usize::try_from(i)
                 .ok()
-                .and_then(|idx| tuple.entries().nth(idx))
-                .map(|e| e.value().clone())
+                .and_then(|idx| tuple.item(idx))
+                .map(|item| match item {
+                    TupleItem::Positional(v) | TupleItem::Binding(_, Member::Value(v)) => v.clone(),
+                    TupleItem::Binding(_, Member::Scope(s)) => EvalValue::Tuple(
+                        Tuple::try_from_bindings(s.bindings().clone())
+                            .expect("scope keys are distinct"),
+                    ),
+                })
                 .ok_or_else(|| EvalError::message(format!("`item({i})` is out of range")))
         }
         (EvalValue::Tuple(tuple), "get") => {
@@ -130,29 +130,24 @@ pub(crate) fn call_method(
                     ));
                 }
             };
-            Ok(tuple.get(&key_str).cloned().unwrap_or(default))
+            let found = tuple.get(&key_str).cloned().or_else(|| {
+                tuple.get_scope(&key_str).map(|s| {
+                    EvalValue::Tuple(
+                        Tuple::try_from_bindings(s.bindings().clone())
+                            .expect("scope keys are distinct"),
+                    )
+                })
+            });
+            Ok(found.unwrap_or(default))
         }
         (EvalValue::Tuple(tuple), "positional") => {
             take::<0>(member, args)?;
-            let entries = tuple
-                .unnamed()
-                .cloned()
-                .map(TupleEntry::unnamed)
-                .collect::<Vec<_>>();
-            Tuple::try_from_entries(entries)
-                .map(EvalValue::Tuple)
-                .map_err(|e| EvalError::message(e.to_string()))
+            Ok(EvalValue::Tuple(Tuple::from_unnamed(tuple.into_unnamed())))
         }
         (EvalValue::Tuple(tuple), "named") => {
             take::<0>(member, args)?;
-            let entries = tuple
-                .entries()
-                .filter_map(|e| {
-                    e.name()
-                        .map(|n| TupleEntry::named(n.to_string(), e.value().clone()))
-                })
-                .collect::<Vec<_>>();
-            Tuple::try_from_entries(entries)
+            let (_, bindings) = tuple.into_parts();
+            Tuple::try_from_bindings(bindings)
                 .map(EvalValue::Tuple)
                 .map_err(|e| EvalError::message(e.to_string()))
         }
