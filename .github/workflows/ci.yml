@@ -92,6 +92,8 @@ jobs:
   # paths, file permissions and line endings differ there, and only a real
   # Windows run shows it. The docs checks run here as well, on this
   # repository as a real vault, with the same continue-on-error as above.
+  # --no-fail-fast: one run reports every test target that fails on Windows,
+  # not just the first.
   windows:
     name: Test (Windows)
     runs-on: windows-latest
@@ -104,7 +106,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
 
       - name: Run tests
-        run: cargo test --workspace
+        run: cargo test --workspace --no-fail-fast
 
       - name: tomet check
         continue-on-error: true
