@@ -1,5 +1,5 @@
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
+use std::io;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -7,17 +7,33 @@ fn bin_path() -> PathBuf {
     PathBuf::from(env!("CARGO_BIN_EXE_tomet"))
 }
 
+/// Whether this process can make a file unreadable to itself. A Unix mode of
+/// `000` does that, except for root, which ignores it; Windows has no mode to
+/// clear, so the unreadable-file branch is Unix-only.
 #[cfg(unix)]
-fn is_running_as_root() -> bool {
+fn can_make_unreadable() -> bool {
     unsafe extern "C" {
         fn geteuid() -> u32;
     }
-    unsafe { geteuid() == 0 }
+    unsafe { geteuid() != 0 }
 }
 
 #[cfg(not(unix))]
-fn is_running_as_root() -> bool {
+fn can_make_unreadable() -> bool {
     false
+}
+
+#[cfg(unix)]
+fn set_mode(file: &Path, mode: u32) -> io::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    let mut perms = fs::metadata(file)?.permissions();
+    perms.set_mode(mode);
+    fs::set_permissions(file, perms)
+}
+
+#[cfg(not(unix))]
+fn set_mode(_file: &Path, _mode: u32) -> io::Result<()> {
+    unreachable!("unreadable files are only made where `can_make_unreadable` holds")
 }
 
 struct TempVaultGuard {
@@ -41,11 +57,7 @@ impl TempVaultGuard {
 impl Drop for TempVaultGuard {
     fn drop(&mut self) {
         for file in &self.unreadable_files {
-            if let Ok(meta) = fs::metadata(file) {
-                let mut perms = meta.permissions();
-                perms.set_mode(0o644);
-                let _ = fs::set_permissions(file, perms);
-            }
+            let _ = set_mode(file, 0o644);
         }
         let _ = fs::remove_dir_all(&self.path);
     }
@@ -55,9 +67,11 @@ fn setup_vault(guard: &mut TempVaultGuard) -> bool {
     let root = guard.path.clone();
     fs::create_dir_all(&root).unwrap();
 
-    let running_root = is_running_as_root();
-    if running_root {
-        eprintln!("Skipping unreadable files test branch: running as root (chmod 000 is ignored)");
+    let has_unreadable = can_make_unreadable();
+    if !has_unreadable {
+        eprintln!(
+            "Skipping unreadable files test branch: files cannot be made unreadable here (root, or not Unix)"
+        );
     }
 
     for suffix in ["a", "b", "c"] {
@@ -93,17 +107,15 @@ fn setup_vault(guard: &mut TempVaultGuard) -> bool {
         )
         .unwrap();
 
-        if !running_root {
+        if has_unreadable {
             let unreadable = root.join(format!("06-unreadable-{suffix}.tmt"));
             fs::write(&unreadable, "").unwrap();
-            let mut perms = fs::metadata(&unreadable).unwrap().permissions();
-            perms.set_mode(0o000);
-            fs::set_permissions(&unreadable, perms).unwrap();
+            set_mode(&unreadable, 0o000).unwrap();
             guard.add_unreadable(unreadable);
         }
     }
 
-    !running_root
+    has_unreadable
 }
 
 fn copy_vault(src: &Path, dst_guard: &mut TempVaultGuard, has_unreadable: bool) {
@@ -116,9 +128,7 @@ fn copy_vault(src: &Path, dst_guard: &mut TempVaultGuard, has_unreadable: bool) 
         let dest = dst_guard.path.join(&name);
         if name_str.starts_with("06-unreadable") && has_unreadable {
             fs::write(&dest, "").unwrap();
-            let mut perms = fs::metadata(&dest).unwrap().permissions();
-            perms.set_mode(0o000);
-            fs::set_permissions(&dest, perms).unwrap();
+            set_mode(&dest, 0o000).unwrap();
             dst_guard.add_unreadable(dest);
         } else if path.is_file() {
             fs::copy(&path, &dest).unwrap();

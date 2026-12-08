@@ -87,3 +87,33 @@ jobs:
             done
             exit 1
           fi
+
+  # The release ships a Windows binary, so the tests run on Windows too:
+  # paths, file permissions and line endings differ there, and only a real
+  # Windows run shows it. The docs checks run here as well, on this
+  # repository as a real vault, with the same continue-on-error as above.
+  windows:
+    name: Test (Windows)
+    runs-on: windows-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Run tests
+        run: cargo test --workspace
+
+      - name: tomet check
+        continue-on-error: true
+        run: ./target/debug/tomet check .
+
+      - name: tomet format --check
+        continue-on-error: true
+        run: ./target/debug/tomet format --check .
+
+      - name: tomet export --check
+        continue-on-error: true
+        run: ./target/debug/tomet export --check .
