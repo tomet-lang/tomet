@@ -1,0 +1,23 @@
+::kind(changelog)
+::id(changelog-0-6-1)
+::export(type: commonmark, path: docs/changelog/0.6.1.md)
+::meta(
+  lang: en
+)
+
+$macro.generated_by(self::path)
+
+=[ 0.6.1 ]
+
+Released on 2026-12-08.
+
+==[ Fixes ]
+
+- take the jobserver-gate fix that stops tomet keeping a token on Windows, and report every failing test target there
+
+==[ Other ]
+
+- @strong[release]: write the Windows archive into the Scoop bucket
+- @strong[cli]: run the per-file work with jobserver-pool, and let the link cache test set an mtime on Windows
+- run the tests on Windows, and make parallel_order build there
+- @strong[release]: build both macOS targets on a single macos-latest runner
