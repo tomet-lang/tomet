@@ -3,7 +3,8 @@ name: Release
 # Pushing a tag `vX.Y.Z` publishes a GitHub Release: the `tomet` binary
 # for each platform below, with the release's changelog
 # page, `docs/changelog/X.Y.Z.md` (exported from
-# `tmtroot/changelog/X.Y.Z.tmt`), as the notes. Nothing is published to
+# `tmtroot/changelog/X.Y.Z.tmt`), as the notes. The Windows archive then
+# goes into the Scoop bucket tomet-lang/scoop-bucket. Nothing is published to
 # crates.io.
 #
 # Before tagging: set the workspace version to X.Y.Z, write
@@ -165,3 +166,52 @@ jobs:
             --title "$GITHUB_REF_NAME" \
             --notes-file artifacts/notes/notes.md \
             artifacts/tomet-*/*
+
+  # The Windows archive of the release goes into the Scoop bucket
+  # tomet-lang/scoop-bucket: `bucket/tomet.json` gets the version, the URL and
+  # the SHA-256 of the archive this run built, and is pushed there. It runs
+  # after the Release is published, so the URL it writes already resolves.
+  # SCOOP_BUCKET_TOKEN may write the contents of tomet-lang/scoop-bucket and
+  # nothing else.
+  scoop:
+    name: Scoop bucket
+    needs: release
+    runs-on: ubuntu-latest
+    if: github.event_name == 'push'
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: tomet-x86_64-pc-windows-msvc
+          path: windows
+
+      - name: Write bucket/tomet.json
+        env:
+          BUCKET_TOKEN: ${{ secrets.SCOOP_BUCKET_TOKEN }}
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          name="tomet-${GITHUB_REF_NAME}-x86_64-pc-windows-msvc"
+          url="https://github.com/${GITHUB_REPOSITORY}/releases/download/${GITHUB_REF_NAME}/${name}.zip"
+          hash="$(cut -d' ' -f1 "windows/${name}.zip.sha256")"
+
+          git clone --depth 1 "https://x-access-token:${BUCKET_TOKEN}@github.com/tomet-lang/scoop-bucket.git" bucket
+          cd bucket
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          jq --indent 4 --arg v "$version" --arg u "$url" --arg h "$hash" --arg d "$name" \
+            '.version = $v
+             | .architecture."64bit".url = $u
+             | .architecture."64bit".hash = $h
+             | .architecture."64bit".extract_dir = $d' \
+            bucket/tomet.json > tomet.json.new
+          mv tomet.json.new bucket/tomet.json
+          git add bucket/tomet.json
+          git commit -m "tomet: update to ${version}"
+
+          # Other tools push to the same bucket; replay on top of theirs.
+          for _ in 1 2 3 4 5; do
+            if git push origin HEAD:main; then exit 0; fi
+            git pull --rebase origin main
+          done
+          echo "::error::could not push bucket/tomet.json after 5 attempts"
+          exit 1
