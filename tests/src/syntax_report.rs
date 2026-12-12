@@ -24,8 +24,8 @@ use std::fmt::Write as _;
 use std::path::PathBuf;
 
 use tomet_ast::{
-    Attribute, Block, Connect, Data, Document, ElementView, Entry, Expr, Expression, Hole, Inline,
-    List, ListItem, MetaGroup, Placement, Tuple, TypeSlot, Value,
+    Attribute, Block, Connect, Data, Document, ElementView, Expr, Expression, Hole, Inline, List,
+    ListItem, Placement, Tuple, TypeSlot, Value,
 };
 use tomet_ast_parser::parse_document;
 use tomet_scalar::Scalar;
@@ -1013,22 +1013,16 @@ fn dump_block(out: &mut String, block: &Block, depth: usize) {
                 let _ = writeln!(out, "args    {}", tuple_str(args));
             }
             match &sec.data.meta {
-                Some(MetaGroup(entries)) => {
+                Some(meta) => {
                     indent(out, depth + 1);
-                    if entries.is_empty() {
+                    if meta.is_empty() {
                         out.push_str("group   (空)\n");
                     } else {
                         out.push_str("group\n");
                     }
-                    for entry in entries {
-                        match entry {
-                            Entry::Pair(k, v) => {
-                                indent(out, depth + 2);
-                                let _ = writeln!(out, "{k}: {}", value_str(v));
-                            }
-                            Entry::Element(child) => dump_element(out, child.as_view(), depth + 2),
-                            Entry::Hole(child) => dump_hole(out, child, depth + 2),
-                        }
+                    for (k, v) in meta.named() {
+                        indent(out, depth + 2);
+                        let _ = writeln!(out, "{k}: {}", value_str(v));
                     }
                 }
                 None => {}
@@ -1194,22 +1188,16 @@ fn dump_groups(out: &mut String, data: &Data, content: Option<&[Block]>, depth: 
         }
     }
     match &data.meta {
-        Some(MetaGroup(entries)) => {
+        Some(meta) => {
             indent(out, depth + 1);
-            if entries.is_empty() {
+            if meta.is_empty() {
                 out.push_str("group   (空)\n");
             } else {
                 out.push_str("group\n");
             }
-            for entry in entries {
-                match entry {
-                    Entry::Pair(k, v) => {
-                        indent(out, depth + 2);
-                        let _ = writeln!(out, "{k}: {}", value_str(v));
-                    }
-                    Entry::Element(child) => dump_element(out, child.as_view(), depth + 2),
-                    Entry::Hole(child) => dump_hole(out, child, depth + 2),
-                }
+            for (k, v) in meta.named() {
+                indent(out, depth + 2);
+                let _ = writeln!(out, "{k}: {}", value_str(v));
             }
         }
         None => {}

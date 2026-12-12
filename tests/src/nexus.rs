@@ -258,11 +258,7 @@ fn an_inline_at_name_with_a_secondary_group_is_an_error() {
             "`::connect` cannot stand without one",
         ),
         (
-            "text @name::{ a: 1 } more\n",
-            "`::connect` cannot stand without one",
-        ),
-        (
-            "text @name::(a) more\n",
+            "text @name::meta(a: 1) more\n",
             "`::connect` cannot stand without one",
         ),
     ] {
@@ -279,13 +275,10 @@ fn an_inline_at_name_with_a_secondary_group_is_an_error() {
 #[test]
 fn the_exceptions_still_parse() {
     for src in [
-        // A nameless connect puts data into the host it follows.
-        "- 項目 ::{ k: v }\n",
-        "- 項目 ::(k: v)\n",
-        "= 見出し ::{ k: v }\n",
-        "= 見出し ::(k: v)\n",
-        "@el(a)::{ b: 1 }\n",
-        "@el(a)::(b: 1)\n",
+        // `::meta(...)` writes the `{...}` of the host it follows.
+        "- 項目 ::meta(k: v)\n",
+        "= 見出し ::meta(k: v)\n",
+        "@el(a)::meta(b: 1)\n",
         // A `|` run is the primary group of the line before it.
         "@table\n|[ a ][ b ]\n|[ 1 ][ 2 ]\n",
         "@quote(A)\n| 一行目\n| 二行目\n",

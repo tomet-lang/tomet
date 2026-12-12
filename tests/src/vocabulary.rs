@@ -238,12 +238,7 @@ fn rename_arg_key(data: &mut Data, ident: &str) {
         rename_tuple_keys(args, ident);
     }
     if let Some(meta) = &mut data.meta {
-        for (key, val) in meta.pairs_mut() {
-            if key == ident {
-                *key = PLACEHOLDER.to_string();
-            }
-            rename_keys(val, ident);
-        }
+        rename_tuple_keys(meta, ident);
     }
 }
 

@@ -133,10 +133,10 @@ fn several_arguments_are_unkeyed_entries() {
 #[test]
 fn options_are_the_value_group() {
     let hole = hole("<?int(n){min: 1}>");
-    let Some(MetaGroup(entries)) = &hole.data.meta else {
+    let Some(options) = &hole.data.meta else {
         panic!("expected a value group, got {:?}", hole.data.meta);
     };
-    assert_eq!(entries.len(), 1);
+    assert_eq!(options.len(), 1);
 }
 
 #[test]

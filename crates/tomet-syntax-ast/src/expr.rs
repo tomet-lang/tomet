@@ -19,8 +19,8 @@ use tomet_span::Span;
 /// semantics. To the AST `auto` is a name like any other.
 ///
 /// A type slot sits where a value, a block or running text does, so it is a variant of [`Block`](crate::Block),
-/// [`Inline`](crate::Inline) and [`Value`](crate::Value), and not of [`Entry`](crate::Entry): a `{...}` group holds `key: value` entries
-/// and elements, and a type slot is neither.
+/// [`Inline`](crate::Inline) and [`Value`](crate::Value). A `{...}` group holds `key: value` pairs only,
+/// so a type slot cannot stand in one as an entry of its own.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct TypeSlot {

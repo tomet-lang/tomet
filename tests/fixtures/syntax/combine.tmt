@@ -7,10 +7,10 @@
 // Bare combine item, no groups at all.
 -@task()
 
-// `[content]`, a bare trailing connect, and a named connect, same as a
+// `[content]`, `::meta(...)`, and a named connect, same as a
 // standalone element's own groups.
 -@task()[content]::rule(allow:(card))
--@task()::(x: 1){y: 2}
+-@task(x: 1)::meta(y: 2)
 
 // Ordered list marker, same combine support.
 -.@task()

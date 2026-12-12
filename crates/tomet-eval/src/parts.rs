@@ -1,6 +1,6 @@
 //! Documents, directories and the parts inside documents.
 
-use tomet_ast::{Block, Connect, Document, MetaGroup, Tuple, Value};
+use tomet_ast::{Block, Connect, Document, Tuple, Value};
 use tomet_scalar::Scalar;
 
 use tomet_expr::{DirRef, DocRef, EvalContext, EvalError, EvalValue, Part};
@@ -106,8 +106,8 @@ fn block_value(doc: &DocRef, block: &Block) -> EvalValue {
 /// on a conflict, since `{value}` is where a node's real data usually
 /// lives (`::meta(...)`) while `(args)` tends toward attributes. When neither is
 /// a tuple, whichever scalar group there is.
-fn data(doc: &DocRef, args: &Option<Tuple>, value: &Option<MetaGroup>) -> EvalValue {
-    let value_tuple = value.as_ref().map(|v| v.as_data());
+fn data(doc: &DocRef, args: &Option<Tuple>, value: &Option<Tuple>) -> EvalValue {
+    let value_tuple = value.clone();
     let merged = match (args, value_tuple) {
         (Some(args_tuple), Some(val_tuple)) => {
             let mut merged = args_tuple.clone();
@@ -164,12 +164,7 @@ fn children(doc: &DocRef, part: &Part) -> Vec<EvalValue> {
 fn part_field(doc: &DocRef, part: &Part, member: &str) -> Option<EvalValue> {
     match part {
         Part::Element(el) => {
-            if let Some(val) = el
-                .data
-                .meta
-                .as_ref()
-                .and_then(|v| v.as_data().get(member).cloned())
-            {
+            if let Some(val) = el.data.meta.as_ref().and_then(|v| v.get(member).cloned()) {
                 return Some(EvalValue::from_ast(&val, doc));
             }
             if let Some(view) = tomet_semantics::element_args_view(el.as_view())
@@ -184,12 +179,7 @@ fn part_field(doc: &DocRef, part: &Part, member: &str) -> Option<EvalValue> {
                 .map(|v| EvalValue::from_ast(v, doc))
         }
         Part::Attribute(d) => {
-            if let Some(val) = d
-                .data
-                .meta
-                .as_ref()
-                .and_then(|v| v.as_data().get(member).cloned())
-            {
+            if let Some(val) = d.data.meta.as_ref().and_then(|v| v.get(member).cloned()) {
                 return Some(EvalValue::from_ast(&val, doc));
             }
             if let Some(view) = tomet_semantics::attribute_args_view(d)
@@ -204,12 +194,7 @@ fn part_field(doc: &DocRef, part: &Part, member: &str) -> Option<EvalValue> {
                 .map(|v| EvalValue::from_ast(v, doc))
         }
         Part::Section(sec) => {
-            if let Some(val) = sec
-                .data
-                .meta
-                .as_ref()
-                .and_then(|v| v.as_data().get(member).cloned())
-            {
+            if let Some(val) = sec.data.meta.as_ref().and_then(|v| v.get(member).cloned()) {
                 return Some(EvalValue::from_ast(&val, doc));
             }
             sec.data
@@ -219,12 +204,7 @@ fn part_field(doc: &DocRef, part: &Part, member: &str) -> Option<EvalValue> {
                 .map(|v| EvalValue::from_ast(v, doc))
         }
         Part::Connect(conn) => {
-            if let Some(val) = conn
-                .data
-                .meta
-                .as_ref()
-                .and_then(|v| v.as_data().get(member).cloned())
-            {
+            if let Some(val) = conn.data.meta.as_ref().and_then(|v| v.get(member).cloned()) {
                 return Some(EvalValue::from_ast(&val, doc));
             }
             conn.data
@@ -234,12 +214,7 @@ fn part_field(doc: &DocRef, part: &Part, member: &str) -> Option<EvalValue> {
                 .map(|v| EvalValue::from_ast(v, doc))
         }
         Part::Item(item) => {
-            if let Some(val) = item
-                .data
-                .meta
-                .as_ref()
-                .and_then(|v| v.as_data().get(member).cloned())
-            {
+            if let Some(val) = item.data.meta.as_ref().and_then(|v| v.get(member).cloned()) {
                 return Some(EvalValue::from_ast(&val, doc));
             }
             item.data
@@ -341,7 +316,7 @@ fn part_meta(doc: &DocRef, part: &Part) -> EvalValue {
         Part::List(_) => &None,
     };
     match group {
-        Some(group) => EvalValue::from_ast(&Value::Tuple(group.as_data()), doc),
+        Some(group) => EvalValue::from_ast(&Value::Tuple(group.clone()), doc),
         None => EvalValue::Tuple(Tuple::new()),
     }
 }

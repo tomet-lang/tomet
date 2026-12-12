@@ -1,8 +1,6 @@
 use super::*;
 use crate::value::render_value_inner_with_config;
-use tomet_ast::{
-    Block, Data, Document, Entry, Inline, MetaGroup, Name, Paragraph, Section, Text, Tuple, Value,
-};
+use tomet_ast::{Block, Data, Document, Inline, Name, Paragraph, Section, Text, Tuple, Value};
 use tomet_config::FormatConfig;
 use tomet_scalar::Scalar;
 use tomet_span::Span;
@@ -140,30 +138,6 @@ fn inline_raw_prints_as_backticks() {
     let doc = tomet_ast_parser::parse_document("call `foo()` now\n").unwrap();
     let printed = document_to_tmt(&doc);
     assert_eq!(printed.trim(), "call `foo()` now");
-}
-
-#[test]
-fn test_container_children_indentation() {
-    let note = |marker: i64, text: &str| {
-        let mut el = element_new(Name::bare("item"));
-        el.data.args = Some(Tuple::from_unnamed([Value::Scalar(Scalar::Int(marker))]));
-        el.content = Some(vec![Block::Paragraph(Paragraph::new(
-            vec![Inline::Text(text.into())],
-            Span::dummy(),
-        ))]);
-        Entry::Element(el)
-    };
-
-    let mut links = element_new(Name::bare("links"));
-    links.data.meta = Some(MetaGroup(vec![note(1, "note 1"), note(2, "note 2")]));
-
-    let doc = Document::new(Vec::new(), vec![Block::Element(links)], Span::dummy());
-    let printed = document_to_tmt(&doc);
-    assert!(printed.contains("@links(){\n  @item(1)[note 1]\n  @item(2)[note 2]\n}"));
-
-    // Verify re-parsing
-    let re_parsed = tomet_ast_parser::parse_document(&printed).expect("valid doc");
-    assert_eq!(re_parsed.body.len(), 1);
 }
 
 #[test]
@@ -538,10 +512,7 @@ fn a_block_value_in_a_group_keeps_every_block_it_holds() {
 /// `{value}`, `#(id)` or a `::connect`, it would not read back.
 #[test]
 fn an_element_without_a_primary_group_is_printed_with_an_empty_one() {
-    let value = MetaGroup::from_map(Tuple::from_named([(
-        "a".to_string(),
-        Value::Scalar(Scalar::Int(1)),
-    )]));
+    let value = Tuple::from_named([("a".to_string(), Value::Scalar(Scalar::Int(1)))]);
 
     let bare = element_new(Name::bare("memo"));
     let mut with_value = element_new(Name::bare("memo"));
@@ -595,10 +566,10 @@ fn a_named_connect_is_printed_on_a_primary_group() {
         name: Name::bare("rule"),
         data: Data {
             args: None,
-            meta: Some(MetaGroup::from_map(Tuple::from_named([(
+            meta: Some(Tuple::from_named([(
                 "k".to_string(),
                 Value::Scalar(Scalar::Int(1)),
-            )]))),
+            )])),
         },
         content: None,
         span: Span::dummy(),
@@ -672,10 +643,10 @@ fn a_thematic_break_is_printed_as_dashes_and_never_as_a_bare_hr() {
         assert!(matches!(&again.body[0], Block::Element(el) if el.name == Name::bare("hr")));
     }
     let mut hr = element_new(Name::bare("hr"));
-    hr.data.meta = Some(MetaGroup::from_map(Tuple::from_named([(
+    hr.data.meta = Some(Tuple::from_named([(
         "a".to_string(),
         Value::Scalar(Scalar::Int(1)),
-    )])));
+    )]));
     let doc = Document::new(Vec::new(), vec![Block::Element(hr)], Span::dummy());
     assert_eq!(document_to_tmt(&doc).trim(), "@hr(){ a: 1 }");
 }
@@ -686,8 +657,8 @@ fn a_thematic_break_is_printed_as_dashes_and_never_as_a_bare_hr() {
 fn the_forms_that_stay_valid_round_trip() {
     for src in [
         "@table\n| a | b\n",
-        "@el(a: 1)::{b: 2}\n",
-        "- item ::{a: 1}\n",
+        "@el(a: 1)::meta(b: 2)\n",
+        "- item ::meta(a: 1)\n",
         "= heading {a: 1}\n",
         "- #(id)\n",
         "==#(id)\n",

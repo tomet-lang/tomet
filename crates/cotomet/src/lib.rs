@@ -176,7 +176,7 @@ mod tests {
                     d.data
                         .meta
                         .as_ref()
-                        .map(|v| Tuple::try_from(v.as_data()).expect("pure cotomet header value")),
+                        .map(|v| Tuple::try_from(v.clone()).expect("pure cotomet header value")),
                 )
             })
             .collect()

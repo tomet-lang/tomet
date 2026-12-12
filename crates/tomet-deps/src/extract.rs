@@ -54,7 +54,7 @@ pub fn extract_exports_hash(doc: &Document) -> u64 {
             }
         }
         if let Some(val) = &declaration.data.meta {
-            for (k, v) in val.pairs() {
+            for (k, v) in val.named() {
                 hash_bytes.extend_from_slice(k.as_bytes());
                 if let Some(text) = v.as_scalar().and_then(|s| s.text()) {
                     hash_bytes.extend_from_slice(text.as_bytes());

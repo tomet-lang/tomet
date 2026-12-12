@@ -137,7 +137,7 @@ fn empty_paren_and_brace_groups_are_a_deliberately_empty_map() {
     match &doc.body[0] {
         Block::Element(el) => {
             assert_eq!(el.data.args, Some(Tuple::new()));
-            assert_eq!(el.data.meta, Some(MetaGroup::from_map(Tuple::new())));
+            assert_eq!(el.data.meta, Some(Tuple::new()));
         }
         other => panic!("expected an element, got {other:?}"),
     }

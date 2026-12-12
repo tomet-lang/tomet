@@ -52,27 +52,22 @@ fn a_block_name_alone_or_with_only_secondary_groups_is_refused() {
             // Groups on the lines after it are its groups all the same.
             ("@name\n{a: 1}\n", 0),
             ("@name\n#(id)\n", 0),
-            ("@name\n::{a: 1}\n", 0),
         ],
     );
 }
 
 #[test]
 fn a_connect_is_not_a_primary_group() {
-    // A named connect has groups of its own, and a nameless one merges into its owner's: neither
-    // is the owner's `(args)` or `[content]`, so the owner has none.
+    // A connect has groups of its own, and `::meta(...)` writes its owner's `{...}`: neither is the
+    // owner's `(args)` or `[content]`, so the owner has none.
     refused(
         NEEDS_PRIMARY,
         &[
             ("@name::rule(a: 1)\n", 0),
             ("@name::rule[x]\n", 0),
             ("@name::rule(a: 1)::other[x]\n", 0),
-            ("@name::{a: 1}\n", 0),
-            ("@name::{}\n", 0),
-            ("@name::(a: 1)\n", 0),
-            ("@name::()\n", 0),
-            ("@name{}::(a: 1)\n", 0),
-            ("@name #(id) ::{a: 1}\n", 0),
+            ("@name::meta(a: 1)\n", 0),
+            ("@name{}::meta(a: 1)\n", 0),
         ],
     );
 }
@@ -99,9 +94,7 @@ fn an_inline_name_with_a_secondary_group_is_refused_and_not_text() {
             ("a @name#(id) b\n", 2),
             ("a @name{}#(id) b\n", 2),
             ("a @name::rule(a: 1) b\n", 2),
-            ("a @name::{k: 1} b\n", 2),
-            ("a @name::() b\n", 2),
-            ("a @name::(k: 1) b\n", 2),
+            ("a @name::meta(k: 1) b\n", 2),
             // Wherever running text goes.
             ("*em @name{}*\n", 4),
             ("- a @name{}\n", 4),
@@ -166,7 +159,7 @@ fn a_name_with_only_a_secondary_group_in_a_value_is_refused() {
         NEEDS_PRIMARY,
         &[
             ("@el(a: @name{})\n", 7),
-            ("@el(){ @name{} }\n", 7),
+            ("@el(){ k: @name{} }\n", 10),
             ("@el(){ k: @name#(id) }\n", 10),
             ("@el(a: @name::rule(b))\n", 7),
         ],
@@ -185,7 +178,7 @@ fn a_combine_item_needs_a_primary_group_too() {
             ("-@name{}\n", 1),
             ("-@name#(id)\n", 1),
             ("-@name::rule(a)\n", 1),
-            ("-@name::{k: 1}\n", 1),
+            ("-@name::meta(k: 1)\n", 1),
             ("-.@name{}\n", 2),
             ("- @name{}\n", 2),
         ],
@@ -234,8 +227,7 @@ fn a_declaration_needs_a_primary_group() {
 
 #[test]
 fn a_declaration_takes_no_connect_of_either_kind() {
-    // The nameless ones would merge into the args and pass for them; they are checked for
-    // before any group is read.
+    // Checked before any group is read: a malformed connect without a name included.
     refused(
         NO_CONNECT,
         &[
@@ -372,8 +364,8 @@ fn a_named_connect_with_a_primary_group_on_a_bracket_less_line_is_a_connect() {
         ("- item ::rule(a: 1){b: 2}\n", 1),
         ("- item ::rule(a: 1) ::other(b)\n", 2),
         ("= H ::rule(a: 1)\n", 1),
-        ("- item ::{a: 1}\n", 0),
-        ("= H ::(a)\n", 0),
+        ("- item ::meta(a: 1)\n", 0),
+        ("= H ::meta(a: 1)\n", 0),
     ] {
         let doc = ok(src);
         let got = match &doc.body[0] {
@@ -424,10 +416,14 @@ fn prose_that_looks_a_little_like_a_connect_stays_prose() {
 }
 
 #[test]
-fn a_nameless_connect_is_refused_when_it_holds_content() {
+fn a_connect_without_a_name_is_refused() {
     let err = parse_document("@el(a)::[x]\n").unwrap_err();
-    assert!(err.message.contains("nameless"), "{}", err.message);
-    assert_eq!(err.offset, 8, "at the `[`");
+    assert!(
+        err.message.contains("a connect has a name"),
+        "{}",
+        err.message
+    );
+    assert_eq!(err.offset, 6, "at the `::`");
 }
 
 #[test]
@@ -449,45 +445,23 @@ fn a_named_connect_alone_is_not_a_connect() {
 // --- what stays valid ---------------------------------------------------------
 
 #[test]
-fn nameless_connects_keep_working_on_a_valid_owner() {
-    let doc = ok("@el(a: 1)::{b: 2}\n");
+fn meta_connects_work_on_a_valid_owner() {
+    let doc = ok("@el(a: 1)::meta(b: 2)\n");
     let el = element(&doc.body[0]);
     assert!(el.data.args.is_some());
     assert_eq!(
         el.data.meta,
-        Some(MetaGroup::from_map(Tuple::from_named(vec![(
+        Some(Tuple::from_named(vec![(
             "b".into(),
             Value::Scalar(Scalar::Int(2))
-        )])))
+        )]))
     );
     assert!(el.connects.is_empty());
 
-    let doc = ok("@el(a: 1)::(b: 2)\n");
-    // The merged-in args come first, then the owner's own.
-    let Some(args) = element(&doc.body[0]).data.args.clone() else {
-        panic!("expected merged args")
-    };
-    let mut pairs: Vec<(String, Value)> = args
-        .named()
-        .map(|(k, v)| (k.to_string(), v.clone()))
-        .collect();
-    pairs.sort_by(|a, b| a.0.cmp(&b.0));
-    assert_eq!(
-        pairs,
-        vec![
-            ("a".into(), Value::Scalar(Scalar::Int(1))),
-            ("b".into(), Value::Scalar(Scalar::Int(2)))
-        ]
-    );
-
     for src in [
-        "- item ::{a: 1}\n",
-        "- item ::(a)\n",
-        "= heading ::{a: 1}\n",
-        "= heading ::(a)\n",
-        "= heading\n::(a)\n",
-        "@el[x]::{a: 1}\n",
-        "@el()\n::{a: 1}\n",
+        "- item ::meta(a: 1)\n",
+        "= heading ::meta(a: 1)\n",
+        "@el[x]::meta(a: 1)\n",
     ] {
         ok(src);
     }

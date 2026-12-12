@@ -295,7 +295,7 @@ pub fn check_singletons(doc: &Document, bindings: &Bindings, errors: &mut Vec<Di
 /// leaves them out: they describe their owner and are not part of what it holds.
 fn visit_all(node: Node<'_>, place: Place, visit: &mut impl FnMut(Node<'_>)) {
     let _ = tomet_tree::walk_node(node, place, &mut |node, place| {
-        if matches!(place, Place::Args | Place::PairValue | Place::Connect) {
+        if matches!(place, Place::Args | Place::Meta | Place::Connect) {
             return Visit::<()>::Skip;
         }
         if node.element_view().is_some() {

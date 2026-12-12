@@ -46,7 +46,7 @@
 //!  | `@name#(id)` are `ERROR`s, as they are in the real parser. What the
 //!  | grammar cannot see is position: a lone `@name` is prose inline and an
 //!  | error as a block, so it is accepted everywhere (`me@example.com`
-//!  | must stay clean), and after it a `::rule(...)` or `::{...}` reads as
+//!  | must stay clean), and after it a `::rule(...)` reads as
 //!  | punctuation and text rather than as the error the real parser
 //!  | reports. A `|` run on the line *after* its element
 //!  | (`@table` then `|[ a ][ b ]`) is not a primary group here either; see
@@ -524,13 +524,13 @@ mod tests {
     #[test]
     fn parses_colon_connect_syntax() {
         for src in [
-            "=[ Title ]::{ id: intro, tag: main }\n",
-            "@task[ Task A ]::{ id: taskA, priority: high }\n",
-            "@id(taskA)::{ priority: high, tag: dev }\n",
+            "=[ Title ]::meta(id: intro, tag: main)\n",
+            "@task[ Task A ]::meta(id: taskA, priority: high)\n",
+            "@id(taskA)::meta(priority: high, tag: dev)\n",
             // A tuple under a named key, and a tuple that is the whole
             // `(args)`: both are the one container.
-            "@id(ids: (taskA, taskB))::{ tag: house }\n",
-            "@id((taskA, taskB))::{ tag: house }\n",
+            "@id(ids: (taskA, taskB))::meta(tag: house)\n",
+            "@id((taskA, taskB))::meta(tag: house)\n",
         ] {
             let tree = parse(src);
             assert!(
@@ -913,7 +913,7 @@ mod tests {
     /// same by erroring on it, so the highlighter does not paint a
     /// `@name{ ... }` as if it were an element.
     ///
-    /// Known gap: `@name::rule(a)`, `@name::{ a: 1 }` and `@name::(a)` are errors
+    /// Known gap: `@name::rule(a)` and `@name::meta(a: 1)` are errors
     /// in the real parser, but here the lone `@name` is a complete (prose)
     /// element and the `:` after it is punctuation, so they read without an
     /// error node. Only a group the element would have taken (`{`, `#(`) can
@@ -929,8 +929,7 @@ mod tests {
             "@name{ a: 1 }(b: 1)\n",
             "@name#(id)(a)\n",
             "@name()#(id)::rule(a)\n",
-            "@name()::{ a: 1 }\n",
-            "@name(a)::(b)\n",
+            "@name()::meta(a: 1)\n",
             "-@name(a)\n",
             "text @name() more\n",
             "@quote| x\n",
@@ -940,10 +939,9 @@ mod tests {
             "::vocabulary(ns){ version: \"1.0.0\" }\n",
             "::dictionary(n)\n\n;@term(\"a\")\n| x\n",
             "- item ::rule(a)\n",
-            "- item ::{ a: 1 }\n",
-            "- item ::( a )\n",
+            "- item ::meta(a: 1)\n",
             "= H ::rule(a)\n",
-            "= H ::{ a: 1 }\n",
+            "= H ::meta(a: 1)\n",
         ] {
             let tree = parse(src);
             assert!(

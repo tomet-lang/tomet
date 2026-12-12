@@ -71,7 +71,7 @@ impl Attribute {
                 .content
                 .as_ref()
                 .map(|blocks| Value::Blocks(blocks.clone())),
-            attribute.data.meta.as_ref().map(|value| value.as_data()),
+            attribute.data.meta.clone(),
         ))
     }
 

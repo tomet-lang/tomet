@@ -33,5 +33,5 @@ pub fn attribute_entries(declaration: &tomet_ast::Attribute) -> Option<tomet_ast
 fn data_of(data: &tomet_ast::Data) -> Option<tomet_ast::Value> {
     data.meta
         .as_ref()
-        .map(|meta| tomet_ast::Value::Tuple(meta.as_data()))
+        .map(|meta| tomet_ast::Value::Tuple(meta.clone()))
 }

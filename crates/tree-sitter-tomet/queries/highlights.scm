@@ -156,10 +156,8 @@
 (type_slot "(" @punctuation.bracket)
 (type_slot ")" @punctuation.bracket)
 
-; Bare double colons on inline elements and sections (::(), ::{}) use distinct keyword color.
-; An attribute's own `::` is its sigil, coloured as a tag above, and it takes no connect.
-(inline_element "::" @keyword.control)
-(section "::" @keyword.control)
+; An attribute's own `::` is its sigil, coloured as a tag above, and it takes no connect; a
+; connect's `::` is coloured with the connect, above.
 
 ; well-known `@(url:..)`/`@(file:..)`/`@(ref:..)` link-shaped elements
 ; render as links even though the grammar doesn't special-case them

@@ -529,18 +529,7 @@ unknown element `memo`: only `std` and this document's own `::kind` may be writt
 ```
 
 ```
-List ordered=false
-  Items:
-    Bare
-      content
-        Paragraph
-          Text "項目"
-      group
-        k: "v"
-Section level=1
-  Title:
-    Text "見出し"
-  args    {k: "v"}
+parse error: 1:6: a connect has a name: write `::meta(...)` for what `{...}` holds, `::name(...)` otherwise
 ```
 
 ### 名前つきコネクトも主グループを要る。`::rule(...)` は書けて、`::rule{...}` は書けない（下の「主グループの無いネクサス」）
@@ -1947,12 +1936,7 @@ Paragraph
 ```
 
 ```
-Block  @task
-  content
-    Paragraph
-      Text "A"
-  group
-    id: "t1"
+parse error: 1:11: a connect has a name: write `::meta(...)` for what `{...}` holds, `::name(...)` otherwise
 ```
 
 ### `::(...)` は args をマージ
@@ -1962,8 +1946,7 @@ Block  @task
 ```
 
 ```
-Block  @task
-  args    {a: 1, b: 2}
+parse error: 1:12: a connect has a name: write `::meta(...)` for what `{...}` holds, `::name(...)` otherwise
 ```
 
 ## 名前付きコネクト `::name(...)`
@@ -2058,15 +2041,7 @@ unknown element `x`: only `std` and this document's own `::kind` may be written 
 ```
 
 ```
-List ordered=false
-  Items:
-    Bare
-      args    {x: 1}
-      content
-        Paragraph
-          Text "content"
-      group
-        y: 2
+parse error: 1:11: a connect has a name: write `::meta(...)` for what `{...}` holds, `::name(...)` otherwise
 ```
 
 ### 見出しの糖衣形も同様
@@ -2076,12 +2051,7 @@ List ordered=false
 ```
 
 ```
-Section level=1
-  Title:
-    Text "title"
-  args    {x: 1}
-  group
-    y: 2
+parse error: 1:9: a connect has a name: write `::meta(...)` for what `{...}` holds, `::name(...)` otherwise
 ```
 
 ### 改行1つまでなら次の行に置いてもよい(他のsigilの groups と同じ gap)。空行を挟む(改行2つ)とつながらない -- REJECTEDの同じ例を参照
@@ -2092,14 +2062,7 @@ Section level=1
 ```
 
 ```
-List ordered=false
-  Items:
-    Bare
-      content
-        Paragraph
-          Text "content"
-      group
-        y: 2
+parse error: 2:1: a connect has a name: write `::meta(...)` for what `{...}` holds, `::name(...)` otherwise
 ```
 
 ### リスト項目は named connect も直接持てる。完全形・糖衣形のどちらでも、要素自身ではなく項目自身の `connects` に積まれる
@@ -2766,7 +2729,7 @@ parse error: 1:6: a connect is written `::rule(...)`, not `:rule(...)`: `:` only
 ```
 
 ```
-parse error: 1:6: a nameless connect is written `::{...}` or `::(...)`, not `:{...}` or `:(...)`: `:` only separates `key: value`
+parse error: 1:6: a connect has a name: write `::meta(...)` for what `{...}` holds, `::name(...)` otherwise
 ```
 
 ### 行頭の `::name` は前の行の要素のコネクトではなく、宣言。要素のあとに宣言を書くと、宣言は文書の先頭に置くものというエラー
@@ -2809,7 +2772,7 @@ unknown element `memo`: only `std` and this document's own `::kind` may be writt
 ```
 
 ```
-parse error: 2:3: a '{...}' group takes no nameless entry: write a named element, '@name(...)[...]', as an entry
+parse error: 2:3: a '{...}' group holds 'key: value' pairs only: give an element or a value a key (`key: @name(...)`), or write it in '(args)'
 ```
 
 ### データの列を `list(...)` とは書かない。呼び出しとして残り、列として読む側（`ignore:` など）が受け付けない
@@ -2847,19 +2810,8 @@ Paragraph
 ```
 
 ```
-Block  @id
-  args    ("taskA")
-  group
-    priority: "high"
+parse error: 1:11: a connect has a name: write `::meta(...)` for what `{...}` holds, `::name(...)` otherwise
 ```
-
-検証:
-
-```
-`id` is an attribute, about the document: write `::id`, not `@id`
-```
-
-> **パースは通る。** 上が実際の結果。
 
 ## 紛らわしいが、これが正しい
 
@@ -2920,7 +2872,7 @@ Paragraph
 ```
 
 ```
-parse error: 1:9: a '{...}' group holds 'key: value' entries or elements; write a bare value in '(args)' instead
+parse error: 1:9: a '{...}' group holds 'key: value' pairs only: give an element or a value a key (`key: @name(...)`), or write it in '(args)'
 ```
 
 ### 閉じない `[`

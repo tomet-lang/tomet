@@ -6,7 +6,7 @@ use crate::{
     lower_cotomet_value, lower_data_document, lower_data_document_or_value, lower_document,
     lower_value,
 };
-use tomet_ast::{Block, Entry, Tuple, Value};
+use tomet_ast::{Block, Tuple, Value};
 use tomet_cst_parser::{parse_cst, parse_cst_data_file, parse_cst_value};
 use tomet_tree::ValueExt;
 
@@ -51,7 +51,7 @@ fn a_block_nexus_without_a_primary_group_is_refused_where_it_begins() {
 
 #[test]
 fn a_declaration_refuses_a_connect_before_it_reads_any_group() {
-    // A nameless `::(...)` would otherwise be read as the declaration's own args.
+    // A declaration refuses every connect, a malformed nameless one included, before its groups.
     for src in [
         "::name::(a: 1)\n",
         "::name::{a: 1}\n",
@@ -146,10 +146,12 @@ fn a_named_connect_without_a_primary_group_is_refused_at_the_colon() {
 }
 
 #[test]
-fn a_nameless_connect_cannot_hold_content() {
-    let e = refusal(file("@el(a)::[x]\n"), "@el(a)::[x]");
-    assert!(e.message.contains("nameless"), "{}", e.message);
-    assert_eq!(e.offset, 8);
+fn a_connect_without_a_name_is_refused_at_its_colons() {
+    for src in ["@el(a)::[x]\n", "@el(a)::{b: 1}\n", "@el(a)::(b: 1)\n"] {
+        let e = refusal(file(src), src);
+        assert!(e.message.contains("a connect has a name"), "{}", e.message);
+        assert_eq!(e.offset, 6, "{src:?}");
+    }
 }
 
 #[test]
@@ -159,10 +161,8 @@ fn what_has_a_primary_group_lowers() {
         "@name[ x ]\n",
         "@name\n| a\n",
         "@name(a)[x]{k: 1}#(id)::rule(b)\n",
-        "@el(a)::{b: 1}\n",
-        "@el(a)::(b: 1)\n",
         "ping @alice\n",
-        "- item ::{a: 1}\n",
+        "- item ::meta(a: 1)\n",
         "= heading {a: 1}\n",
         "- #(id)\n",
         "::kind(x)\n",
@@ -254,127 +254,26 @@ fn fenced_code_block_line_marker_rules() {
 }
 
 #[test]
-fn an_unnamed_entry_written_twice_is_a_clash_at_its_position() {
-    for (src, message) in [
-        ("@memo(1)::(2)\n", "duplicate key `0`: first written at 1:7"),
-        ("@memo(1)::(1)\n", "duplicate key `0`: first written at 1:7"),
-        (
-            "@memo(1, 2)::(3)\n",
-            "duplicate key `0`: first written at 1:7",
-        ),
-        (
-            "@memo(a: (1))::(a: (2))\n",
-            "duplicate key `a.0`: first written at 1:11",
-        ),
-    ] {
-        let e = refusal(file(src), src);
-        assert_eq!(e.message, message, "{src:?}");
-    }
-}
-
-#[test]
-fn unnamed_entries_merge_when_both_are_tuples_or_only_one_side_has_them() {
-    let doc = file("@memo((x: 1), k: 0)::((y: 2), 3)\n").unwrap();
+fn meta_pairs_merge_disjoint_and_recursive() {
+    let doc = file("@memo(){ a: (x: 1) }::meta(b: 2)::meta(a: (y: 3))\n").unwrap();
     let Block::Element(el) = &doc.body[0] else {
         panic!()
     };
-    let args = el.data.args.as_ref().unwrap();
-    assert_eq!(args.len(), 3);
-    let Some(Value::Tuple(first)) = args.nth_unnamed(0) else {
-        panic!("{args:?}")
+    let meta = el.data.meta.as_ref().unwrap();
+    assert_eq!(meta.len(), 2);
+    let Some(Value::Tuple(a)) = meta.get("a") else {
+        panic!("{meta:?}")
     };
-    assert_eq!(
-        first.get("x"),
-        Some(&Value::Scalar(tomet_scalar::Scalar::Int(1)))
-    );
-    assert_eq!(
-        first.get("y"),
-        Some(&Value::Scalar(tomet_scalar::Scalar::Int(2)))
-    );
-    assert_eq!(
-        args.get("k"),
-        Some(&Value::Scalar(tomet_scalar::Scalar::Int(0)))
-    );
-    assert_eq!(
-        args.nth_unnamed(1),
-        Some(&Value::Scalar(tomet_scalar::Scalar::Int(3)))
-    );
-    // The first writer's entries stay as written; what only the second has comes after.
-    assert_eq!(args.nth(1).and_then(|e| e.name()), Some("k"));
-}
-
-#[test]
-fn merge_named_entries_disjoint_and_recursive() {
-    let doc = file("@memo(a: (x: 1))::(b: 2)::(a: (y: 3))\n").unwrap();
-    let Block::Element(el) = &doc.body[0] else {
-        panic!()
-    };
-    let args = el.data.args.as_ref().unwrap();
-    assert_eq!(args.len(), 2);
-    let a_val = args.get("a").unwrap();
-    match a_val {
-        Value::Tuple(t) => {
-            assert_eq!(
-                t.get("x"),
-                Some(&Value::Scalar(tomet_scalar::Scalar::Int(1)))
-            );
-            assert_eq!(
-                t.get("y"),
-                Some(&Value::Scalar(tomet_scalar::Scalar::Int(3)))
-            );
-        }
-        other => panic!("expected tuple, got {other:?}"),
-    }
-    assert_eq!(
-        args.get("b"),
-        Some(&Value::Scalar(tomet_scalar::Scalar::Int(2)))
-    );
-}
-
-#[test]
-fn a_group_that_holds_an_element_merges_its_pairs_and_keeps_every_entry() {
-    let doc = file("@memo(){ a: 1, @x(1) }::{ b: 2, @y(2) }\n").unwrap();
-    let Block::Element(el) = &doc.body[0] else {
-        panic!()
-    };
-    let group = el.data.meta.as_ref().unwrap();
-    let written: Vec<String> = group
-        .0
-        .iter()
-        .map(|entry| match entry {
-            tomet_ast::Entry::Pair(key, _) => key.clone(),
-            tomet_ast::Entry::Element(child) => format!("@{}", child.name.name),
-            tomet_ast::Entry::Hole(_) => "?".to_string(),
-        })
-        .collect();
-    assert_eq!(written, ["a", "@x", "b", "@y"]);
-
-    let src = "@memo(){ a: 1, @x(1) }::{ a: 2 }\n";
-    let e = refusal(file(src), src);
-    assert_eq!(e.message, "duplicate key `a`: first written at 1:10");
+    assert_eq!(a.get("x").and_then(|v| v.as_i64()), Some(1));
+    assert_eq!(a.get("y").and_then(|v| v.as_i64()), Some(3));
+    assert_eq!(meta.get("b").and_then(|v| v.as_i64()), Some(2));
 }
 
 #[test]
 fn a_key_written_twice_is_a_clash_that_names_the_first_place() {
     for (src, message) in [
         (
-            "@memo(a: 1)::(a: 1)\n",
-            "duplicate key `a`: first written at 1:7",
-        ),
-        (
-            "@memo(a: 1)::(a: 2)\n",
-            "duplicate key `a`: first written at 1:7",
-        ),
-        (
-            "@memo(a: (1, 2))::(a: 1)\n",
-            "duplicate key `a`: first written at 1:7",
-        ),
-        (
-            "@memo(a: list(x))::(a: list(x))\n",
-            "duplicate key `a`: first written at 1:7",
-        ),
-        (
-            "@memo(){ a: 1 }::{ a: 2 }\n",
+            "@memo(){ a: 1 }::meta(a: 1)\n",
             "duplicate key `a`: first written at 1:10",
         ),
         (
@@ -382,22 +281,26 @@ fn a_key_written_twice_is_a_clash_that_names_the_first_place() {
             "duplicate key `a`: first written at 1:10",
         ),
         (
-            "@memo(a: (x: 1))\n::(b: 2)\n::(a: (x: 3))\n",
-            "duplicate key `a.x`: first written at 1:11",
+            "@memo(){ a: (1, 2) }::meta(a: 1)\n",
+            "duplicate key `a`: first written at 1:10",
         ),
         (
-            "@memo(a: 1)::(b: 2)::(b: 3)\n",
+            "@memo(){ a: (x: 1) }::meta(b: 2)::meta(a: (x: 3))\n",
+            "duplicate key `a.x`: first written at 1:14",
+        ),
+        (
+            "@memo()::meta(b: 2)::meta(b: 3)\n",
             "duplicate key `b`: first written at 1:15",
         ),
     ] {
         let e = refusal(file(src), src);
         assert_eq!(e.message, message, "{src:?}");
     }
-    let src = "@memo(a: 1)\n::(b: 2)\n::(b: 3)\n";
+    let src = "@memo()::meta(b: 2)::meta(b: 3)\n";
     let e = refusal(file(src), src).located_in(src);
     assert_eq!(
         (e.line, e.column),
-        (3, 4),
+        (1, 27),
         "the error is at the second writer"
     );
 }
@@ -410,10 +313,6 @@ fn tuple_duplicate_keys_and_literal_constructors() {
             "a value without a name must come before the named ones",
         ),
         ("@memo(b, \"0\": a)\n", "duplicate key `0`"),
-        (
-            "@memo(\"0\": 1)::(2)\n",
-            "duplicate key `0`: first written at 1:7",
-        ),
         (
             "@memo(k: string(name: 1))\n",
             "string() takes no named fields",
@@ -1109,10 +1008,8 @@ invoked: call(1, b { c: 2 }, d { e: 3 })
 
 @card(a.b { x: 1, y.z: 2 }){
   ui { a: 1 }
-  @em[mid]
   ui { b: 2 }
   \"x.y\" { nested.k: 3 }
-  \"0\" { flag: true }
 }
 ";
     let doc = file(tmt_src).unwrap();
@@ -1247,20 +1144,11 @@ invoked: call(1, b { c: 2 }, d { e: 3 })
     );
 
     let card_group = card.data.meta.as_ref().unwrap();
-    assert!(matches!(
-        card_group.0.as_slice(),
-        [
-            Entry::Pair(ui_k, Value::Tuple(_)),
-            Entry::Element(_),
-            Entry::Pair(xy_k, Value::Tuple(_)),
-            Entry::Pair(zero_k, Value::Tuple(_))
-        ] if ui_k == "ui" && xy_k == "x.y" && zero_k == "0"
-    ));
+    let keys: Vec<&str> = card_group.named().map(|(k, _)| k).collect();
+    assert_eq!(keys, ["ui", "x.y"]);
     let ui_merged = card_group.get("ui").unwrap().as_tuple().unwrap();
     assert_eq!(ui_merged.get("a").unwrap().as_i64(), Some(1));
     assert_eq!(ui_merged.get("b").unwrap().as_i64(), Some(2));
-    let zero_tuple = card_group.get("0").unwrap().as_tuple().unwrap();
-    assert_eq!(zero_tuple.get("flag").unwrap().as_bool(), Some(true));
 }
 
 #[test]
@@ -1279,11 +1167,11 @@ fn scopes_in_tmt_groups_and_connects_validate_conflicts_and_merges() {
         ("==[ H ]{ ui { stray } }\n", "expected 'key: value' entry"),
         ("==[ H ]{ ui { a: 1 }\n", "unterminated '{', expected '}'"),
         (
-            "@card(x: 1)::(git { args.url { type: string } })::(git { args.url { type: int } })\n",
-            "duplicate key `git.args.url.type`: first written at 1:",
+            "@card(){ a { x: 1 } }::meta(a { x: 2 })\n",
+            "duplicate key `a.x`: first written at 1:",
         ),
         (
-            "@card()[hi]::meta(a { x: 1 })::{ a { x: 2 } }\n",
+            "@card()[hi]::meta(a { x: 1 })::meta(a { x: 2 })\n",
             "duplicate key `a.x`: first written at 1:",
         ),
     ] {
@@ -1291,7 +1179,7 @@ fn scopes_in_tmt_groups_and_connects_validate_conflicts_and_merges() {
         assert!(err.message.contains(msg_part), "{src:?}: got {err:?}");
     }
 
-    let ok = file("@card(x: 1)::(a { x: 1 })::{ ui { a: 1 } }::{ ui { b: 2 } }\n").unwrap();
+    let ok = file("@card(x: 1, a { x: 1 }){ ui { a: 1 } }::meta(ui { b: 2 })\n").unwrap();
     let Block::Element(el) = &ok.body[0] else {
         panic!("expected element");
     };
@@ -1321,13 +1209,13 @@ fn scopes_in_tmt_groups_and_connects_validate_conflicts_and_merges() {
     assert_eq!(ui.get("a").unwrap().as_i64(), Some(1));
     assert_eq!(ui.get("b").unwrap().as_i64(), Some(2));
 
-    // Nested element inside `{...}`, interpolation gates, and quoted vs dotted keys in `::decl`.
-    let nested_el = file("@elem(){ @child(){ ui { a: 1 } } }\n").unwrap();
+    // An element as the value of a key inside `{...}`, interpolation gates, and quoted vs dotted keys in `::decl`.
+    let nested_el = file("@elem(){ child: @child(){ ui { a: 1 } } }\n").unwrap();
     let Block::Element(outer) = &nested_el.body[0] else {
         panic!("expected outer element");
     };
-    let Entry::Element(child) = &outer.data.meta.as_ref().unwrap().0[0] else {
-        panic!("expected embedded child element");
+    let Some(Value::Element(child)) = outer.data.meta.as_ref().unwrap().get("child") else {
+        panic!("expected an element as the value of `child`");
     };
     assert_eq!(
         child
@@ -1401,9 +1289,59 @@ fn scopes_in_tmt_groups_and_connects_validate_conflicts_and_merges() {
 }
 
 #[test]
+fn a_brace_group_holds_what_meta_takes_and_a_connect_has_a_name() {
+    // `{...}` is the sugar of `::meta(...)`: `key: value` pairs and scopes, nothing without a name.
+    for src in [
+        "@card(){ @x(1) }\n",
+        "@card(){ a: 1, @x(1) }\n",
+        "==[ H ]{ <?m> }\n",
+        "- item { a: 1, @x(1) }\n",
+        "@card(){ 0: x }\n",
+        "@card(){ \"0\" { a: 1 } }\n",
+    ] {
+        let e = refusal(file(src), src);
+        assert!(
+            e.message.contains("holds 'key: value' pairs only"),
+            "{src:?}: {}",
+            e.message
+        );
+    }
+    // There is no connect without a name: `::{...}` and `::(...)` are refused.
+    for src in [
+        "@card()::{ a: 1 }\n",
+        "@card()::(a: 1)\n",
+        "==[ H ]::{ a: 1 }\n",
+        "- item ::{ a: 1 }\n",
+    ] {
+        let e = refusal(file(src), src);
+        assert!(
+            e.message.contains("a connect has a name"),
+            "{src:?}: {}",
+            e.message
+        );
+    }
+    // `{...}` and `::meta(...)` write one group.
+    let doc = file("@card(){ a: 1 }::meta(b: 2)\n").unwrap();
+    let Block::Element(el) = &doc.body[0] else {
+        panic!("expected element");
+    };
+    let meta = el.data.meta.as_ref().unwrap();
+    assert_eq!(meta.get("a").and_then(|v| v.as_i64()), Some(1));
+    assert_eq!(meta.get("b").and_then(|v| v.as_i64()), Some(2));
+    // A `{...}` right after `::meta(...)` is that connect's own, and `::meta` takes its `(...)` only.
+    let src = "@card()::meta(b: 2){ a: 1 }\n";
+    let e = refusal(file(src), src);
+    assert!(
+        e.message.contains("takes its `(...)` only"),
+        "{}",
+        e.message
+    );
+}
+
+#[test]
 fn value_groups_expand_and_deduplicate_dotted_keys_like_scopes() {
     let doc = file(
-        "@card(){ a.b: 1, @em[mid], a.c: 2, a { d: 3 }, \"a.b\": 4, 1.0: 5, true: 6 }\n\
+        "@card(){ a.b: 1, a.c: 2, a { d: 3 }, \"a.b\": 4, 1.0: 5, true: 6 }\n\
          ==[ H ]{ ui.theme: dark, ui.colors.bg: black }\n\
          - item { meta.tag: ok, meta.rank: 1 }\n",
     )
@@ -1413,16 +1351,8 @@ fn value_groups_expand_and_deduplicate_dotted_keys_like_scopes() {
         panic!("expected element");
     };
     let group = card.data.meta.as_ref().unwrap();
-    let slot_names: Vec<String> = group
-        .0
-        .iter()
-        .map(|entry| match entry {
-            Entry::Pair(k, _) => k.clone(),
-            Entry::Element(el) => format!("@{}", el.name.name),
-            Entry::Hole(_) => "?".to_string(),
-        })
-        .collect();
-    assert_eq!(slot_names, ["a", "@em", "a.b", "1.0", "true"]);
+    let keys: Vec<&str> = group.named().map(|(k, _)| k).collect();
+    assert_eq!(keys, ["a", "a.b", "1.0", "true"]);
 
     let a = group.get("a").unwrap().as_tuple().unwrap();
     assert_eq!(a.get("b").unwrap().as_i64(), Some(1));
@@ -1549,9 +1479,9 @@ fn parent_child_collisions_fail_across_tmt_and_ctmt_contexts() {
 }
 
 #[test]
-fn connect_merges_and_clashes_handle_dotted_keys_and_prefix_depths() {
-    // Disjoint dotted merges across `(args)` and `{value}` and `::meta`.
-    let merged = file("@memo(a.b: 1, \"a.b\": 2)::(a.c: 3)::{\"a.d\": 4}::meta(a.d: 5)\n").unwrap();
+fn meta_merges_and_clashes_handle_dotted_keys_and_prefix_depths() {
+    // `{...}` and `::meta(...)` write one group; dotted keys merge, quoted ones stay whole.
+    let merged = file("@memo(a.b: 1, \"a.b\": 2){ \"a.d\": 4 }::meta(a.d: 5)\n").unwrap();
     let Block::Element(el) = &merged.body[0] else {
         panic!("expected element");
     };
@@ -1559,7 +1489,6 @@ fn connect_merges_and_clashes_handle_dotted_keys_and_prefix_depths() {
     assert_eq!(args.get("a.b").unwrap().as_i64(), Some(2));
     let args_a = args.get("a").unwrap().as_tuple().unwrap();
     assert_eq!(args_a.get("b").unwrap().as_i64(), Some(1));
-    assert_eq!(args_a.get("c").unwrap().as_i64(), Some(3));
 
     let val = el.data.meta.as_ref().unwrap();
     assert_eq!(val.get("a.d").unwrap().as_i64(), Some(4));
@@ -1577,44 +1506,24 @@ fn connect_merges_and_clashes_handle_dotted_keys_and_prefix_depths() {
     // Clashes report `first written at line:col` and point to the second writer.
     for (src, message, second_col) in [
         (
-            "@memo(a.b: 1)::(a.b: 2)\n",
-            "duplicate key `a.b`: first written at 1:7",
-            17,
-        ),
-        (
-            "@memo(){ a.b: 1 }::{ a.b: 2 }\n",
-            "duplicate key `a.b`: first written at 1:10",
-            22,
-        ),
-        (
             "@memo(){ a.b: 1 }::meta(a.b: 2)\n",
             "duplicate key `a.b`: first written at 1:10",
             25,
         ),
         (
-            "@memo(a.b: 1)::(a: 2)\n",
-            "duplicate key `a`: first written at 1:7",
-            17,
+            "@memo(){ a.b { c: 1 } }::meta(a: 2)\n",
+            "duplicate key `a`: first written at 1:10",
+            31,
         ),
         (
-            "@memo(a: 1)::(a.b: 2)\n",
-            "duplicate key `a`: first written at 1:7",
-            15,
+            "@memo(){ a: (b.c: 1) }::meta(a.b: 2)\n",
+            "duplicate key `a.b`: first written at 1:14",
+            30,
         ),
         (
-            "@memo(a.b { c: 1 })::(a: 2)\n",
-            "duplicate key `a`: first written at 1:7",
-            23,
-        ),
-        (
-            "@memo(a: (b.c: 1))::(a.b: 2)\n",
-            "duplicate key `a.b`: first written at 1:11",
-            22,
-        ),
-        (
-            "@memo(a.b: (c: 1))::(a.b.c: 2)\n",
-            "duplicate key `a.b.c`: first written at 1:13",
-            22,
+            "@memo(){ a.b: (c: 1) }::meta(a.b.c: 2)\n",
+            "duplicate key `a.b.c`: first written at 1:16",
+            30,
         ),
         (
             "@memo(){ a.b: 1 }::meta(a: 2)\n",
@@ -1627,9 +1536,9 @@ fn connect_merges_and_clashes_handle_dotted_keys_and_prefix_depths() {
             23,
         ),
         (
-            "@memo(a.x: 1, \"a.y\": 2)::(\"a.y\": 3)\n",
-            "duplicate key `a.y`: first written at 1:15",
-            27,
+            "@memo(){ a.x: 1, \"a.y\": 2 }::meta(\"a.y\": 3)\n",
+            "duplicate key `a.y`: first written at 1:18",
+            35,
         ),
     ] {
         let e = refusal(file(src), src).located_in(src);

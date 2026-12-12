@@ -212,10 +212,10 @@ fn a_seat_sits_where_a_value_goes() {
         panic!("expected a sequence, got {:?}", card.data.args);
     };
     assert!(items.unnamed().all(|v| matches!(v, Value::TypeSlot(_))));
-    let Some(MetaGroup(entries)) = &card.data.meta else {
+    let Some(meta) = &card.data.meta else {
         panic!("expected a value group");
     };
-    assert!(matches!(&entries[0], tomet_ast::Entry::Pair(k, Value::TypeSlot(_)) if k == "tags"));
+    assert!(matches!(meta.get("tags"), Some(Value::TypeSlot(_))));
 }
 
 #[test]
@@ -403,10 +403,14 @@ fn arguments_that_are_not_an_expression_are_refused() {
 
 #[test]
 fn a_seat_is_no_entry_of_a_value_group() {
-    let message = error_of("@card(){ <$x> }\n");
-    assert!(message.contains("type slot"), "{message}");
-    let message = error_of("@card(){\n  <$x>\n}\n");
-    assert!(message.contains("type slot"), "{message}");
+    // A `{...}` holds `key: value` pairs only; a type slot is a value, written as one.
+    for src in ["@card(){ <$x> }\n", "@card(){\n  <$x>\n}\n"] {
+        let message = error_of(src);
+        assert!(
+            message.contains("holds 'key: value' pairs only"),
+            "{message}"
+        );
+    }
 }
 
 #[test]

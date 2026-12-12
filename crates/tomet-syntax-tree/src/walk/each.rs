@@ -117,7 +117,7 @@ pub fn for_each_attribute(doc: &Document, mut f: impl FnMut(&Attribute)) {
 }
 
 /// Visits every [`Hole`] in `doc`, in document order, wherever it sits: as a block, in running
-/// text, as an entry of a `{...}` group or as a value.
+/// text or as a value.
 pub fn for_each_hole(doc: &Document, mut f: impl FnMut(&Hole)) {
     for_each_node(doc, |node| {
         if let Some(hole) = node.hole() {
@@ -160,8 +160,7 @@ pub fn for_each_top_level_element(doc: &Document, mut f: impl FnMut(&Element)) {
 ///
 /// - `(args)`: an element embedded in an element's own `(args)` --
 ///   `@thing(icon: @doc.icon("x"))` -- describes `thing`, it is not part of what `thing` holds.
-/// - the value of a `key: value` entry, for the same reason; only an element that is an entry of
-///   `{value}` itself counts.
+/// - `{meta}`: a value of its `key: value` pairs describes the owner the same way.
 /// - a `::connect`: it is metadata about its owner, consumed only by the dedicated check that
 ///   understands the closed set of connect names. Feeding it through here would let `rule` in
 ///   `=[ h ]::rule(...)` reach the same classification a real element gets, which is the confusion
@@ -175,7 +174,7 @@ fn descendants<'a>(
     mut f: impl FnMut(Node<'a>),
 ) {
     let mut visit = |node: Node<'a>, place: Place| -> Visit<()> {
-        if matches!(place, Place::Args | Place::PairValue | Place::Connect) {
+        if matches!(place, Place::Args | Place::Meta | Place::Connect) {
             return Visit::Skip;
         }
         let is_target = matches!(node, Node::Item(_)) || node.element().is_some();
@@ -197,7 +196,7 @@ fn descendants<'a>(
     });
 }
 
-/// What is nested in `el`: its `[content]` and the elements that are entries of its `{value}`.
+/// What is nested in `el`: its `[content]`.
 /// With `direct_only`, only the first level.
 ///
 /// Neither `el.args` nor `el.connects` is looked at; see `descendants` for why.

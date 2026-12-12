@@ -31,8 +31,8 @@
 //! in a resolver that returns the document from before this pass rewrote it.
 
 use tomet_ast::{
-    Attribute, Block, Connect, Data, Document, Element, Entry, Expr, Id, Inline, List, ListItem,
-    MetaGroup, Paragraph, Text, Tuple, Value,
+    Attribute, Block, Connect, Data, Document, Element, Expr, Id, Inline, List, ListItem,
+    Paragraph, Text, Tuple, Value,
 };
 use tomet_expr::{EvalContext, EvalError, EvalValue, Note};
 use tomet_span::Span;
@@ -349,27 +349,12 @@ impl Pass<'_> {
     fn data(&mut self, data: Data) -> Data {
         Data {
             args: data.args.map(|t| self.tuple(t)),
-            meta: data.meta.map(|v| self.element_value(v)),
+            meta: data.meta.map(|t| self.tuple(t)),
         }
     }
 
     fn tuple(&mut self, tuple: Tuple) -> Tuple {
         tuple.map_values(|value| self.value(value))
-    }
-
-    #[deny(clippy::wildcard_enum_match_arm)]
-    fn element_value(&mut self, value: MetaGroup) -> MetaGroup {
-        let MetaGroup(entries) = value;
-        MetaGroup(
-            entries
-                .into_iter()
-                .map(|entry| match entry {
-                    Entry::Pair(key, value) => Entry::Pair(key, self.value(value)),
-                    Entry::Element(el) => Entry::Element(self.element(el)),
-                    Entry::Hole(hole) => Entry::Hole(hole),
-                })
-                .collect(),
-        )
     }
 
     /// A `{$ ... }` where data goes: it keeps its value, whatever the type

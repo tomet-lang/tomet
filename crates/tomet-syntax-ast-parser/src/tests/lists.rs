@@ -80,8 +80,8 @@ fn list_item_ending_in_an_element_does_not_error_on_a_trailing_brace() {
     // `docs/spec/syntax.tmt`'s `##[ コネクト ]`): a
     // *bare* `{...}` still always belongs to the element (matches
     // how the same input already behaves with no list item involved
-    // at all), but a *colon-prefixed* `::{...}` is reserved for the
-    // item itself, specifically so `id:breakfast` here can be the
+    // at all), but a connect `::meta(...)` after a space is the
+    // item's own, specifically so `id:breakfast` here can be the
     // item's own metadata rather than forced onto `@link`.
     let bare = "- @link(ref:x) {id:breakfast}\n";
     let doc = parse_document(bare).unwrap_or_else(|e| panic!("{bare:?} failed: {e}"));
@@ -95,10 +95,10 @@ fn list_item_ending_in_an_element_does_not_error_on_a_trailing_brace() {
                     assert_eq!(link.name, Name::bare("link"), "{bare:?}");
                     assert_eq!(
                         link.data.meta,
-                        Some(MetaGroup::from_map(Tuple::from_named(vec![(
+                        Some(Tuple::from_named(vec![(
                             "id".into(),
                             Value::Scalar(Scalar::Text("breakfast".into()))
-                        )]))),
+                        )])),
                         "{bare:?}"
                     );
                 }
@@ -109,8 +109,8 @@ fn list_item_ending_in_an_element_does_not_error_on_a_trailing_brace() {
     }
 
     for src in [
-        "- @link(ref:x) ::{id:breakfast}\n",
-        "- @link(ref:@other) ::{id:breakfast}\n",
+        "- @link(ref:x) ::meta(id:breakfast)\n",
+        "- @link(ref:@other) ::meta(id:breakfast)\n",
     ] {
         let doc = parse_document(src).unwrap_or_else(|e| panic!("{src:?} failed: {e}"));
         match &doc.body[0] {
@@ -144,12 +144,12 @@ fn list_item_ending_in_an_element_does_not_error_on_a_trailing_brace() {
 #[test]
 fn list_item_colon_connect_supports_an_empty_braced_value() {
     // The spec's connect example this feature implements
-    // (`- () xxxxxx ::{}`) uses an *empty* `{}` for its item-level
+    // (`- () xxxxxx ::meta()`) uses an *empty* `::meta()` for its item-level
     // attrs -- the value-group reader (the same one a trailing sugar
     // connect's `{value}` goes through) special-cases an empty body
     // into an empty map rather than erroring, so this just confirms the
     // sugar path inherits that.
-    let doc = parse_document("- () xxxxxx ::{}\n").unwrap();
+    let doc = parse_document("- () xxxxxx ::meta()\n").unwrap();
     match &doc.body[0] {
         Block::List(list) => {
             let items = &list.items;
@@ -265,56 +265,13 @@ fn parses_ordered_list() {
 }
 
 #[test]
-fn full_form_list_item_supports_a_bare_trailing_connect() {
-    // `ConnectMode::Bare`: a full-form item's own `::(...)`/`::{...}`
-    // merges into its own `args`/`value`, the same arms `@name` uses
-    // for this, so the trailing connect attaches to the item and is not
-    // literal text.
-    let doc = parse_document("- [ content ]::(x: 1)\n").unwrap();
+fn full_form_list_item_supports_a_trailing_meta_connect() {
+    // A full-form item's own `::meta(...)` writes its own `{...}`, so the trailing connect attaches
+    // to the item and is not literal text.
+    let doc = parse_document("- [ content ]::meta(y: 2)\n").unwrap();
     match &doc.body[0] {
         Block::List(list) => {
             let items = &list.items;
-            assert_eq!(
-                items[0].data.args,
-                Some(Tuple::from_named(vec![(
-                    "x".into(),
-                    Value::Scalar(Scalar::Int(1))
-                )]))
-            );
-        }
-        other => panic!("expected list, got {other:?}"),
-    }
-
-    let doc = parse_document("- [ content ]::{y: 2}\n").unwrap();
-    match &doc.body[0] {
-        Block::List(list) => {
-            let items = &list.items;
-            assert_eq!(
-                item_attrs(&items[0]),
-                Some(Tuple::from_named(vec![(
-                    "y".into(),
-                    Value::Scalar(Scalar::Int(2))
-                )]))
-            );
-        }
-        other => panic!("expected list, got {other:?}"),
-    }
-
-    // Combined `::(){}`: the colon only has to precede the first group --
-    // the second is claimed by the item's own, still-empty slot the same
-    // way it would be with no colon at all (see `parse_groups_with_pipe_stack`'s
-    // colon branch).
-    let doc = parse_document("- [ content ]::(x: 1){y: 2}\n").unwrap();
-    match &doc.body[0] {
-        Block::List(list) => {
-            let items = &list.items;
-            assert_eq!(
-                items[0].data.args,
-                Some(Tuple::from_named(vec![(
-                    "x".into(),
-                    Value::Scalar(Scalar::Int(1))
-                )]))
-            );
             assert_eq!(
                 item_attrs(&items[0]),
                 Some(Tuple::from_named(vec![(
@@ -392,7 +349,7 @@ fn mixed_list_markers_split_into_separate_lists() {
 fn combine_notation_reads_a_named_item_with_content_and_connects() {
     // `-@name(...)` -- the combine notation. `item.element` ends up a
     // real, named `Element`, exactly like a standalone `@task(...)`
-    // would produce, with its own `[content]`, bare `::(){}` merge, and
+    // would produce, with its own `[content]`, `::meta(...)`, and
     // named `::rule(...)` connect all landing on it directly -- no
     // marker, no second grammar.
     let doc = parse_document("-@task()[content]::rule(allow:(card))\n").unwrap();
@@ -415,10 +372,10 @@ fn combine_notation_reads_a_named_item_with_content_and_connects() {
 }
 
 #[test]
-fn combine_notation_supports_a_bare_trailing_connect() {
-    // `::(){}` merges into the combine item's own `args`/`value`, the same
-    // slot a standalone `@task()::(x: 1){y: 2}` would use.
-    let doc = parse_document("-@task()::(x: 1){y: 2}\n").unwrap();
+fn combine_notation_supports_a_trailing_meta_connect() {
+    // `::meta(...)` writes the combine item's own `{...}`, the same slot a standalone
+    // `@task(x: 1)::meta(y: 2)` would use.
+    let doc = parse_document("-@task(x: 1)::meta(y: 2)\n").unwrap();
     match &doc.body[0] {
         Block::List(list) => {
             let item = &list.items[0];

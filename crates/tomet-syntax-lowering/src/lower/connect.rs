@@ -1,7 +1,7 @@
-//! Connects: `::name(...)` and the nameless `::{...}` / `::(...)`.
+//! Connects: `::name(...)`.
 //!
-//! Which are refused, which are the `#(x)` and `{a: 1}` of their owner written out, and how the
-//! groups of a nameless one merge into the owner's.
+//! Which are refused, which are the `#(x)` and `{a: 1}` of their owner written out, and how a
+//! `{meta}` written more than once merges.
 //!
 //! Two tuples merge in one way ([`merge_tuples`]): entry by entry, by key, and an entry written on
 //! both sides is an error unless both values are tuples, which merge by the same rule. An unnamed
@@ -14,33 +14,31 @@ use super::{name_of, range_of, unsupported};
 use crate::element::{DataPolicy, EntryPath, Groups};
 use crate::error::Result;
 use crate::value::err;
-use tomet_ast::{Connect, Entry, EntryKey, Tuple, TupleEntry, Value};
+use tomet_ast::{Connect, EntryKey, Tuple, TupleEntry, Value};
 use tomet_cst::{SyntaxKind as K, SyntaxNode};
 use tomet_span::Span;
 
-/// A connect is `::name(...)`, and the nameless one `::{...}` / `::(...)`: `:name(...)` and
-/// `:{...}` are retired, because `:` only separates `key: value`. The CST still keeps one as
-/// a connect so that this can say what to write instead.
-pub(super) fn refuse_single_colon(node: &SyntaxNode) -> Result<()> {
+/// A connect is `::name(...)`, with a name: `:name(...)` is retired, because `:` only separates
+/// `key: value`, and there is no connect without a name (`::{...}`, `::(...)`). The CST still
+/// keeps both as a connect so that this can say what to write instead.
+pub(super) fn refuse_malformed(node: &SyntaxNode) -> Result<()> {
     let colons = node
         .children_with_tokens()
         .take_while(|e| e.kind() == K::COLON)
         .count();
-    if colons >= 2 {
-        return Ok(());
-    }
     let (start, _) = range_of(node);
     let written = node
         .children()
         .find(|n| n.kind() == K::NAME)
         .map(|n| n.text().to_string());
     let message = match written {
+        None => "a connect has a name: write `::meta(...)` for what `{...}` holds, `::name(...)` \
+                 otherwise"
+            .to_string(),
+        Some(_) if colons >= 2 => return Ok(()),
         Some(name) => format!(
             "a connect is written `::{name}(...)`, not `:{name}(...)`: `:` only separates `key: value`"
         ),
-        None => "a nameless connect is written `::{...}` or `::(...)`, not `:{...}` or `:(...)`: \
-                 `:` only separates `key: value`"
-            .to_string(),
     };
     Err(err(start, message))
 }
@@ -75,91 +73,20 @@ pub(super) fn lower_connect(node: &SyntaxNode, policy: DataPolicy) -> Result<Con
     })
 }
 
-/// `::(args)` or `::{value}`: no name, so it is not a connect of its own but more
-/// of the owner's args or value.
-pub(super) fn is_merge_connect(node: &SyntaxNode) -> bool {
-    !node.children().any(|c| c.kind() == K::NAME)
-}
-
-/// Merges the groups of a nameless `::` connect into `read`, as the AST parser does.
-pub(super) fn merge_connect(
-    node: &SyntaxNode,
-    read: &mut Groups,
-    policy: DataPolicy,
-) -> Result<()> {
-    for child in node.children() {
-        match child.kind() {
-            K::ARGS => {
-                let args = crate::element::lower_paren_value(&child, policy)?;
-                read.data.args = Some(match read.data.args.take() {
-                    None => args,
-                    Some(first) => merge_tuples(
-                        &first,
-                        &args,
-                        &mut Vec::new(),
-                        &Writers {
-                            earlier: &read.args_writers,
-                            second: &child,
-                        },
-                    )?,
-                });
-                read.args_writers.push(child);
-            }
-            K::META => {
-                let meta = crate::element::lower_meta_group(&child, policy)?;
-                merge_meta_group(read, meta, &child)?;
-            }
-            K::CONTENT => {
-                return Err(err(
-                    range_of(&child).0,
-                    "a nameless `::` connect merges `(args)` or `{meta}` into its owner; \
-                     `[content]` needs a name: write `::name[...]`",
-                ));
-            }
-            other => return Err(unsupported(format!("{other:?} in a nameless connect"))),
-        }
-    }
-    Ok(())
-}
-
-/// Merges `meta`, written by `writer`, into the `{meta}` group `read` already has.
-///
-/// The `key: value` pairs of the two groups merge as tuples do ([`merge_tuples`]). An entry that
-/// is not a pair (an element, a hole) has no key, so it clashes with nothing: the entries of the
-/// first group stay where they were written, and what only the second has comes after them.
-fn merge_meta_group(
-    read: &mut Groups,
-    meta: tomet_ast::MetaGroup,
-    writer: &SyntaxNode,
-) -> Result<()> {
+/// Merges `meta`, written by `writer` (a `{...}` group or a `::meta(...)`), into the `{meta}`
+/// `read` already has. The two merge as tuples do ([`merge_tuples`]).
+pub(super) fn merge_meta(read: &mut Groups, meta: Tuple, writer: &SyntaxNode) -> Result<()> {
     let merged = match read.data.meta.take() {
         None => meta,
-        Some(first) => {
-            let pairs = merge_tuples(
-                &first.as_data(),
-                &meta.as_data(),
-                &mut Vec::new(),
-                &Writers {
-                    earlier: &read.meta_writers,
-                    second: writer,
-                },
-            )?;
-            let in_first = |key: &str| first.pairs().any(|(k, _)| k == key);
-            let added: Vec<Entry> = meta
-                .0
-                .iter()
-                .filter(|entry| !matches!(entry, Entry::Pair(key, _) if in_first(key)))
-                .cloned()
-                .collect();
-            let kept = first.0.iter().map(|entry| match entry {
-                Entry::Pair(key, _) => match pairs.get(key) {
-                    Some(value) => Entry::Pair(key.clone(), value.clone()),
-                    None => entry.clone(),
-                },
-                Entry::Element(_) | Entry::Hole(_) => entry.clone(),
-            });
-            tomet_ast::MetaGroup(kept.chain(added).collect())
-        }
+        Some(first) => merge_tuples(
+            &first,
+            &meta,
+            &mut Vec::new(),
+            &Writers {
+                earlier: &read.meta_writers,
+                second: writer,
+            },
+        )?,
     };
     read.data.meta = Some(merged);
     read.meta_writers.push(writer.clone());
@@ -214,7 +141,7 @@ pub(super) fn desugar_connect(
                 "`::meta` takes `key: value` pairs: write `::meta(a: 1)`",
             ));
         }
-        merge_meta_group(read, tomet_ast::MetaGroup::from_map(args), node)?;
+        merge_meta(read, args, node)?;
     }
     Ok(true)
 }

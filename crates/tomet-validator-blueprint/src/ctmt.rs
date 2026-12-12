@@ -318,7 +318,7 @@ fn declaration_value(decl: &tomet_ast::Attribute) -> Value {
     if let Some(args) = &decl.data.args {
         Value::Tuple(args.clone())
     } else if let Some(group) = &decl.data.meta {
-        Value::Tuple(group.as_data())
+        Value::Tuple(group.clone())
     } else {
         Value::Tuple(Tuple::default())
     }

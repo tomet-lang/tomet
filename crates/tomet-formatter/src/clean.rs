@@ -97,7 +97,7 @@ pub(crate) fn collect_raw_spans(doc: &Document, out: &mut Vec<(usize, usize)>) {
     }
 
     let _ = walk(doc, &mut |node, place| {
-        if matches!(place, Place::Args | Place::PairValue) {
+        if matches!(place, Place::Args | Place::Meta) {
             return Visit::<()>::Skip;
         }
         if let Some(el) = node.element_view()

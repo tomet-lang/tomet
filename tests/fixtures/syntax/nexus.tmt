@@ -28,22 +28,17 @@
 
 =[ Connects ]
 
-A nameless connect `::{...}` or `::(...)` is the one place `{...}` stands without
-a nexus of its own: it puts data into the host it follows.
+`{...}` is the sugar of `::meta(...)`: both write the data of the host they follow.
 
-@memo(a: 1)::{ b: 2 }
+@memo(a: 1)::meta(b: 2)
 
-@memo()::(b: 2)
+@memo(a: 1)::rule(allow: (card))::meta(b: 2)
 
-@memo(a: 1)::rule(allow: (card))::{ b: 2 }
-
-- 項目 ::{ k: v }
-
-- 項目 ::(k: v)
+- 項目 ::meta(k: v)
 
 - 項目 ::rule(allow: (card))
 
-= 見出し ::{ k: v }
+= 見出し ::meta(k: v)
 
 = 見出し ::rule(allow: (card))
 

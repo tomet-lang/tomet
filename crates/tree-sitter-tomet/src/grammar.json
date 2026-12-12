@@ -287,36 +287,12 @@
                     "type": "CHOICE",
                     "members": [
                       {
-                        "type": "SEQ",
-                        "members": [
-                          {
-                            "type": "CHOICE",
-                            "members": [
-                              {
-                                "type": "TOKEN",
-                                "content": {
-                                  "type": "PREC",
-                                  "value": 1,
-                                  "content": {
-                                    "type": "STRING",
-                                    "value": "::"
-                                  }
-                                }
-                              },
-                              {
-                                "type": "BLANK"
-                              }
-                            ]
-                          },
-                          {
-                            "type": "FIELD",
-                            "name": "meta",
-                            "content": {
-                              "type": "SYMBOL",
-                              "name": "meta_group"
-                            }
-                          }
-                        ]
+                        "type": "FIELD",
+                        "name": "meta",
+                        "content": {
+                          "type": "SYMBOL",
+                          "name": "meta_group"
+                        }
                       },
                       {
                         "type": "REPEAT1",
@@ -2663,7 +2639,7 @@
               "members": [
                 {
                   "type": "SYMBOL",
-                  "name": "_element_group"
+                  "name": "_plain_group"
                 },
                 {
                   "type": "SYMBOL",
@@ -2955,51 +2931,6 @@
         {
           "type": "SYMBOL",
           "name": "meta_group"
-        }
-      ]
-    },
-    "_element_group": {
-      "type": "SEQ",
-      "members": [
-        {
-          "type": "CHOICE",
-          "members": [
-            {
-              "type": "TOKEN",
-              "content": {
-                "type": "PREC",
-                "value": 1,
-                "content": {
-                  "type": "STRING",
-                  "value": "::"
-                }
-              }
-            },
-            {
-              "type": "BLANK"
-            }
-          ]
-        },
-        {
-          "type": "CHOICE",
-          "members": [
-            {
-              "type": "SYMBOL",
-              "name": "args_group"
-            },
-            {
-              "type": "SYMBOL",
-              "name": "content_group"
-            },
-            {
-              "type": "SYMBOL",
-              "name": "pipe_content"
-            },
-            {
-              "type": "SYMBOL",
-              "name": "meta_group"
-            }
-          ]
         }
       ]
     },

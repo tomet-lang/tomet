@@ -79,7 +79,7 @@ fn matches_parts(tag: &str, data: &Data, query: &StructuralQuery) -> bool {
         let in_val = data
             .meta
             .as_ref()
-            .is_some_and(|v| tuple_contains_str(&v.as_data(), sub));
+            .is_some_and(|v| tuple_contains_str(v, sub));
         if !in_args && !in_val {
             return false;
         }

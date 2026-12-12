@@ -22,7 +22,7 @@ mod tests {
     use crate::commands::spec::{SpecTarget, spec_cmd};
     use clap::Command;
     use std::fs;
-    use tomet_ast::{Block, Document, Entry};
+    use tomet_ast::{Block, Document};
     use tomet_spec::util::{guard_triggers, inlines};
 
     fn document(root: &mut Command) -> Document {
@@ -134,16 +134,6 @@ mod tests {
                     Block::Section(s) => walk(&s.blocks, found),
                     Block::Element(el) => {
                         walk(el.content.as_deref().unwrap_or(&[]), found);
-                        if let Some(tomet_ast::MetaGroup(entries)) = &el.data.meta {
-                            for entry in entries {
-                                match entry {
-                                    Entry::Element(item) => {
-                                        walk(item.content.as_deref().unwrap_or(&[]), found);
-                                    }
-                                    Entry::Pair(..) | Entry::Hole(_) => {}
-                                }
-                            }
-                        }
                     }
                     Block::List(list) => walk_list(list, found),
                     Block::Expr(_) | Block::Hole(_) | Block::TypeSlot(_) => {}

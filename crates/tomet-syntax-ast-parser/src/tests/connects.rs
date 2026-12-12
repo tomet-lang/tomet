@@ -2,15 +2,15 @@ use super::*;
 
 #[test]
 fn section_supports_inline_colon_connection() {
-    let doc = parse_document("=[ Overview ]::{ id: intro, tag: main }\n").unwrap();
+    let doc = parse_document("=[ Overview ]::meta(id: intro, tag: main)\n").unwrap();
     match &doc.body[0] {
         Block::Section(s) => {
             assert_eq!(
                 s.data.meta,
-                Some(MetaGroup::from_map(Tuple::from_named(vec![
+                Some(Tuple::from_named(vec![
                     ("id".into(), Value::Scalar(Scalar::Text("intro".into()))),
                     ("tag".into(), Value::Scalar(Scalar::Text("main".into()))),
-                ])))
+                ]))
             );
         }
         other => panic!("expected section, got {other:?}"),
@@ -19,19 +19,19 @@ fn section_supports_inline_colon_connection() {
 
 #[test]
 fn element_supports_inline_colon_connection() {
-    let doc = parse_document("@task[ Task A ]::{ id: taskA, priority: high }\n").unwrap();
+    let doc = parse_document("@task[ Task A ]::meta(id: taskA, priority: high)\n").unwrap();
     match &doc.body[0] {
         Block::Element(el) => {
             assert_eq!(el.name, Name::bare("task"));
             assert_eq!(
                 el.data.meta,
-                Some(MetaGroup::from_map(Tuple::from_named(vec![
+                Some(Tuple::from_named(vec![
                     ("id".into(), Value::Scalar(Scalar::Text("taskA".into()))),
                     (
                         "priority".into(),
                         Value::Scalar(Scalar::Text("high".into()))
                     ),
-                ])))
+                ]))
             );
         }
         other => panic!("expected element, got {other:?}"),
@@ -40,7 +40,7 @@ fn element_supports_inline_colon_connection() {
 
 #[test]
 fn remote_id_target_element_supports_colon_connection() {
-    let doc = parse_document("@id(taskA)::{ priority: high, tag: dev }\n").unwrap();
+    let doc = parse_document("@id(taskA)::meta(priority: high, tag: dev)\n").unwrap();
     match &doc.body[0] {
         Block::Element(el) => {
             assert_eq!(el.name, Name::bare("id"));
@@ -52,13 +52,13 @@ fn remote_id_target_element_supports_colon_connection() {
             );
             assert_eq!(
                 el.data.meta,
-                Some(MetaGroup::from_map(Tuple::from_named(vec![
+                Some(Tuple::from_named(vec![
                     (
                         "priority".into(),
                         Value::Scalar(Scalar::Text("high".into()))
                     ),
                     ("tag".into(), Value::Scalar(Scalar::Text("dev".into()))),
-                ])))
+                ]))
             );
         }
         other => panic!("expected remote id element, got {other:?}"),
@@ -102,26 +102,6 @@ fn multiple_named_connects_stack_flat_not_nested() {
 }
 
 #[test]
-fn bare_colon_merge_is_unaffected_by_named_connect_support() {
-    // No name after the colon -- must take the bare-merge
-    // path, not be misread as a nameless connect.
-    let doc = parse_document("@memo(a:1)::{b:2}\n").unwrap();
-    match &doc.body[0] {
-        Block::Element(el) => {
-            assert!(el.connects.is_empty());
-            assert_eq!(
-                el.data.meta,
-                Some(MetaGroup::from_map(Tuple::from_named(vec![(
-                    "b".into(),
-                    Value::Scalar(Scalar::Int(2))
-                )])))
-            );
-        }
-        other => panic!("expected element, got {other:?}"),
-    }
-}
-
-#[test]
 fn section_supports_named_connect() {
     let doc = parse_document("=[ h ]::rule(allow: (card))\n").unwrap();
     match &doc.body[0] {
@@ -134,69 +114,42 @@ fn section_supports_named_connect() {
 }
 
 #[test]
-fn sugar_list_item_and_heading_support_a_bare_connect() {
-    // `::()`, `::{}` and the combined `::(){}` attach to a bracket-less
-    // sugar body's own owner the same way they do for a bracketed one.
-    for (src, expect_args, expect_value) in [
-        (
-            "- content ::(x: 1)\n",
-            Some(Value::Scalar(Scalar::Int(1))),
-            None,
-        ),
-        (
-            "- content ::{y: 2}\n",
-            None,
-            Some(Value::Scalar(Scalar::Int(2))),
-        ),
-        (
-            "- content ::(x: 1){y: 2}\n",
-            Some(Value::Scalar(Scalar::Int(1))),
-            Some(Value::Scalar(Scalar::Int(2))),
-        ),
-    ] {
-        let doc = parse_document(src).unwrap_or_else(|e| panic!("{src:?} failed: {e}"));
-        match &doc.body[0] {
-            Block::List(list) => {
-                let items = &list.items;
-                assert_eq!(
-                    items[0].data.args,
-                    expect_args.map(|v| Tuple::from_named(vec![("x".into(), v)])),
-                    "{src:?}"
-                );
-                assert_eq!(
-                    item_attrs(&items[0]),
-                    expect_value.map(|v| Tuple::from_named(vec![("y".into(), v)])),
-                    "{src:?}"
-                );
-                let text: String = first_para(&items[0].content)
-                    .iter()
-                    .map(|inline| match inline {
-                        Inline::Text(t) => t.value.as_str(),
-                        other => panic!("{src:?}: expected text, got {other:?}"),
-                    })
-                    .collect();
-                assert_eq!(text, "content", "{src:?}");
-            }
-            other => panic!("{src:?}: expected list, got {other:?}"),
+fn sugar_list_item_and_heading_support_a_meta_connect() {
+    // `::meta(...)` writes a bracket-less sugar body's own `{...}` the same way it does for a
+    // bracketed one.
+    let doc = parse_document("- content ::meta(y: 2)\n").unwrap();
+    match &doc.body[0] {
+        Block::List(list) => {
+            let items = &list.items;
+            assert_eq!(items[0].data.args, None);
+            assert_eq!(
+                item_attrs(&items[0]),
+                Some(Tuple::from_named(vec![(
+                    "y".into(),
+                    Value::Scalar(Scalar::Int(2))
+                )]))
+            );
+            let text: String = first_para(&items[0].content)
+                .iter()
+                .map(|inline| match inline {
+                    Inline::Text(t) => t.value.as_str(),
+                    other => panic!("expected text, got {other:?}"),
+                })
+                .collect();
+            assert_eq!(text, "content");
         }
+        other => panic!("expected list, got {other:?}"),
     }
 
-    let doc = parse_document("= title ::(x: 1){y: 2}\n").unwrap();
+    let doc = parse_document("= title ::meta(y: 2)\n").unwrap();
     match &doc.body[0] {
         Block::Section(s) => {
             assert_eq!(
-                s.data.args,
-                Some(Tuple::from_named(vec![(
-                    "x".into(),
-                    Value::Scalar(Scalar::Int(1))
-                )]))
-            );
-            assert_eq!(
                 s.data.meta,
-                Some(MetaGroup::from_map(Tuple::from_named(vec![(
+                Some(Tuple::from_named(vec![(
                     "y".into(),
                     Value::Scalar(Scalar::Int(2))
-                )])))
+                )]))
             );
             assert_eq!(s.title, vec![Inline::Text("title".into())]);
         }
@@ -237,57 +190,6 @@ fn sugar_list_item_supports_a_named_connect_matching_its_bracketed_form() {
     }
 }
 
-#[test]
-fn sugar_connect_tolerates_one_blank_line_but_not_two() {
-    // The same gap `skip_element_gap` already grants a bracketed
-    // element's own groups: a trailing connect may start on the very
-    // next line, or after exactly one blank line, but a second blank
-    // line ends the block before the connect is ever reached.
-    let doc = parse_document("- content\n::{y: 2}\n").unwrap();
-    match &doc.body[0] {
-        Block::List(list) => {
-            let items = &list.items;
-            assert_eq!(
-                item_attrs(&items[0]),
-                Some(Tuple::from_named(vec![(
-                    "y".into(),
-                    Value::Scalar(Scalar::Int(2))
-                )]))
-            );
-        }
-        other => panic!("expected list, got {other:?}"),
-    }
-    assert_eq!(doc.body.len(), 1, "no stray paragraph split off");
-
-    let doc = parse_document("- content\n\n::{y: 2}\n").unwrap();
-    match &doc.body[0] {
-        Block::List(list) => {
-            let items = &list.items;
-            assert_eq!(item_attrs(&items[0]), None);
-        }
-        other => panic!("expected list, got {other:?}"),
-    }
-    assert_eq!(
-        doc.body.len(),
-        2,
-        "two blank lines end the item before the connect"
-    );
-
-    let doc = parse_document("= title\n::{y: 2}\n").unwrap();
-    match &doc.body[0] {
-        Block::Section(s) => {
-            assert_eq!(
-                s.data.meta,
-                Some(MetaGroup::from_map(Tuple::from_named(vec![(
-                    "y".into(),
-                    Value::Scalar(Scalar::Int(2))
-                )])))
-            );
-        }
-        other => panic!("expected section, got {other:?}"),
-    }
-}
-
 // --- `::` is the connect sigil; a single `:` is only `key: value` ----------------
 
 /// The hosts of a postfix connect: an element, a section, a list item, each written the
@@ -324,22 +226,6 @@ fn a_double_colon_connect_attaches_to_every_host() {
     }
 }
 
-#[test]
-fn a_nameless_double_colon_connect_merges_into_its_owner() {
-    let doc = parse_document("=[ H ]::{ a: 1 }\n").unwrap();
-    let Block::Section(s) = &doc.body[0] else {
-        panic!("expected a section")
-    };
-    assert_eq!(
-        s.data.meta,
-        Some(MetaGroup::from_map(Tuple::from_named(vec![(
-            "a".into(),
-            Value::Scalar(Scalar::Int(1))
-        )])))
-    );
-    assert!(s.connects.is_empty());
-}
-
 /// `::id(x)` is the `#(x)` of its owner and `::meta(a: 1)` its `{a: 1}`, written out.
 #[test]
 fn id_and_meta_connects_are_the_sugars_written_out() {
@@ -368,11 +254,8 @@ fn id_and_meta_connects_are_the_sugars_written_out() {
 fn a_single_colon_connect_is_refused_and_says_what_to_write() {
     for (src, hint) in [
         ("@el(a):rule(b)\n", "`::rule(...)`, not `:rule(...)`"),
-        ("@el(a):{b: 1}\n", "`::{...}`"),
-        ("@el(a):(b: 1)\n", "`::{...}`"),
         ("=[ H ]:rule(b)\n", "`::rule(...)`"),
         ("= H :rule(b)\n", "`::rule(...)`"),
-        ("- item :{ a: 1 }\n", "`::{...}`"),
         ("- [ x ]:rule(b)\n", "`::rule(...)`"),
         ("@el(a)\n:rule(b)\n", "`::rule(...)`"),
     ] {
@@ -380,6 +263,21 @@ fn a_single_colon_connect_is_refused_and_says_what_to_write() {
         assert!(err.message.contains(hint), "{src:?}: {}", err.message);
         assert!(
             err.message.contains("`:` only separates `key: value`"),
+            "{src:?}: {}",
+            err.message
+        );
+    }
+    // Without a name there is no connect at all, with one colon or two.
+    for src in [
+        "@el(a):{b: 1}\n",
+        "@el(a):(b: 1)\n",
+        "- item :{ a: 1 }\n",
+        "@el(a)::{b: 1}\n",
+        "- item ::{ a: 1 }\n",
+    ] {
+        let err = parse_document(src).unwrap_err();
+        assert!(
+            err.message.contains("a connect has a name"),
             "{src:?}: {}",
             err.message
         );

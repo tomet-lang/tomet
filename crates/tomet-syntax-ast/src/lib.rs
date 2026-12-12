@@ -56,7 +56,7 @@
 //!   | mandatory.
 //!   | [`ListItem::as_element_view`] gives a zero-copy [`ElementView`] of the element a `-@name(...)`
 //!   | item is.
-//!   | What nodes share is [`Data`] (`(args)` and the `{...}` [`MetaGroup`]), and their body groups can
+//!   | What nodes share is [`Data`] (`(args)` and the `{...}` of their `::meta`), and their body groups can
 //!   | be inspected uniformly via [`BodyView`]; `[content]` and `#(id)` stay on the roles that take them.
 //! - (Clear Crate Boundaries)
 //!   | Semantics: Classification of element meanings (links, `::meta`, `::config`) lives in `tomet-semantics`.
@@ -83,8 +83,7 @@ pub use document::{
 };
 pub use expr::{BinaryOp, Expr, ExprKind, ExprSpelling, Expression, TypeSlot};
 pub use nexus::{
-    Attribute, BodyView, Connect, Data, Element, ElementView, Entry, Hole, Id, MetaGroup, Name,
-    Placement,
+    Attribute, BodyView, Connect, Data, Element, ElementView, Hole, Id, Name, Placement,
 };
 pub use plain::{NotPlain, NotPlainReason, PlainValue};
 pub use value::{DuplicateKey, EntryKey, Tuple, TupleEntry, Value};

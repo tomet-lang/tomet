@@ -7,17 +7,13 @@
 use crate::error::{Error, Result};
 use crate::expr::unescape;
 use crate::lower::error_node::lower_error;
-use crate::lower::groups::{lower_content, lower_embedded};
+use crate::lower::groups::lower_content;
 use crate::lower::nexus::{LoweredSlot, lower_element_with, lower_slot, slot_of};
 use tomet_ast::cotomet::NotDataReason;
-use tomet_ast::{
-    Attribute, Block, Connect, Data, Entry, EntryKey, Id, MetaGroup, Placement, Tuple, TupleEntry,
-    Value,
-};
+use tomet_ast::{Attribute, Block, Connect, Data, EntryKey, Id, Tuple, TupleEntry, Value};
 use tomet_cst::{
     AstNode, CstSlot, CstSlotMark, SyntaxElement, SyntaxKind as K, SyntaxNode, SyntaxToken,
 };
-use tomet_tree::ElementExt;
 
 /// Controls which AST value forms are admitted while lowering `(args)`,
 /// `{meta}`, and cotomet roots/scopes.
@@ -70,9 +66,8 @@ pub(crate) struct Groups {
     pub content: Option<Vec<Block>>,
     pub id: Option<Id>,
     pub connects: Vec<Connect>,
-    /// The nodes that wrote `data.args` and `data.meta` so far, in the order they were read:
-    /// what a later nameless connect clashes with, when it writes an entry a second time.
-    pub args_writers: Vec<SyntaxNode>,
+    /// The nodes that wrote `data.meta` so far (`{...}` groups and `::meta(...)`), in the order
+    /// they were read: what a later one clashes with, when it writes an entry a second time.
     pub meta_writers: Vec<SyntaxNode>,
 }
 
@@ -224,13 +219,11 @@ pub(crate) fn lower_hash_id(node: &SyntaxNode) -> Result<Id> {
     Ok(Id(trimmed.to_string()))
 }
 
-/// Lowers a `{...}` metadata group (`META`) into a [`MetaGroup`].
-pub(crate) fn lower_meta_group(node: &SyntaxNode, policy: DataPolicy) -> Result<MetaGroup> {
-    enum GroupSlot {
-        Pair(String),
-        Other(Entry),
-    }
-
+/// Lowers a `{...}` group (`META`) into the tuple of its `key: value` pairs.
+///
+/// `{...}` is the sugar of `::meta(...)` (a hole's `{options}` is read the same way), and holds
+/// what `::meta(...)` takes: `key: value` pairs and scopes, nothing without a name.
+pub(crate) fn lower_meta_group(node: &SyntaxNode, policy: DataPolicy) -> Result<Tuple> {
     let closed = node.children_with_tokens().any(|e| e.kind() == K::R_BRACE);
     let entry_children: Vec<SyntaxNode> = node
         .children()
@@ -244,24 +237,13 @@ pub(crate) fn lower_meta_group(node: &SyntaxNode, policy: DataPolicy) -> Result<
 
     let mut scope = ScopeBuilder::new();
     let mut path_prefix = Vec::new();
-    let mut slots: Vec<GroupSlot> = Vec::new();
-    let push_pair_slot = |slots: &mut Vec<GroupSlot>, first_seg: String| {
-        if !slots
-            .iter()
-            .any(|s| matches!(s, GroupSlot::Pair(existing) if existing == &first_seg))
-        {
-            slots.push(GroupSlot::Pair(first_seg));
-        }
-    };
-
     for (i, child) in entry_children.iter().enumerate() {
         match child.kind() {
             K::ERROR => return Err(lower_error(child)),
             K::NAMED_ENTRY => {
                 let (path, value, offset) = lower_map_entry_path(child, false, policy)?;
-                let first_seg = match &path {
-                    Some(EntryPath::Single(EntryKey::Name(key))) => key.clone(),
-                    Some(EntryPath::Segments(segs)) => segs[0].clone(),
+                match &path {
+                    Some(EntryPath::Single(EntryKey::Name(_)) | EntryPath::Segments(_)) => {}
                     Some(EntryPath::Single(EntryKey::TypeSlot(_))) => {
                         return Err(err(
                             offset,
@@ -269,100 +251,25 @@ pub(crate) fn lower_meta_group(node: &SyntaxNode, policy: DataPolicy) -> Result<
                              write it in '(args)' instead",
                         ));
                     }
-                    None => {
-                        return Err(err(
-                            offset,
-                            "a '{...}' group holds 'key: value' entries or elements; \
-                             write a bare value in '(args)' instead",
-                        ));
-                    }
-                };
+                    None => return Err(err(offset, META_TAKES_PAIRS)),
+                }
                 scope.insert_path(&mut path_prefix, path, value, offset, true)?;
-                push_pair_slot(&mut slots, first_seg);
             }
             K::SCOPE => {
-                let first_seg =
-                    lower_scope_entry(child, &mut scope, &mut path_prefix, true, false, policy)?;
-                push_pair_slot(&mut slots, first_seg);
+                lower_scope_entry(child, &mut scope, &mut path_prefix, true, false, policy)?;
             }
             K::POSITIONAL_ENTRY => {
-                let first_non_trivia = child.children_with_tokens().find(|e| !e.kind().is_trivia());
-                match first_non_trivia {
-                    Some(SyntaxElement::Node(n)) if n.kind() == K::ARGS => {
-                        let offset = usize::from(child.text_range().start());
-                        return Err(err(
-                            offset,
-                            "a '{...}' group takes no nameless entry: write a named element, '@name(...)[...]', as an entry",
-                        ));
-                    }
-                    Some(SyntaxElement::Node(n)) if n.kind() == K::EXPR => {
-                        if let Some(msg) = policy.expr_error() {
-                            return Err(err(usize::from(n.text_range().start()), msg));
-                        }
-                        let offset = usize::from(child.text_range().start());
-                        return Err(err(
-                            offset,
-                            "a '{...}' group holds 'key: value' entries or elements; \
-                             write a bare value in '(args)' instead",
-                        ));
-                    }
-                    Some(SyntaxElement::Node(n))
-                        if matches!(n.kind(), K::INLINE_NEXUS | K::BLOCK_NEXUS) =>
-                    {
-                        let n_end = usize::from(n.text_range().end());
-                        let mut trailing = child
-                            .children_with_tokens()
-                            .skip_while(|e| usize::from(e.text_range().start()) < n_end);
-                        if let Some(t) = trailing.find(|e| !e.kind().is_trivia()) {
-                            let pos = usize::from(t.text_range().start());
-                            return Err(err(pos, "expected a value"));
-                        }
-                        let block = is_block_placed_in_group(&n);
-                        let (value, _) = lower_embedded(&n, policy)?;
-                        let entry = match value {
-                            Value::Hole(mut hole) => {
-                                if policy.rejects_non_data() {
-                                    return Err(err(
-                                        hole.span.start,
-                                        NotDataReason::Hole.describe(),
-                                    ));
-                                }
-                                if block {
-                                    hole.placement = Placement::Block;
-                                }
-                                Entry::Hole(*hole)
-                            }
-                            Value::Element(element) => Entry::Element(if block {
-                                (*element).with_placement(Placement::Block)
-                            } else {
-                                *element
-                            }),
-                            // A type slot is a value, and a `{...}` group holds entries.
-                            Value::TypeSlot(slot) => {
-                                return Err(err(
-                                    slot.span.start,
-                                    if policy.rejects_non_data() {
-                                        NotDataReason::TypeSlot.describe()
-                                    } else {
-                                        "a '{...}' group holds 'key: value' entries or elements, \
-                                         not a type slot; write it as the value of a key \
-                                         (`key: <$type>`) or in '(args)'"
-                                    },
-                                ));
-                            }
-                            _ => unreachable!("lower_embedded of an element node"),
-                        };
-                        slots.push(GroupSlot::Other(entry));
-                    }
-                    _ => {
-                        let offset = usize::from(child.text_range().start());
-                        return Err(err(
-                            offset,
-                            "a '{...}' group holds 'key: value' entries or elements; \
-                             write a bare value in '(args)' instead",
-                        ));
-                    }
+                if let Some(SyntaxElement::Node(n)) =
+                    child.children_with_tokens().find(|e| !e.kind().is_trivia())
+                    && n.kind() == K::EXPR
+                    && let Some(msg) = policy.expr_error()
+                {
+                    return Err(err(usize::from(n.text_range().start()), msg));
                 }
+                return Err(err(
+                    usize::from(child.text_range().start()),
+                    META_TAKES_PAIRS,
+                ));
             }
             _ => {}
         }
@@ -378,22 +285,20 @@ pub(crate) fn lower_meta_group(node: &SyntaxNode, policy: DataPolicy) -> Result<
         ));
     }
 
-    let mut pairs: std::collections::HashMap<String, Value> =
-        scope.into_named_values().into_iter().collect();
-    let entries = slots
-        .into_iter()
-        .map(|slot| match slot {
-            GroupSlot::Pair(name) => {
-                let value = pairs
-                    .remove(&name)
-                    .expect("ScopeBuilder recorded every Pair key");
-                Entry::Pair(name, value)
-            }
-            GroupSlot::Other(entry) => entry,
-        })
-        .collect();
-    Ok(MetaGroup(entries))
+    let meta = scope.finish(None);
+    if !meta.has_no_unnamed() {
+        // `{0: x}`: a key written as a position is a position, and `::meta(...)` takes no position.
+        return Err(err(
+            usize::from(node.text_range().start()),
+            META_TAKES_PAIRS,
+        ));
+    }
+    Ok(meta)
 }
+
+/// What a `{...}` group says when it is given something without a name.
+const META_TAKES_PAIRS: &str = "a '{...}' group holds 'key: value' pairs only: \
+     give an element or a value a key (`key: @name(...)`), or write it in '(args)'";
 
 /// Lowers a root value node from `parse_cst_value` into a single [`Value`].
 ///
@@ -715,22 +620,6 @@ impl ScopeBuilder {
             Some(s) => tuple.with_span(s),
             None => tuple,
         }
-    }
-
-    fn into_named_values(self) -> Vec<(String, Value)> {
-        self.entries
-            .into_iter()
-            .map(|(key, slot)| {
-                let Some(EntryKey::Name(name)) = key else {
-                    unreachable!("lower_value_group ScopeBuilder holds only named entries")
-                };
-                let value = match slot {
-                    SlotValue::Value { value } => value,
-                    SlotValue::Scope { builder, span } => Value::Tuple(builder.finish(span)),
-                };
-                (name, value)
-            })
-            .collect()
     }
 }
 
@@ -1353,46 +1242,6 @@ pub(crate) fn unescape_quoted_string(text: &str, offset: usize) -> Result<String
         return Err(err(offset, "unterminated string"));
     }
     Ok(out)
-}
-
-/// Whether an element inside a `{...}` group stands as a block on its own line.
-fn is_block_placed_in_group(node: &SyntaxNode) -> bool {
-    let mut at_start = false;
-    let mut cur = node.first_token().and_then(|t| t.prev_token());
-    loop {
-        match cur {
-            Some(t) if t.kind() == K::WHITESPACE => cur = t.prev_token(),
-            Some(t) if t.kind() == K::NEWLINE => {
-                at_start = true;
-                break;
-            }
-            None => {
-                at_start = true;
-                break;
-            }
-            _ => break,
-        }
-    }
-    if !at_start {
-        return false;
-    }
-    let mut ends_line = false;
-    let mut cur = node.last_token().and_then(|t| t.next_token());
-    loop {
-        match cur {
-            Some(t) if t.kind() == K::WHITESPACE || t.kind() == K::COMMENT => cur = t.next_token(),
-            Some(t) if t.kind() == K::NEWLINE => {
-                ends_line = true;
-                break;
-            }
-            None => {
-                ends_line = true;
-                break;
-            }
-            _ => break,
-        }
-    }
-    ends_line
 }
 
 pub fn resolve_call(name: &str, args: Tuple) -> std::result::Result<Value, String> {

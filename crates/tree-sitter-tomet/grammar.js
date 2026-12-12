@@ -145,10 +145,7 @@ module.exports = grammar({
             seq(
               optional($._blank_gap),
               choice(
-                seq(
-                  optional(token(prec(1, "::"))),
-                  field("meta", $.meta_group),
-                ),
+                field("meta", $.meta_group),
                 repeat1($.connect),
               ),
             ),
@@ -424,14 +421,14 @@ module.exports = grammar({
     // same as the other excluded characters -- it has no syntax at
     // all on its own, only `#(` does.
     // `:` is excluded for the same longest-match reason as the rest of
-    // this list: `::name(...)` (`connect`) and the bare `::(`/`::{` merge
-    // both start with a two-character `"::"` token, but right after
+    // this list: `::name(...)` (`connect`) starts with a two-character
+    // `"::"` token, but right after
     // an element, `text`'s regex is free to keep matching straight
     // through a `:` into whatever ordinary words follow it (`::as`,
     // `::rule`, ...) -- unlike the *bracket* characters above, `:` has
     // no excluded character stopping that run early, so without this,
-    // the longer `text` match always won and no `::name(...)` (or even
-    // a bare `::{`/`::(` right after certain groups) was ever reachable.
+    // the longer `text` match always won and no `::name(...)` was ever
+    // reachable.
     // A bare `:` with nothing to attach to falls back to `punctuation`,
     // same as the other excluded characters.
     // `<` is excluded for the same longest-match reason: a slot (`label`, `hole`) opens with it
@@ -696,9 +693,8 @@ module.exports = grammar({
     // One sigil, whatever the element's placement. `#` and `<T>` were
     // both tried here and both carried no information as a *second
     // sigil*; `#(id)` isn't one either -- it's a slot on the one `@`
-    // element, same family as `_element_group`, just read as a
-    // sibling choice here rather than folded into it (an id must not
-    // take the `:` prefix a bare merge/connect does). Whether an
+    // element, same family as `_plain_group`, just read as a
+    // sibling choice here rather than folded into it. Whether an
     // element stands as a block or belongs to running text is decided
     // by position (does it occupy its own line), which is a question
     // for `tomet-parser`, not for syntax highlighting -- so this
@@ -771,7 +767,7 @@ module.exports = grammar({
         ),
       ),
     // `prec.right(3, ...)` wraps the *whole* rule (not just the trailing
-    // `repeat($._element_group)`, unlike an earlier revision) --
+    // `repeat($._plain_group)`, unlike an earlier revision) --
     // `ordered_list_item`/`unordered_list_item`'s own trailing `{attrs}`
     // (added alongside `list_marker` above) and an element's own
     // trailing value group are genuinely ambiguous with one token of
@@ -802,9 +798,8 @@ module.exports = grammar({
     // (`@name{...}(...)`) as in the real parser. `tomet-parser`'s
     // `tomet-syntax-cst-parser` doc has the same rule in prose.
     //
-    // Two shapes are exempt, both of the *inline* `@name` alone and neither a
-    // nexus error in the real parser: no group at all is prose, and a nameless
-    // `::{...}` / `::(...)` connect is a plain group. This rule is the
+    // One shape is exempt, the *inline* `@name` alone, which is not a nexus
+    // error in the real parser: with no group at all it is prose. This rule is the
     // only place the grammar says "primary first"; the three element-shaped
     // rules call it instead of repeating the groups.
     //
@@ -819,7 +814,7 @@ module.exports = grammar({
         seq(
           repeat(choice($.meta_group, $.id_group)),
           $._primary_group,
-          repeat(choice($._element_group, $.connect, $.id_group)),
+          repeat(choice($._plain_group, $.connect, $.id_group)),
         ),
       ),
     // The groups that make a nexus: `(args)`, `[content]`, and the `|` run
@@ -912,38 +907,11 @@ module.exports = grammar({
     // lone newline can't be told apart from "no content_group at all" with
     // only one token of lookahead.
     bare_element: ($) => seq($.args_group, optional($.content_group)),
-    // A group opener with no leading `:` at all -- what a connect's
-    // own body may take (see `connect`, below). Not the same list as
-    // `_element_group`'s (just below) because a connect's own groups
-    // permit neither spelling of a leading `:` (matching
-    // `parse_groups(cur, &mut connect_el, false)` in the real parser:
-    // `allow_colon_connect` gates the *whole* colon-anything branch,
-    // bare merge included, not just the named-connect check inside
-    // it).
+    // A group of a nexus or of a connect: `(args)`, `[content]`, a `|` run or `{meta}`, with no
+    // leading `:`. A connect always has a name (`connect`, below); there is no `::` before a
+    // bare group.
     _plain_group: ($) =>
       choice($.args_group, $.content_group, $.pipe_content, $.meta_group),
-    // The original, unchanged bare-merge/plain-group form -- kept
-    // exactly as it was (a flat `seq`, not nested inside a further
-    // `choice`) because `inline_element`'s own `prec.right(3, ...)`
-    // was tuned against this exact shape; wrapping it changed which
-    // LALR states got merged and silently broke the bare `::{...}`/
-    // `::(...)` merge even after a preceding group (verified: it did,
-    // empirically, during this feature's own development -- see
-    // `.agents/tasks/rule-connect-mvp.md`). `connect` (below) is
-    // therefore added as a *sibling* choice at each `repeat(...)`
-    // call site instead of being folded into this rule.
-    // `token(prec(1, "::"))`, not a bare `"::"`: the same reason
-    // `args_group`'s opening `(` is wrapped the same way -- `:` is
-    // now excluded from `text` (see that rule's comment) so it can
-    // start a group/connect at all, but `punctuation` accepts a bare
-    // `:` too (as the fallback for one with nothing to attach to),
-    // an equal-length match this token must outrank or lose every
-    // tie to it.
-    _element_group: ($) =>
-      seq(
-        optional(token(prec(1, "::"))),
-        choice($.args_group, $.content_group, $.pipe_content, $.meta_group),
-      ),
     // `::name(...)` -- one member of a closed family attached after an
     // element (`@x(...)::as(y)::rule(...)`), e.g. `::rule(allow:(card))`.
     // Structurally an element in its own right (its own `args`/
@@ -953,9 +921,9 @@ module.exports = grammar({
     // reason.
     //
     // Takes `repeat(choice($._plain_group, $.id_group))`, not
-    // `repeat(choice($._element_group, $.connect))`: a connect must
-    // not itself swallow a *sibling* connect, nor a bare merge of its
-    // own (both would need a `:` that `_plain_group` never matches),
+    // `repeat(choice($._plain_group, $.connect))`: a connect must
+    // not itself swallow a *sibling* connect (it would need a `:` that
+    // `_plain_group` never matches),
     // so this repeat naturally stops right before the next `:`,
     // leaving it for whichever *outer* rule holds the sibling
     // `repeat(...)` to pick up. `id_group` is included alongside it

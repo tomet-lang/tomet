@@ -1,8 +1,7 @@
 //! Extension traits, property helpers, and constructors for [`tomet_ast::Element`], [`tomet_ast::Attribute`] and [`tomet_ast::Data`].
 
 use tomet_ast::{
-    Attribute, Block, Connect, Data, Element, Id, List, ListItem, MetaGroup, Name, Placement,
-    Tuple, Value,
+    Attribute, Block, Connect, Data, Element, Id, List, ListItem, Name, Placement, Tuple, Value,
 };
 use tomet_span::Span;
 
@@ -21,7 +20,7 @@ pub trait ElementExt {
     fn with_content(self, content: Vec<Block>) -> Self;
 
     /// Consumes `self` and sets its `meta`.
-    fn with_meta(self, meta: MetaGroup) -> Self;
+    fn with_meta(self, meta: Tuple) -> Self;
 
     /// Consumes `self` and sets its `id`.
     fn with_id(self, id: Id) -> Self;
@@ -53,7 +52,7 @@ impl ElementExt for Element {
         self
     }
 
-    fn with_meta(mut self, meta: MetaGroup) -> Self {
+    fn with_meta(mut self, meta: Tuple) -> Self {
         self.data.meta = Some(meta);
         self
     }
@@ -80,10 +79,8 @@ pub trait DataExt {
     /// Mutable writable attrs slot on `el.args`.
     ///
     /// Unlike [`DataExt::attrs_view`] this does not fall back to the
-    /// meta group: a meta group is a list of [`tomet_ast::Entry`] items, not a
-    /// `Tuple`, so there is no single `&mut Tuple` to hand out for it. Use
-    /// [`DataExt::set_prop`] or `MetaGroup`'s own pair accessors to
-    /// write into a meta group.
+    /// meta group: `(args)` and `{meta}` are two tuples, and there is no single `&mut Tuple`
+    /// for both. Use [`DataExt::set_prop`] to write wherever the key already is.
     fn attrs_mut(&mut self) -> Option<&mut Tuple>;
 
     /// Returns a reference to the property value for `key`, checking `{meta}` first, then `(args)`.
@@ -116,7 +113,7 @@ pub trait DataExt {
 
 impl DataExt for Data {
     fn attrs_view(&self) -> Option<Tuple> {
-        let meta_tuple = self.meta.as_ref().map(MetaGroup::as_data);
+        let meta_tuple = self.meta.clone();
         match (&self.args, meta_tuple) {
             (Some(args), Some(meta_entries)) => {
                 let mut merged = args.clone();
@@ -180,8 +177,8 @@ impl DataExt for Data {
             *val = new_val;
             return;
         }
-        if let Some(meta @ MetaGroup(_)) = &mut self.meta {
-            meta.push_pair(key, new_val);
+        if let Some(meta) = &mut self.meta {
+            meta.set(key, new_val);
         } else if let Some(args) = &mut self.args {
             args.set(key, new_val);
         } else {
@@ -196,12 +193,7 @@ impl DataExt for Data {
             changed |= args.rename(old_key, new_key).unwrap_or(false);
         }
         if let Some(meta) = &mut self.meta {
-            for (k, _) in meta.pairs_mut() {
-                if k == old_key {
-                    *k = new_key.to_string();
-                    changed = true;
-                }
-            }
+            changed |= meta.rename(old_key, new_key).unwrap_or(false);
         }
         changed
     }
@@ -217,7 +209,7 @@ impl DataExt for Data {
             }
         }
         if let Some(meta) = &mut self.meta {
-            for (k, val) in meta.pairs_mut() {
+            for (k, val) in meta.named_mut() {
                 if k == target_key {
                     *val = new_val.clone();
                     changed = true;
@@ -316,10 +308,7 @@ pub fn list_item(
 ) -> ListItem {
     ListItem {
         name,
-        data: Data {
-            args,
-            meta: attrs.map(MetaGroup::from_map),
-        },
+        data: Data { args, meta: attrs },
         content,
         id,
         connects,

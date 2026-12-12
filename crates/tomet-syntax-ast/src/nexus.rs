@@ -1,7 +1,7 @@
 //! The nexuses and what they carry: the [`Element`] (`@name`), the [`Attribute`] and [`Connect`] (`::name`) and the [`Hole`],
-//! the [`Data`] and [`MetaGroup`]s they share, and the [`Name`], [`Id`] and [`Placement`] they hold.
+//! the [`Data`] they share, and the [`Name`], [`Id`] and [`Placement`] they hold.
 
-use crate::{Block, Tuple, Value};
+use crate::{Block, Tuple};
 use serde::{Deserialize, Serialize};
 use std::fmt;
 use tomet_span::Span;
@@ -148,8 +148,8 @@ impl Attribute {
 /// optional (`<?>` and `<?(n)>` have none); and it takes no `::connect`. A box that does not close
 /// or does not fit is text, so ordinary prose such as `本当に?(はい)` or `a < b` is never a hole.
 ///
-/// A hole sits where an element sits, so it is a variant of [`Block`], [`Inline`](crate::Inline), [`Entry`]
-/// and [`Value`], in the same tree a document is: a pattern is written in, and printed as,
+/// A hole sits where an element sits, so it is a variant of [`Block`], [`Inline`](crate::Inline)
+/// and [`Value`](crate::Value), in the same tree a document is: a pattern is written in, and printed as,
 /// ordinary tomet, and `parse_document` reads one like any other construct.
 ///
 /// The matcher is not an element name: `<?meta>` is not the `meta` element. What a matcher
@@ -204,6 +204,9 @@ impl Connect {
 /// The data a node carries: its `(args)` tuple and its `{meta}` group, each
 /// optional and at most one of each.
 ///
+/// `{meta}` is the sugar of the node's `::meta(...)`, and holds what `::meta(...)` takes: `key: value`
+/// pairs only, so `meta` is a tuple with no unnamed entry. (A hole's `{options}` is held here too.)
+///
 /// Every node that takes either holds them as a `Data`, so what reads them
 /// (the walkers, the printer, `merge_values`) is written once for all of
 /// them. `[content]` and `#(id)` are not in here on purpose: they differ in
@@ -212,7 +215,7 @@ impl Connect {
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Data {
     pub args: Option<Tuple>,
-    pub meta: Option<MetaGroup>,
+    pub meta: Option<Tuple>,
 }
 
 /// An `@name(args)[content]{value}` element.
@@ -308,8 +311,8 @@ impl<'a> ElementView<'a> {
         self.data.args.as_ref()
     }
 
-    /// The `{meta}` group entries.
-    pub fn meta(&self) -> Option<&'a MetaGroup> {
+    /// The `{meta}` group: the `key: value` pairs of the node's `::meta(...)`.
+    pub fn meta(&self) -> Option<&'a Tuple> {
         self.data.meta.as_ref()
     }
 
@@ -360,112 +363,16 @@ impl<'a> BodyView<'a> {
         self.data.args.as_ref()
     }
 
-    /// The `{meta}` group entries.
-    pub fn meta(&self) -> Option<&'a MetaGroup> {
+    /// The `{meta}` group: the `key: value` pairs of the node's `::meta(...)`.
+    pub fn meta(&self) -> Option<&'a Tuple> {
         self.data.meta.as_ref()
-    }
-}
-
-/// One entry inside a node's `{meta}` group: either a `key: value`
-/// pair or a nested element.
-///
-/// `Pair` is a named entry (`key: value`), which lets the data view be
-/// rebuilt as a [`Tuple`] from a meta group without copying any other structure.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-pub enum Entry {
-    Pair(String, Value),
-    /// A named entry, `@name(...)`.
-    Element(Element),
-    /// A `<?matcher(...)>` hole standing as an entry. See [`Hole`].
-    Hole(Hole),
-}
-
-/// The entries of a `{...}` meta group, in source order.
-///
-/// `{...}` is always data: it parses uniformly into [`Entry`] items in
-/// source order, whatever the element is called. "Is this a data group or a
-/// list of children?" is not a parse-time branch -- it is a view
-/// computed downstream in `tomet-semantics`, which is what lets the parser
-/// build the tree without consulting any element vocabulary.
-///
-/// A meta group holds a source-order sequence of entries
-/// and provides named-entry operations exclusively for [`Entry::Pair`] entries.
-/// Non-pair entries ([`Entry::Element`], [`Entry::Hole`]) are
-/// handled directly by callers through exhaustive pattern matching.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-pub struct MetaGroup(pub Vec<Entry>);
-
-impl MetaGroup {
-    /// Builds a meta group from the named entries of `tuple`.
-    pub fn from_map(tuple: Tuple) -> Self {
-        MetaGroup(tuple.into_named().map(|(k, v)| Entry::Pair(k, v)).collect())
-    }
-
-    /// The data view: this meta group's `key: value` pairs, in source order,
-    /// as a [`Tuple`]. Non-pair entries are skipped.
-    pub fn as_data(&self) -> Tuple {
-        let MetaGroup(entries) = self;
-        Tuple::from_named(entries.iter().filter_map(|e| match e {
-            Entry::Pair(k, v) => Some((k.clone(), v.clone())),
-            Entry::Element(_) | Entry::Hole(_) => None,
-        }))
-    }
-
-    /// This meta group's `key: value` pairs, in source order.
-    pub fn pairs(&self) -> impl Iterator<Item = (&String, &Value)> {
-        let MetaGroup(entries) = self;
-        entries.iter().filter_map(|e| match e {
-            Entry::Pair(k, v) => Some((k, v)),
-            Entry::Element(_) | Entry::Hole(_) => None,
-        })
-    }
-
-    /// Mutable counterpart of [`MetaGroup::pairs`].
-    pub fn pairs_mut(&mut self) -> impl Iterator<Item = (&mut String, &mut Value)> {
-        let MetaGroup(entries) = self;
-        entries.iter_mut().filter_map(|e| match e {
-            Entry::Pair(k, v) => Some((k, v)),
-            Entry::Element(_) | Entry::Hole(_) => None,
-        })
-    }
-
-    /// The value bound to `key`, if this meta group has such a pair.
-    pub fn get(&self, key: &str) -> Option<&Value> {
-        self.pairs().find(|(k, _)| *k == key).map(|(_, v)| v)
-    }
-
-    /// Mutable counterpart of [`MetaGroup::get`].
-    pub fn get_mut(&mut self, key: &str) -> Option<&mut Value> {
-        self.pairs_mut().find(|(k, _)| *k == key).map(|(_, v)| v)
-    }
-
-    /// Appends a `key: value` pair.
-    pub fn push_pair(&mut self, key: impl Into<String>, value: Value) {
-        let MetaGroup(entries) = self;
-        entries.push(Entry::Pair(key.into(), value));
-    }
-
-    /// Removes the first pair bound to `key` and returns its value.
-    pub fn remove(&mut self, key: &str) -> Option<Value> {
-        let MetaGroup(entries) = self;
-        let idx = entries
-            .iter()
-            .position(|e| matches!(e, Entry::Pair(k, _) if k == key))?;
-        match entries.remove(idx) {
-            Entry::Pair(_, v) => Some(v),
-            Entry::Element(_) | Entry::Hole(_) => {
-                unreachable!("position matched a Pair")
-            }
-        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Inline, ListItem, Paragraph, Text};
+    use crate::{Inline, ListItem, Paragraph, Text, Value};
 
     #[test]
     fn test_element_view_and_list_item_as_element_view() {
@@ -473,10 +380,10 @@ mod tests {
         let args_tuple = Tuple::from_unnamed([Value::Scalar(tomet_scalar::Scalar::Int(42))]);
         let data = Data {
             args: Some(args_tuple.clone()),
-            meta: Some(MetaGroup::from_map(Tuple::from_named([(
+            meta: Some(Tuple::from_named([(
                 "key".to_string(),
                 Value::Scalar(tomet_scalar::Scalar::Text("val".to_string())),
-            )]))),
+            )])),
         };
         let content_blocks = vec![Block::Paragraph(Paragraph::new(
             vec![Inline::Text(Text::new("hello", Span::dummy()))],

@@ -5,7 +5,7 @@
 //! below are exact: a walker that starts to miss a position, or to reach a new
 //! one, fails here. Where two walkers differ, the comment says which is meant.
 
-use tomet_ast::{Block, Document, Entry, Inline, Value};
+use tomet_ast::{Block, Document, Inline, Value};
 use tomet_tree::*;
 
 const SRC: &str = "\
@@ -21,7 +21,7 @@ text @s_para_inline[x] more
 
 text <?(h2)>[@s_hole_inline_content()]
 
-@s_host(a: @s_args(), b: [@s_args_blocks()], c: (@s_seq())){ d: @s_pair(), @s_entry(id){} }[ @s_content(x: @s_nested_args())[ @s_deep()#(i_deep) ] ]#(i_host)::rule(allow: (@s_connect()))
+@s_host(a: @s_args(), b: [@s_args_blocks()], c: (@s_seq())){ d: @s_pair() }[ @s_content(x: @s_nested_args())[ @s_deep()#(i_deep) ] ]#(i_host)::rule(allow: (@s_connect()))
 
 =[ title @s_title() ]{ k: @s_sec_data() }#(i_sec)::rule(allow: (@s_sec_connect()))
 
@@ -49,7 +49,7 @@ fn names(f: impl FnOnce(&mut Vec<String>)) -> Vec<String> {
 /// The positions an element sits in, in the order the element walkers meet them: a node's
 /// `(args)`, `{value}`, `[content]`. Not reached on purpose: a `::connect` (metadata about its
 /// owner, not a part of the document: see `descendants`).
-const ELEMENT_WALK: [&str; 20] = [
+const ELEMENT_WALK: [&str; 19] = [
     "s_decl_value",
     "s_decl_args",
     "s_para_inline",
@@ -61,7 +61,6 @@ const ELEMENT_WALK: [&str; 20] = [
     "s_args_blocks",
     "s_seq",
     "s_pair",
-    "s_entry",
     "s_content",
     "s_nested_args",
     "s_deep",
@@ -94,9 +93,9 @@ fn for_each_node_reaches_the_connects_too() {
     let doc = doc();
     let got = names(|v| {
         for_each_node(&doc, |n| match n {
-            Node::Block(Block::Element(el))
-            | Node::Inline(Inline::Element(el))
-            | Node::Entry(Entry::Element(el)) => v.extend(sentinel(el)),
+            Node::Block(Block::Element(el)) | Node::Inline(Inline::Element(el)) => {
+                v.extend(sentinel(el))
+            }
             Node::Value(Value::Element(el)) => v.extend(sentinel(el)),
             _ => {}
         })
@@ -115,7 +114,6 @@ fn for_each_node_reaches_the_connects_too() {
             "s_args_blocks",
             "s_seq",
             "s_pair",
-            "s_entry",
             "s_content",
             "s_nested_args",
             "s_deep",
@@ -158,7 +156,7 @@ fn for_each_inline_reaches_the_inline_elements_and_holes_the_element_walkers_do(
 }
 
 #[test]
-fn descendants_are_the_entries_and_the_content_not_the_args_nor_a_pairs_value() {
+fn descendants_are_the_content_not_the_args_nor_the_meta() {
     // `s_args` and `s_seq` sit in `(args)`, `s_pair` is the value of a `key: value` entry, and
     // `s_nested_args` sits in the `(args)` of a nested element. A descendant walk leaves all of
     // them out, at every depth, not only the starting element's own `(args)`.
@@ -180,11 +178,8 @@ fn descendants_are_the_entries_and_the_content_not_the_args_nor_a_pairs_value() 
     assert_eq!(
         got,
         [
-            (
-                false,
-                vec!["s_entry".to_string(), "s_content".into(), "s_deep".into()]
-            ),
-            (true, vec!["s_entry".to_string(), "s_content".into()]),
+            (false, vec!["s_content".to_string(), "s_deep".into()]),
+            (true, vec!["s_content".to_string()]),
         ]
     );
 }

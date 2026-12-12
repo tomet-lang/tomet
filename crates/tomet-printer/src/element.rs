@@ -1,8 +1,8 @@
 //! Rendering elements, values, args, and connects.
 
 use tomet_ast::{
-    Attribute, Block, Connect, Data, ElementView, Entry, Expr, ExprKind, Expression, Hole,
-    MetaGroup, Placement, TypeSlot, Value,
+    Attribute, Block, Connect, Data, ElementView, Expr, ExprKind, Expression, Hole, Placement,
+    Tuple, TypeSlot, Value,
 };
 use tomet_config::PrinterConfig;
 use tomet_spelling::{is_name, key_text};
@@ -252,9 +252,8 @@ fn render_groups(
 }
 
 /// Renders an element's value: a `{...}` group.
-pub(crate) fn render_element_value(value: &MetaGroup, config: &PrinterConfig) -> String {
-    let MetaGroup(entries) = value;
-    format!("{{{}}}", render_group_entries(entries, config))
+pub(crate) fn render_element_value(value: &Tuple, config: &PrinterConfig) -> String {
+    format!("{{{}}}", render_group_entries(value, config))
 }
 
 /// Renders an interpolation in its canonical spelling: `$callee(args)`, `$(ref)` or `{$ expr }`,
@@ -288,47 +287,28 @@ fn callee_name(callee: &Expr) -> Option<String> {
     }
 }
 
-/// Renders a value group's entries in source order.
+/// Renders the `key: value` pairs of a `{...}` group, in source order.
 ///
-/// Order is preserved deliberately: a group may interleave `key: value`
-/// pairs and nested elements, and reordering them would change the
-/// document the formatter promises not to change.
-#[deny(clippy::wildcard_enum_match_arm)]
-pub(crate) fn render_group_entries(entries: &[Entry], config: &PrinterConfig) -> String {
-    if entries.is_empty() {
+/// Pairs stay on one line, unless one of them is a map that takes more than one: then every
+/// pair gets a line, and such a map is written as a scope block.
+pub(crate) fn render_group_entries(meta: &Tuple, config: &PrinterConfig) -> String {
+    if meta.is_empty() {
         return String::new();
     }
-    let has_element = entries
-        .iter()
-        .any(|e| matches!(e, Entry::Element(_) | Entry::Hole(_)));
-    let has_multiline_scope = entries.iter().any(|entry| {
-        matches!(entry, Entry::Pair(_, v) if as_non_empty_map(v).is_some() && render_nested(v, config).contains('\n'))
-    });
-    let multiline = has_multiline_scope || (has_element && entries.len() > 1);
-    let rendered: Vec<String> = entries
-        .iter()
-        .map(|entry| match entry {
-            Entry::Pair(k, v) if multiline => {
-                if let Some(sub) = as_non_empty_map(v) {
-                    render_scope_block(k, sub, 1, config)
-                } else {
-                    format!("{}: {}", key_text(k), render_nested(v, config))
-                }
-            }
+    let multiline = meta
+        .named()
+        .any(|(_, v)| as_non_empty_map(v).is_some() && render_nested(v, config).contains('\n'));
+    let rendered: Vec<String> = meta
+        .named()
+        .map(|(k, v)| match as_non_empty_map(v) {
+            Some(sub) if multiline => render_scope_block(k, sub, 1, config),
             // `render_nested`, not `render_value_inner_with_config`: a nested tuple needs its own
             // parentheses here or `m: ( k: v )` prints as `m: k: v` and reparses as a string.
-            Entry::Pair(k, v) => format!("{}: {}", key_text(k), render_nested(v, config)),
-            Entry::Element(child) => render_element(child.as_view(), config),
-            Entry::Hole(hole) => render_hole(hole, config),
+            _ => format!("{}: {}", key_text(k), render_nested(v, config)),
         })
         .collect();
-
-    // A group of inline pairs stays on one line; one holding multiple lines or elements
-    // gets a line each.
     if !multiline {
         format!(" {} ", rendered.join(", "))
-    } else if has_element && !has_multiline_scope && rendered.len() == 1 {
-        format!(" {} ", rendered[0])
     } else {
         let mut out = String::from("\n");
         for line in &rendered {

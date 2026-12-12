@@ -74,11 +74,8 @@ pub fn is_attribute_key(key: &str) -> bool {
 
 /// Flattens `el`'s `(args)` and `{meta}` for an attribute map.
 ///
-/// The element children a `{...}` group may hold are skipped: they belong
-/// in the output's body rather than its attributes.
 pub fn flatten_element_data(el: ElementView<'_>) -> FlatData {
-    let meta = el.meta().map(|v| v.as_data());
-    flatten_data(el.args(), meta.as_ref())
+    flatten_data(el.args(), el.meta())
 }
 
 /// Flattens the two groups directly.
@@ -180,7 +177,7 @@ pub fn value_to_json(v: &Value) -> serde_json::Value {
         // value-embedded element's own `content`/`value`/`children` are
         // rare enough in practice (`@doc.icon("x")` uses none of them)
         // that this isn't worth widening `serde_json` conversions for
-        // `Inline`/`MetaGroup`, which don't have one anywhere else.
+        // `Inline`, which has no JSON form anywhere else.
         // A hole exists only in a pattern, which is not data: only its matcher is kept.
         Value::Hole(hole) => {
             let mut obj = serde_json::Map::new();
@@ -235,13 +232,13 @@ pub fn value_to_json(v: &Value) -> serde_json::Value {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use tomet_ast::{Element, MetaGroup, Name};
+    use tomet_ast::{Element, Name};
     use tomet_tree::element_new;
 
     fn el_with(args: Option<Tuple>, value: Option<Tuple>) -> Element {
         let mut el = element_new(Name::bare("x"));
         el.data.args = args;
-        el.data.meta = value.map(MetaGroup::from_map);
+        el.data.meta = value;
         el
     }
 

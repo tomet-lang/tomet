@@ -9,10 +9,10 @@ fn parses_section_with_attrs() {
             assert_eq!(s.title, vec![Inline::Text("Hello".into())]);
             assert_eq!(
                 s.data.meta,
-                Some(MetaGroup::from_map(Tuple::from_named(vec![(
+                Some(Tuple::from_named(vec![(
                     "id".into(),
                     Value::Scalar(Scalar::Text("header1".into()))
-                )])))
+                )]))
             );
         }
         other => panic!("expected section, got {other:?}"),
@@ -45,7 +45,7 @@ fn a_nameless_entry_in_a_value_group_is_rejected_with_advice() {
     let err = parse_document("@memo(){\n  (1)[ first ]\n  (2)[ second ]\n}\n").unwrap_err();
     assert_eq!(
         err.message,
-        "a '{...}' group takes no nameless entry: write a named element, '@name(...)[...]', as an entry"
+        "a '{...}' group holds 'key: value' pairs only: give an element or a value a key (`key: @name(...)`), or write it in '(args)'"
     );
 }
 
@@ -101,6 +101,6 @@ fn inline_nameless_entry_in_value_group_is_rejected() {
     let err = parse_document("@memo(){ (1)[ ひとつ ]{ id: a } }\n").unwrap_err();
     assert_eq!(
         err.message,
-        "a '{...}' group takes no nameless entry: write a named element, '@name(...)[...]', as an entry"
+        "a '{...}' group holds 'key: value' pairs only: give an element or a value a key (`key: @name(...)`), or write it in '(args)'"
     );
 }

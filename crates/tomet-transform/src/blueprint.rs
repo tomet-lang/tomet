@@ -55,7 +55,7 @@ pub fn extract_blueprint_info(doc: &Document) -> Option<BlueprintInfo> {
             .data
             .meta
             .as_ref()
-            .map(|v| v.pairs().collect::<Vec<_>>())
+            .map(|v| v.named().collect::<Vec<_>>())
         {
             for (k, v) in entries {
                 if k == "description" {

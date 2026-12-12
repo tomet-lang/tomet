@@ -39,12 +39,10 @@ pub fn collect_cache_requests_from_data_file(doc: &Document<Value>) -> Vec<Locat
             }
         }
         if let Some(group) = &decl.data.meta {
-            for entry in &group.0 {
-                if let tomet_ast::Entry::Pair(_, value) = entry {
-                    tomet_tree::for_each_expr_in_value(value, |interp| {
-                        collect_from_expr(&interp.expr, &mut requests);
-                    });
-                }
+            for value in group.values() {
+                tomet_tree::for_each_expr_in_value(value, |interp| {
+                    collect_from_expr(&interp.expr, &mut requests);
+                });
             }
         }
     }

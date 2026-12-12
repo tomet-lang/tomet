@@ -474,7 +474,7 @@ pub fn extract_metadata(src: &str) -> BTreeMap<String, String> {
 
 /// The fields of one `@meta` element: the `{meta}` group as `meta.key`, the `(args)` as `meta.(args).key`.
 fn collect_meta(data: &tomet_ast::Data, map: &mut BTreeMap<String, String>) {
-    if let Some(entries) = data.meta.as_ref().map(|v| v.pairs().collect::<Vec<_>>()) {
+    if let Some(entries) = data.meta.as_ref().map(|v| v.named().collect::<Vec<_>>()) {
         for (k, v) in entries {
             insert_meta_value(&format!("meta.{k}"), v, map);
         }

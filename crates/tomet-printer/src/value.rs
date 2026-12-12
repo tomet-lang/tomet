@@ -7,7 +7,7 @@
 
 use crate::element::{render_element_value, render_interp, render_type_seat};
 use crate::inline::render_content_blocks;
-use tomet_ast::{Attribute, Block, Entry, EntryKey, MetaGroup, Tuple, TupleEntry, Value};
+use tomet_ast::{Attribute, Block, EntryKey, Tuple, TupleEntry, Value};
 use tomet_config::{FieldConfig, PrinterConfig};
 use tomet_spelling::{key_text, scalar_spelling, scope_head_text};
 use tomet_style::{ColonSpacing, GroupLayout, MultilineComma, ValueAlignment};
@@ -190,31 +190,13 @@ fn render_embedded(
     s
 }
 
-/// A `{...}` group of an embedded node, its entries in source order.
-#[deny(clippy::wildcard_enum_match_arm)]
-fn render_embedded_value(group: &MetaGroup, config: &PrinterConfig) -> String {
-    let MetaGroup(entries) = group;
-    let mut s = String::from('{');
-    for (i, entry) in entries.iter().enumerate() {
-        if i > 0 {
-            s.push_str(", ");
-        }
-        match entry {
-            Entry::Pair(k, v) => {
-                s.push_str(&format!("{}: {}", key_text(k), render_nested(v, config)))
-            }
-            Entry::Element(nested) => {
-                let nested = Value::Element(Box::new(nested.clone()));
-                s.push_str(&render_nested(&nested, config));
-            }
-            Entry::Hole(nested) => {
-                let nested = Value::Hole(Box::new(nested.clone()));
-                s.push_str(&render_nested(&nested, config));
-            }
-        }
-    }
-    s.push('}');
-    s
+/// A `{...}` group of an embedded node, its `key: value` pairs in source order.
+fn render_embedded_value(group: &Tuple, config: &PrinterConfig) -> String {
+    let pairs: Vec<String> = group
+        .named()
+        .map(|(k, v)| format!("{}: {}", key_text(k), render_nested(v, config)))
+        .collect();
+    format!("{{{}}}", pairs.join(", "))
 }
 
 /// Renders the `(args)` of an element or declaration. A lone `target` entry is written
@@ -481,7 +463,6 @@ pub(crate) fn render_meta_declaration(declaration: &Attribute, config: &PrinterC
 #[cfg(test)]
 mod tests {
     use super::*;
-    use tomet_ast::MetaGroup;
     use tomet_scalar::Scalar;
 
     fn render_value_inner(v: &Value) -> String {
@@ -741,10 +722,10 @@ mod tests {
             "a".to_string(),
             Value::Scalar(Scalar::Int(1)),
         )]));
-        el.data.meta = Some(MetaGroup::from_map(Tuple::from_named([(
+        el.data.meta = Some(Tuple::from_named([(
             "b".to_string(),
             Value::Scalar(Scalar::Int(2)),
-        )])));
+        )]));
         let mut cfg = PrinterConfig::default();
         cfg.meta.field_layout = Some(tomet_style::GroupLayout::OnePerLine);
         assert_eq!(render_meta_declaration(&el, &cfg), "::meta(a: 1){ b: 2 }");

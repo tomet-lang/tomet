@@ -1,8 +1,6 @@
 //! The mutable walk: a sink for the things a walk may change.
 
-use tomet_ast::{
-    Attribute, Block, Connect, Data, Document, Element, Entry, Id, Inline, List, MetaGroup, Value,
-};
+use tomet_ast::{Attribute, Block, Connect, Data, Document, Element, Id, Inline, List, Value};
 use tomet_span::Span;
 
 /// What a mutable walk hands over. A mutable walk cannot share the borrow with [`children`], so it
@@ -111,13 +109,9 @@ impl<S: Sink> MutWalk<'_, S> {
                 self.value(v);
             }
         }
-        if let Some(MetaGroup(entries)) = &mut d.meta {
-            for entry in entries {
-                match entry {
-                    Entry::Pair(_, v) => self.value(v),
-                    Entry::Element(el) => self.element(el),
-                    Entry::Hole(h) => self.groups(&mut h.data, h.content.as_deref_mut()),
-                }
+        if let Some(meta) = &mut d.meta {
+            for v in meta.values_mut() {
+                self.value(v);
             }
         }
     }

@@ -2,15 +2,12 @@
 //!
 //! Whatever order they were written in. What a group holds is [`crate::element`]'s.
 
-use super::connect::{
-    desugar_connect, is_merge_connect, lower_connect, merge_connect, refuse_single_colon,
-};
+use super::connect::{desugar_connect, lower_connect, merge_meta, refuse_malformed};
 use super::error_node::lower_error;
-use super::nexus::{lower_element_with, lower_slot, slot_of};
-use super::{lower_blocks, range_of, unsupported};
+use super::{lower_blocks, unsupported};
 use crate::element::{DataPolicy, Groups};
 use crate::error::Result;
-use tomet_ast::{Block, Value};
+use tomet_ast::Block;
 use tomet_cst::{SyntaxKind as K, SyntaxNode};
 
 /// The groups of `node`: `(args)`, `{meta}`, `[content]`, `#(id)` and the
@@ -46,21 +43,18 @@ fn lower_group_list_with(
             | K::AUTOLINK => {}
             K::ARGS => {
                 read.data.args = Some(crate::element::lower_paren_value(&child, policy)?);
-                read.args_writers.push(child);
             }
             K::META => {
-                read.data.meta = Some(crate::element::lower_meta_group(&child, policy)?);
-                read.meta_writers.push(child);
+                let meta = crate::element::lower_meta_group(&child, policy)?;
+                merge_meta(&mut read, meta, &child)?;
             }
             K::CONTENT => read.content = Some(lower_content(&child)?),
             K::ID_GROUP => {
                 read.id = Some(crate::element::lower_hash_id(&child)?);
             }
             K::CONNECT => {
-                refuse_single_colon(&child)?;
-                if is_merge_connect(&child) {
-                    merge_connect(&child, &mut read, policy)?;
-                } else if !desugar_connect(&child, &mut read, policy)? {
+                refuse_malformed(&child)?;
+                if !desugar_connect(&child, &mut read, policy)? {
                     read.connects.push(lower_connect(&child, policy)?);
                 }
             }
@@ -69,27 +63,6 @@ fn lower_group_list_with(
         }
     }
     Ok(read)
-}
-
-/// What a value embeds at `node`, and where it ends: an element, a hole or a type seat
-/// (`@name...`, `<?matcher(...)>`, `<$type(...)>`), or `[content]` / a `|` run as blocks.
-pub(crate) fn lower_embedded(node: &SyntaxNode, policy: DataPolicy) -> Result<(Value, usize)> {
-    match node.kind() {
-        K::CONTENT => {
-            let (_, end) = range_of(node);
-            Ok((Value::Blocks(lower_content(node)?), end))
-        }
-        _ if slot_of(node).is_some() => {
-            let slot = slot_of(node).expect("checked");
-            let (_, end) = range_of(&slot);
-            Ok((lower_slot(&slot)?.into_value(), end))
-        }
-        _ => {
-            let element = lower_element_with(node, policy)?;
-            let end = element.span.end;
-            Ok((Value::Element(Box::new(element)), end))
-        }
-    }
 }
 
 /// `[content]`: the blocks between the brackets, or the blocks of a `|` run.

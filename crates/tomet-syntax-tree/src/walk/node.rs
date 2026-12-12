@@ -2,8 +2,8 @@
 
 use std::ops::ControlFlow;
 use tomet_ast::{
-    Attribute, Block, Connect, Data, Document, Element, ElementView, Entry, Expression, Hole, Id,
-    Inline, List, ListItem, MetaGroup, Section, TypeSlot, Value,
+    Attribute, Block, Connect, Data, Document, Element, ElementView, Expression, Hole, Id, Inline,
+    List, ListItem, Section, TypeSlot, Value,
 };
 use tomet_span::Span;
 
@@ -22,10 +22,8 @@ pub enum Place {
     Body,
     /// The value of `(args)`.
     Args,
-    /// An entry of a `{meta}` group.
-    Entry,
-    /// The value of a `key: value` entry.
-    PairValue,
+    /// The value of a `key: value` pair of `{meta}`.
+    Meta,
     /// An item of a `(...)`, a map's value or a constructor's argument.
     Part,
     /// A block of a `[content]`, or of a `[...]` value.
@@ -39,13 +37,13 @@ pub enum Place {
 }
 
 /// A borrowed reference to any vertex of a document's AST ([`Attribute`], [`Block`], [`Inline`],
-/// [`Value`], [`Entry`], [`Connect`], [`ListItem`], [`List`]).
+/// [`Value`], [`Connect`], [`ListItem`], [`List`]).
 ///
 /// Unlike `tomet_expr::Part`, which is an owned runtime value holding only a structured part of a
 /// document during expression evaluation, [`Node`] is the universal borrowed cursor over the whole
 /// syntax tree.
 ///
-/// An element is not a node of its own: it is the `Block`, `Inline`, `Value` or `Entry` it stands
+/// An element is not a node of its own: it is the `Block`, `Inline` or `Value` it stands
 /// as (see [`Node::element`] and [`Node::element_view`]). A list at the top of a document is a `Block`;
 /// the list nested in an item is a [`Node::List`].
 #[derive(Debug, Clone, Copy)]
@@ -54,8 +52,6 @@ pub enum Node<'a> {
     Block(&'a Block),
     Inline(&'a Inline),
     Value(&'a Value),
-    /// An entry of a `{...}` meta group: a `key: value` pair, an element or a hole.
-    Entry(&'a Entry),
     Connect(&'a Connect),
     Item(&'a ListItem),
     /// A list nested in a list item.
@@ -68,9 +64,7 @@ impl<'a> Node<'a> {
     /// The element this node is, wherever it stands.
     pub fn element(self) -> Option<&'a Element> {
         match self {
-            Node::Block(Block::Element(el))
-            | Node::Inline(Inline::Element(el))
-            | Node::Entry(Entry::Element(el)) => Some(el),
+            Node::Block(Block::Element(el)) | Node::Inline(Inline::Element(el)) => Some(el),
             Node::Value(Value::Element(el)) => Some(el),
             _ => None,
         }
@@ -79,9 +73,9 @@ impl<'a> Node<'a> {
     /// The element view of this node, wherever it stands.
     pub fn element_view(self) -> Option<ElementView<'a>> {
         match self {
-            Node::Block(Block::Element(el))
-            | Node::Inline(Inline::Element(el))
-            | Node::Entry(Entry::Element(el)) => Some(el.as_view()),
+            Node::Block(Block::Element(el)) | Node::Inline(Inline::Element(el)) => {
+                Some(el.as_view())
+            }
             Node::Value(Value::Element(el)) => Some(el.as_view()),
             Node::Item(item) => item.as_element_view(),
             _ => None,
@@ -97,9 +91,6 @@ impl<'a> Node<'a> {
             Node::Connect(c) => Some(c.span),
             Node::Item(item) => Some(item.span),
             Node::List(l) => Some(l.span),
-            Node::Entry(Entry::Element(e)) => Some(e.span),
-            Node::Entry(Entry::Hole(h)) => Some(h.span),
-            Node::Entry(Entry::Pair(..)) => None,
             Node::Value(Value::Element(e)) => Some(e.span),
             Node::Value(Value::Hole(h)) => Some(h.span),
             Node::Value(Value::Expr(e)) => Some(e.span),
@@ -124,9 +115,7 @@ impl<'a> Node<'a> {
     /// The hole this node is, wherever it stands.
     pub fn hole(self) -> Option<&'a Hole> {
         match self {
-            Node::Block(Block::Hole(h))
-            | Node::Inline(Inline::Hole(h))
-            | Node::Entry(Entry::Hole(h)) => Some(h),
+            Node::Block(Block::Hole(h)) | Node::Inline(Inline::Hole(h)) => Some(h),
             Node::Value(Value::Hole(h)) => Some(h),
             _ => None,
         }
@@ -201,9 +190,9 @@ pub enum Visit<B = ()> {
 /// Calls `f` for every node sitting directly in `node`, with the [`Place`] it sits in.
 ///
 /// This is the one place that says what is inside what. A section holds its title, its
-/// `{value}`, its body and its connects; a node that carries data holds `(args)`, `{value}`
-/// entries and `[content]` blocks; an element or a hole inside a block, a line of text, a value
-/// or an entry holds what the element or hole holds.
+/// `{meta}`, its body and its connects; a node that carries data holds the values of `(args)` and
+/// `{meta}` and its `[content]` blocks; an element or a hole inside a block, a line of text or a
+/// value holds what the element or hole holds.
 #[deny(clippy::wildcard_enum_match_arm)]
 pub fn children<'a>(node: Node<'a>, f: &mut dyn FnMut(Node<'a>, Place)) {
     match node {
@@ -250,11 +239,6 @@ pub fn children<'a>(node: Node<'a>, f: &mut dyn FnMut(Node<'a>, Place)) {
                 }
             }
             Value::Scalar(_) | Value::Expr(_) | Value::TypeSlot(_) => {}
-        },
-        Node::Entry(entry) => match entry {
-            Entry::Pair(_, v) => f(Node::Value(v), Place::PairValue),
-            Entry::Element(el) => element(el, f),
-            Entry::Hole(h) => groups(&h.data, h.content.as_deref(), f),
         },
         Node::Connect(c) => groups(&c.data, c.content.as_deref(), f),
         Node::Item(item) => {
@@ -312,9 +296,9 @@ fn data<'a>(d: &'a Data, f: &mut dyn FnMut(Node<'a>, Place)) {
             f(Node::Value(v), Place::Args);
         }
     }
-    if let Some(MetaGroup(entries)) = &d.meta {
-        for entry in entries {
-            f(Node::Entry(entry), Place::Entry);
+    if let Some(meta) = &d.meta {
+        for v in meta.values() {
+            f(Node::Value(v), Place::Meta);
         }
     }
 }

@@ -63,14 +63,10 @@ pub enum Value {
     /// constructor is exactly the `@` -- a constructor is inert, uninterpreted data
     /// (`tomet-semantics` never looks inside a `Value::Constructor`); an embedded
     /// element is a first-class element that happens to sit in a value
-    /// slot, which is why [`crate::Entry::Element`] already lets one stand
-    /// as a bare, keyless entry in a `{...}` group -- this variant is what
-    /// lets the same thing be a named `key: @name(...)` value, or an
-    /// unnamed entry in a tuple, too, since `Value` is the type those
-    /// positions share.
+    /// slot: a named `key: @name(...)` value, or an unnamed entry in a tuple,
+    /// since `Value` is the type those positions share.
     ///
-    /// Parsed with `allow_colon_connect: false`, same as
-    /// [`crate::Entry::Element`] -- `::name(...)` stays unavailable inside
+    /// Parsed with `allow_colon_connect: false`: `::name(...)` stays unavailable inside
     /// any value position, deliberately: a `{...}`/`(...)` group is data,
     /// and a connect changes what the *enclosing* element means, which
     /// has no sense for an element that is itself sitting inside a value.
