@@ -68,8 +68,8 @@ impl ElementExt for Element {
 }
 
 /// Extension trait providing property access on [`Data`]: what every node that
-/// carries `(args)` and a `{meta}` group shares, so an element, an attribute,
-/// a section and a connect read and write their properties the same way.
+/// carries `(args)` and a `{meta}` group shares, so an element, a section and a
+/// connect read and write their properties the same way.
 pub trait DataExt {
     /// Merges the `args` and the `key: value` pairs of the
     /// meta group into one attrs view -- the meta group's keys win on
@@ -268,7 +268,7 @@ pub fn element_new(name: Name) -> Element {
 pub fn attribute_new(name: impl Into<String>) -> Attribute {
     Attribute {
         name: Name::bare(name),
-        data: Data::default(),
+        args: None,
         content: None,
         id: None,
         span: Span::default(),

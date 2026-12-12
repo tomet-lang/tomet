@@ -736,14 +736,15 @@ fn document_metadata_is_aligned_like_any_other_group() {
 #[test]
 fn scopes_value_data_and_nested_tuples_are_aligned() {
     let src = "\
-::blueprint(memo){
+::blueprint(
+  memo
   version: \"1.0\"
   description: \"desc\"
   ui {
     theme: dark
     compact: true
   }
-}
+)
 
 ::constructor(
   git {
@@ -765,14 +766,15 @@ fn scopes_value_data_and_nested_tuples_are_aligned() {
 }
 ";
     let want = "\
-::blueprint(memo){
+::blueprint(
+  memo
   version:     \"1.0\"
   description: \"desc\"
   ui {
     theme:   dark
     compact: true
   }
-}
+)
 
 ::constructor(
   git {

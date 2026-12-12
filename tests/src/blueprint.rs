@@ -32,9 +32,10 @@ fn test_blueprint_end_to_end_lifecycle() {
     fs::create_dir_all(&tmpl_dir).unwrap();
 
     let blueprint_src = r#"::kind(blueprint)
-::blueprint(daily-note){
+::blueprint(
+  daily-note
   description: "Daily Standup & Plan"
-}
+)
 ::var(
   author: (type: string, default: "Anonymous")
   title: (type: string, default: "Daily")

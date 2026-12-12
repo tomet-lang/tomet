@@ -179,16 +179,12 @@ fn part_field(doc: &DocRef, part: &Part, member: &str) -> Option<EvalValue> {
                 .map(|v| EvalValue::from_ast(v, doc))
         }
         Part::Attribute(d) => {
-            if let Some(val) = d.data.meta.as_ref().and_then(|v| v.get(member).cloned()) {
-                return Some(EvalValue::from_ast(&val, doc));
-            }
             if let Some(view) = tomet_semantics::attribute_args_view(d)
                 && let Some(val) = view.get(member)
             {
                 return Some(EvalValue::from_ast(val, doc));
             }
-            d.data
-                .args
+            d.args
                 .as_ref()
                 .and_then(|args| args.get(member))
                 .map(|v| EvalValue::from_ast(v, doc))
@@ -311,7 +307,7 @@ fn part_meta(doc: &DocRef, part: &Part) -> EvalValue {
         Part::Element(el) => &el.data.meta,
         Part::Section(sec) => &sec.data.meta,
         Part::Connect(conn) => &conn.data.meta,
-        Part::Attribute(d) => &d.data.meta,
+        Part::Attribute(_) => &None,
         Part::Item(item) => &item.data.meta,
         Part::List(_) => &None,
     };

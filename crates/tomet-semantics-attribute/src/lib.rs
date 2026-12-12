@@ -7,8 +7,8 @@
 //!
 //! - (Attribute means `::attribute`)
 //!   | An attribute is a `::name(args)` at the top of a document, about the document
-//!   | rather than in it; only the header of `::blueprint` adds a `{meta}`
-//!   | body to it. (A dictionary's terms are blocks of the document body, not meta of its header.) This crate is that and only that: a datetime, a type or an
+//!   | rather than in it, and takes no `{...}`. (A dictionary's terms are blocks of the document body,
+//!   | not part of its header.) This crate is that and only that: a datetime, a type or an
 //!   | expression is another concept and lives elsewhere.
 //! - (Singular names, grouped under the name)
 //!   | Every name is singular, and what an attribute holds is written grouped under the name,
@@ -30,8 +30,8 @@
 //!   | `::var` entry names. It does not know a body element, a vocabulary or a vault.
 //! - (Two hosts, one input)
 //!   | A `.tmt` document gives its attributes as [`Attribute`]s through
-//!   | [`Attribute::from_ast`]; a `.ctmt` file's header gives the same three things, a
-//!   | name, `(args)` and `{meta}`. The readers see only that.
+//!   | [`Attribute::from_ast`]; a `.ctmt` file's header gives the same two things, a
+//!   | name and `(args)`. The readers see only that.
 //!
 //! =[ Not here ]
 //!

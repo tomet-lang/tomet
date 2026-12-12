@@ -33,7 +33,7 @@ fn vault() -> MemoryResolver {
 fn macro_entry(entry: &str) -> (String, Value) {
     let src = format!("::macro({entry})\n");
     let file = tomet_ast_parser::parse_document(&src).expect("the macro parses");
-    let Some(tuple) = &file.header[0].data.args else {
+    let Some(tuple) = &file.header[0].args else {
         panic!("expected `(name: template)` entries");
     };
     let item = tuple.nth(0).expect("macro entry");
@@ -419,7 +419,7 @@ fn a_value_in_a_value_group_keeps_its_type_and_a_list_stays_a_list() {
         run("::meta(n: $add(1, 1), names: {$ addr(dir:docs)::docs.map(d => d::path) })\n");
     assert!(unresolved.is_empty(), "{unresolved:?}");
     let declaration = &doc.header[0];
-    let Some(tuple) = &declaration.data.args else {
+    let Some(tuple) = &declaration.args else {
         panic!("the entries of `::meta(...)`");
     };
     assert_eq!(
@@ -491,7 +491,7 @@ fn a_document_reads_var() {
     );
     assert!(unresolved.is_empty(), "{unresolved:?}");
     let declaration = &doc.header[0];
-    let Some(tuple) = &declaration.data.args else {
+    let Some(tuple) = &declaration.args else {
         panic!("the entries of `::meta(...)`");
     };
     assert_eq!(
@@ -888,7 +888,7 @@ fn instantiates_blueprint_to_kind_and_resolves_expressions() {
         })
         .expect("expected a ::kind declaration");
     assert_eq!(
-        kind.data.args,
+        kind.args,
         Some(Tuple::from_unnamed([Value::Scalar(Scalar::Text(
             "daily-note".into()
         ))]))
@@ -901,7 +901,7 @@ fn instantiates_blueprint_to_kind_and_resolves_expressions() {
                 == tomet_semantics::ElementKind::Attribute(tomet_attribute::AttributeKind::Meta)
         })
         .expect("expected a ::meta declaration");
-    let Some(tuple) = &meta.data.args else {
+    let Some(tuple) = &meta.args else {
         panic!("expected meta tuple");
     };
     let get = |key: &str| tuple.get(key).unwrap().clone();

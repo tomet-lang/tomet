@@ -127,21 +127,20 @@ impl Scope {
     }
 }
 
-/// What a standard attribute is written with. A nexus stands on `(...)`; `{...}` only ever adds
-/// to it, so which attributes may carry one is fixed here and not left to each reader.
+/// What a standard attribute is written with: what its `(...)` holds. No attribute takes `{...}`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Shape {
-    /// `::kind(config, 2)`: `(args)` bound to the attribute's positional slots, no `{...}`,
-    /// unless the declaration has a header of its own ([`Spec::own_header`]), where the registration
-    /// form registers files: `::dictionary(tomet)` is the header of a dictionary and
+    /// `::kind(config, 2)`: `(args)` bound to the attribute's positional slots, unless the
+    /// declaration has a header of its own ([`Spec::own_header`]), where the registration form
+    /// registers files: `::dictionary(tomet)` is the header of a dictionary and
     /// `::dictionary(tomet: @file(...))` registers one, while `::vocabulary(ns, version: "0.1.0")` is
-    /// the header of a vocabulary and `::vocabulary(@file(...))` registers vocabulary files.
+    /// the header of a vocabulary and `::vocabulary(@file(...))` registers vocabulary files. A
+    /// blueprint's header says what it is about itself in the same `(...)`:
+    /// `::blueprint(writ, version: "1.0.0")`.
     Args,
     /// `::meta(title: T)` or `::field(author: (type: string))`: a tree of entries, written as named
-    /// arguments of the declaration. No `{...}`.
+    /// arguments of the declaration.
     Entries,
-    /// `::blueprint(note){ ... }`: `(args)` for the slots, and a `{...}` body read as data.
-    ArgsAndMeta,
 }
 
 /// What is fixed about one standard attribute.
@@ -303,7 +302,7 @@ const SPECS: [Spec; 20] = [
             "blueprint",
             Cardinality::Many,
             Scope::Both,
-            Shape::ArgsAndMeta,
+            Shape::Args,
         )
     },
     Spec {
@@ -549,12 +548,7 @@ mod tests {
     }
 
     #[test]
-    fn only_the_blueprint_takes_a_brace_body() {
-        let with_body: Vec<AttributeKind> = AttributeKind::ALL
-            .into_iter()
-            .filter(|k| k.shape() == Shape::ArgsAndMeta)
-            .collect();
-        assert_eq!(with_body, [AttributeKind::Blueprint]);
+    fn the_ones_that_hold_entries_have_no_positional_slot() {
         // The ones that hold entries have no positional slot to bind them to.
         for kind in AttributeKind::ALL {
             if kind.shape() == Shape::Entries {

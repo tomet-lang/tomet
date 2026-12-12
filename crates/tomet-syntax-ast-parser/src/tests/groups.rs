@@ -130,7 +130,7 @@ fn empty_paren_and_brace_groups_are_a_deliberately_empty_map() {
     let doc = parse_document("::meta()\n").unwrap();
     assert_eq!(doc.header.len(), 1);
     let d = &doc.header[0];
-    assert_eq!(d.data.args, Some(Tuple::new()));
+    assert_eq!(d.args, Some(Tuple::new()));
 
     // `{}` is a group of its own, and empty, behind a primary group.
     let doc = parse_document("@T(){}\n").unwrap();
@@ -164,7 +164,6 @@ fn every_kind_of_group_written_twice_against_itself_is_an_error() {
         ("@T(a:1)(b:2)\n", "a second `(args)` group", 7),
         ("@T[a][b]\n", "a second `[content]` group", 5),
         ("@T(){a:1}{b:2}\n", "a second `{value}` group", 9),
-        ("::meta(){a:1}{b:2}\n", "a second `{value}` group", 13),
         ("a @T(a:1)(b:2) b\n", "a second `(args)` group", 9),
         ("@T()#(a)#(b)\n", "a second `#(...)`", 8),
     ] {

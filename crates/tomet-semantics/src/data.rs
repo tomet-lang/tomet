@@ -10,13 +10,6 @@ pub fn element_data(el: tomet_ast::ElementView<'_>) -> Option<tomet_ast::Value> 
     data_of(el.data)
 }
 
-/// [`element_data`] for a declaration: its `{...}` body. Only the header of `::blueprint` has one
-/// (see [`tomet_attribute::Shape`]); the other standard declarations are read through
-/// [`attribute_entries`].
-pub fn attribute_meta(declaration: &tomet_ast::Attribute) -> Option<tomet_ast::Value> {
-    data_of(&declaration.data)
-}
-
 /// The `name: value` entries a declaration is written with, as a tuple: `::meta(title: T)` is
 /// `( title: T )`, `::meta()` is the empty tuple, and `::field(author: ( type: string ))` is
 /// `( author: ( type: string ) )`. `None` when the declaration is not written as entries.

@@ -222,7 +222,7 @@ fn own_line_comment_works_inside_a_paren_group() {
     let d = &doc.header[0];
     assert_eq!(d.name, Name::bare("config"));
     assert_eq!(
-        d.data.args,
+        d.args,
         Some(Tuple::from_named(vec![(
             "format".into(),
             Value::Scalar(Scalar::Text("json".into()))
@@ -236,7 +236,7 @@ fn own_line_comment_works_inside_a_lightweight_value_group() {
     assert_eq!(doc.header.len(), 1);
     let d = &doc.header[0];
     assert_eq!(
-        d.data.args,
+        d.args,
         Some(Tuple::from_named(vec![(
             "key".into(),
             Value::Scalar(Scalar::Text("value".into()))

@@ -36,7 +36,7 @@
 (type_slot_open) @type
 (type_slot_close) @type
 
-; `::name(args){meta}`, an attribute about the document: coloured like an element
+; `::name(args)`, an attribute about the document: coloured like an element
 ; in a document, since the tomet grammar does the same for `::name`.
 (attribute "::" @tag)
 (attribute name: (name) @tag)

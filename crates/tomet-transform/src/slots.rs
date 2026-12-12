@@ -304,7 +304,7 @@ mod tests {
             .header
             .iter()
             .find(|d| d.name.to_string() == "meta")
-            .and_then(|d| d.data.args.clone())
+            .and_then(|d| d.args.clone())
         else {
             panic!("expected a ::meta with entries in {:?}", doc.header);
         };
@@ -347,7 +347,7 @@ mod tests {
             .iter()
             .find(|d| d.name.to_string() == "id")
             .unwrap();
-        assert_eq!(id.data.args, Some(Tuple::from_unnamed([text(UUID)])));
+        assert_eq!(id.args, Some(Tuple::from_unnamed([text(UUID)])));
     }
 
     #[test]

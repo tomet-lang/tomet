@@ -36,7 +36,7 @@
 
 use std::path::Path;
 
-use tomet_ast::{Data, Document, Name, Tuple, Value};
+use tomet_ast::{Document, Name, Tuple, Value};
 use tomet_attribute::{Profile, document_profiles};
 use tomet_expr::{Reach, Resolver};
 use tomet_scalar::Scalar;
@@ -330,7 +330,7 @@ fn add_entries(document: &mut Document, name: &str, entries: Vec<(String, Value)
         .iter_mut()
         .find(|declaration| declaration.name == Name::bare(name));
     match existing {
-        Some(declaration) => match &mut declaration.data.args {
+        Some(declaration) => match &mut declaration.args {
             Some(held) => {
                 for (k, v) in entries {
                     held.set(&k, v);
@@ -340,10 +340,7 @@ fn add_entries(document: &mut Document, name: &str, entries: Vec<(String, Value)
         },
         None => document.header.push(tomet_ast::Attribute {
             name: Name::bare(name),
-            data: Data {
-                args: Some(Tuple::from_named(entries)),
-                meta: None,
-            },
+            args: Some(Tuple::from_named(entries)),
             content: None,
             id: None,
             span: Span::dummy(),

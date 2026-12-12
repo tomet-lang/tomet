@@ -159,7 +159,6 @@ mod tests {
         for src in [
             "::meta()\n",
             "::meta(a: 1) // note\n",
-            "::meta(a: 1){k: 2}\n",
             "::meta(\n  a: 1 // note\n  b: 2\n)\n",
             "::kind(a, b)\n",
             "@meta(a: 1, b: 2)\n",

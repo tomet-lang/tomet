@@ -105,11 +105,12 @@ pub enum Placement {
     Inline,
 }
 
-/// A `::name(args){meta}[content]#(id)` attribute about the document itself,
+/// A `::name(args)[content]#(id)` attribute about the document itself,
 /// not content in it.
 ///
-/// It takes the groups an element does and is introduced by `::` instead of
-/// `@`. The sigil says *where* it belongs -- in the document's preamble header
+/// It is introduced by `::` instead of `@`, and takes the groups an element does but `{...}`:
+/// `{...}` is the sugar of a `::meta(...)` connect, and an attribute is attached to nothing, so
+/// what it says about itself is written in its `(args)`. The sigil says *where* it belongs -- in the document's preamble header
 /// ([`Document::header`](crate::Document::header)), the run of `::` attributes at the top -- so the preamble can be
 /// found without loading any vocabulary. Which names may be written this way is the
 /// `Region` a vocabulary declares for them, and whether one takes `[content]`
@@ -122,21 +123,10 @@ pub enum Placement {
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Attribute {
     pub name: Name,
-    pub data: Data,
+    pub args: Option<Tuple>,
     pub content: Option<Vec<Block>>,
     pub id: Option<Id>,
     pub span: Span,
-}
-
-impl Attribute {
-    /// A zero-copy borrowed view of this attribute's body groups.
-    pub fn as_body_view(&self) -> BodyView<'_> {
-        BodyView {
-            data: &self.data,
-            content: self.content.as_deref(),
-            id: self.id.as_ref(),
-        }
-    }
 }
 
 /// A `<?matcher(name, args){options}>[content]` hole: the description of a value that is
@@ -348,7 +338,7 @@ impl<'a> From<&'a Element> for ElementView<'a> {
 /// A zero-copy borrowed view of a node's body: its data (`(args)` and `{meta}`),
 /// optional child `[content]`, and optional `#(id)`.
 ///
-/// Shared by nodes that carry body groups ([`ElementView`], [`Attribute`],
+/// Shared by nodes that carry body groups ([`ElementView`],
 /// [`Connect`], [`Hole`]).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct BodyView<'a> {
@@ -455,16 +445,7 @@ mod tests {
         assert!(plain_item.as_element_view().is_none());
         assert_eq!(plain_item.as_body_view(), body);
 
-        // BodyView on Attribute, Hole, Connect
-        let attr = Attribute {
-            name: name.clone(),
-            data: data.clone(),
-            content: Some(content_blocks.clone()),
-            id: Some(id.clone()),
-            span: Span::dummy(),
-        };
-        assert_eq!(attr.as_body_view(), body);
-
+        // BodyView on Hole, Connect
         let hole = Hole {
             matcher: Some(name.clone()),
             placement: Placement::Block,

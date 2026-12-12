@@ -227,13 +227,7 @@ fn scopes_parse_inside_parens_declarations_and_tmt_value_groups() {
     let paren_scope_src =
         "::constructor(git { args.url { type: string } })\ncustom: (book { a: 1 })\n";
     let parsed = parse_data_document(paren_scope_src).unwrap();
-    let ctor_git = parsed.header[0]
-        .data
-        .args
-        .as_ref()
-        .unwrap()
-        .get("git")
-        .unwrap();
+    let ctor_git = parsed.header[0].args.as_ref().unwrap().get("git").unwrap();
     assert!(matches!(ctor_git, Value::Tuple(_)));
     let Value::Tuple(root) = &parsed.body else {
         panic!("expected tuple");

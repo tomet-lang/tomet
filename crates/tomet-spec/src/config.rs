@@ -28,7 +28,7 @@ pub fn document(
     intro_paragraphs: &[&str],
 ) -> Document {
     let mut id = attribute_new("id");
-    id.data.args = Some(Tuple::from_unnamed([Value::Scalar(Scalar::Text(
+    id.args = Some(Tuple::from_unnamed([Value::Scalar(Scalar::Text(
         doc_id.to_string(),
     ))]));
 

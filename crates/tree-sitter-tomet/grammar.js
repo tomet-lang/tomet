@@ -754,16 +754,29 @@ module.exports = grammar({
     // middle of a line (`std::vec`) is lexed as the two `:` it is. The
     // real parser reads what follows the name exactly as it does after
     // an `@`, and so does this: a nexus needs a primary group, so
-    // `::meta(a: 1)` is an attribute and `::meta{ a: 1 }` is an error
-    // (see `_nexus_groups`). `::vocabulary(ns){ ... }` keeps its `{...}`
-    // body as a secondary group after its `(ns)`.
+    // `::meta(a: 1)` is an attribute and `::meta{ a: 1 }` is an error. Unlike an
+    // element it takes no `{...}` -- the sugar of a `::meta(...)` connect -- and
+    // no connect: what it says about itself is in its `(...)`.
     attribute: ($) =>
       prec.right(
         3,
         seq(
           token(prec(2, "::")),
           field("name", $._element_name),
-          $._nexus_groups,
+          $._attribute_groups,
+        ),
+      ),
+    // The groups of an attribute: an `#(id)`, then a primary group, then more of
+    // them. No `{...}` and no connect (see `attribute`).
+    _attribute_groups: ($) =>
+      prec.right(
+        3,
+        seq(
+          repeat($.id_group),
+          $._primary_group,
+          repeat(
+            choice($.args_group, $.content_group, $.pipe_content, $.id_group),
+          ),
         ),
       ),
     // `prec.right(3, ...)` wraps the *whole* rule (not just the trailing

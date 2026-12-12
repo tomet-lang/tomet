@@ -2560,7 +2560,51 @@
           },
           {
             "type": "SYMBOL",
-            "name": "_nexus_groups"
+            "name": "_attribute_groups"
+          }
+        ]
+      }
+    },
+    "_attribute_groups": {
+      "type": "PREC_RIGHT",
+      "value": 3,
+      "content": {
+        "type": "SEQ",
+        "members": [
+          {
+            "type": "REPEAT",
+            "content": {
+              "type": "SYMBOL",
+              "name": "id_group"
+            }
+          },
+          {
+            "type": "SYMBOL",
+            "name": "_primary_group"
+          },
+          {
+            "type": "REPEAT",
+            "content": {
+              "type": "CHOICE",
+              "members": [
+                {
+                  "type": "SYMBOL",
+                  "name": "args_group"
+                },
+                {
+                  "type": "SYMBOL",
+                  "name": "content_group"
+                },
+                {
+                  "type": "SYMBOL",
+                  "name": "pipe_content"
+                },
+                {
+                  "type": "SYMBOL",
+                  "name": "id_group"
+                }
+              ]
+            }
           }
         ]
       }

@@ -315,13 +315,7 @@ pub fn validate_ctmt_against_schema(
 }
 
 fn declaration_value(decl: &tomet_ast::Attribute) -> Value {
-    if let Some(args) = &decl.data.args {
-        Value::Tuple(args.clone())
-    } else if let Some(group) = &decl.data.meta {
-        Value::Tuple(group.clone())
-    } else {
-        Value::Tuple(Tuple::default())
-    }
+    Value::Tuple(decl.args.clone().unwrap_or_default())
 }
 
 fn extract_ctmt_schema_with_errors(
@@ -336,7 +330,7 @@ fn extract_ctmt_schema_with_errors(
         match classify_attribute_lenient(decl) {
             ElementKind::Attribute(AttributeKind::Blueprint) => {
                 found_blueprint = true;
-                if let Some(args) = &decl.data.args
+                if let Some(args) = &decl.args
                     && let Some(target) = args
                         .get("target")
                         .or_else(|| args.get("kind"))

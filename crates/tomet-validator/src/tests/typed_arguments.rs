@@ -327,7 +327,6 @@ fn check_ctmt_attributes_reports_expected_diagnostics() {
                     Value::Scalar(Scalar::Text("catalog".into())),
                     Value::Scalar(Scalar::Int(1)),
                 ])),
-                None,
             ),
             Span::new(0, 10),
         ),
@@ -337,7 +336,6 @@ fn check_ctmt_attributes_reports_expected_diagnostics() {
                 Some(Tuple::from_unnamed([Value::Scalar(Scalar::Text(
                     "1.0.0".into(),
                 ))])),
-                None,
             ),
             Span::new(11, 25),
         ),
@@ -348,7 +346,6 @@ fn check_ctmt_attributes_reports_expected_diagnostics() {
                     "author".into(),
                     Value::Scalar(Scalar::Text("me".into())),
                 )])),
-                None,
             ),
             Span::new(26, 40),
         ),
@@ -359,14 +356,13 @@ fn check_ctmt_attributes_reports_expected_diagnostics() {
 
     // 2. Non-standard declarations and ::use are accepted; NotForThisHost, Repeated, and InvalidDefinition are reported
     let decls = vec![
-        Attribute::new("upstreams", None, None),
-        Attribute::new("foo.bar", None, None),
+        Attribute::new("upstreams", None),
+        Attribute::new("foo.bar", None),
         Attribute::new(
             "use",
             Some(Tuple::from_unnamed([Value::Scalar(Scalar::Text(
                 "deck".into(),
             ))])),
-            None,
         ),
         Attribute::new(
             "export",
@@ -374,17 +370,15 @@ fn check_ctmt_attributes_reports_expected_diagnostics() {
                 "type".into(),
                 Value::Scalar(Scalar::Text("commonmark".into())),
             )])),
-            None,
         ),
-        Attribute::new("meta", None, None),
-        Attribute::new("meta", None, None),
+        Attribute::new("meta", None),
+        Attribute::new("meta", None),
         Attribute::new(
             "kind",
             Some(Tuple::from_unnamed([
                 Value::Scalar(Scalar::Text("catalog".into())),
                 Value::Scalar(Scalar::Text("abc".into())),
             ])),
-            None,
         ),
         Attribute::new(
             "macro",
@@ -392,7 +386,6 @@ fn check_ctmt_attributes_reports_expected_diagnostics() {
                 "bad".into(),
                 Value::Scalar(Scalar::Int(123)),
             )])),
-            None,
         ),
     ];
     let spans: Vec<Span> = (0..decls.len())

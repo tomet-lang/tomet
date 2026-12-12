@@ -33,8 +33,9 @@ pub fn set_meta_in_doc(
         if kind.as_str() == target_element {
             found = true;
             declaration
-                .data
-                .set_prop(key, Value::Scalar(Scalar::Text(new_val.to_string())));
+                .args
+                .get_or_insert_with(Tuple::new)
+                .set(key, Value::Scalar(Scalar::Text(new_val.to_string())));
         }
     });
 
@@ -42,7 +43,7 @@ pub fn set_meta_in_doc(
         // A directive inserted at the top of the document is a declaration,
         // which stands alone on its line.
         let mut declaration = attribute_new(target_element);
-        declaration.data.args = Some(Tuple::from_named([(
+        declaration.args = Some(Tuple::from_named([(
             key.to_string(),
             Value::Scalar(Scalar::Text(new_val.to_string())),
         )]));

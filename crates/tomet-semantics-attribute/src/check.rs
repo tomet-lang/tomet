@@ -50,10 +50,6 @@ pub enum Problem {
     /// `id` written in `::meta(...)`. `::meta` holds free attributes; what the language itself
     /// reads about a document, its identity, is the attribute `::id(...)`.
     MetaIdMoved,
-    /// A `{...}` written on an attribute that has no body: `::meta(){ a: 1 }`. Its entries go in
-    /// the `(...)`: `::meta(a: 1)`. Only the header of `::blueprint` takes one. A `::dictionary` does not:
-    /// its terms are `;@term("word")[meaning]` blocks of the document body.
-    UnexpectedMeta { attribute: &'static str },
     /// The `(...)` of an attribute of entries is something else: `::macro(gh)`, or a bare value
     /// among the entries, as in `::meta(2, a: 1)`. An entry needs a name:
     /// `::macro(gh: "...")`.
@@ -98,20 +94,6 @@ impl std::fmt::Display for Problem {
                 write!(
                     f,
                     "`id` is not written in `::meta`; the identity of a document is `::id(...)`"
-                )
-            }
-            Problem::UnexpectedMeta {
-                attribute: "dictionary",
-            } => write!(
-                f,
-                "`::dictionary` takes no `{{...}}`; its terms are blocks of the document body, \
-                 `;@term(\"word\")[meaning]#(id)`"
-            ),
-            Problem::UnexpectedMeta { attribute } => {
-                write!(
-                    f,
-                    "`::{attribute}` takes no `{{...}}`; write its entries in the parentheses, \
-                     `::{attribute}(name: value)`"
                 )
             }
             Problem::ExpectedEntries { attribute } => {
@@ -185,14 +167,6 @@ pub fn check_attributes(attributes: &[Attribute], host: Host) -> Vec<(usize, Pro
             }
         }
 
-        if spec.shape != Shape::ArgsAndMeta && decl.meta.is_some() {
-            problems.push((
-                idx,
-                Problem::UnexpectedMeta {
-                    attribute: spec.name,
-                },
-            ));
-        }
         if spec.shape == Shape::Entries {
             if let Err(error) = decl.entries() {
                 problems.push((idx, entries_problem(spec.name, error)));
@@ -285,24 +259,20 @@ fn check_version_slot(
 }
 
 /// The version an attribute wrote, where its kind keeps it: `::version(1.10)` takes it as an
-/// argument, `::vocabulary(ns, version: "1.0.0")` as a named argument, and `::blueprint` as
-/// `version:` in its `{...}` body.
+/// argument, and the header of a vocabulary or a blueprint as a named argument:
+/// `::vocabulary(ns, version: "1.0.0")`, `::blueprint(writ, version: "1.0.0")`.
 fn written_version(decl: &Attribute, kind: AttributeKind) -> Option<Value> {
     match kind {
         AttributeKind::Version => decl
             .args_view()
             .and_then(|view| view.get("version").cloned()),
-        AttributeKind::Vocabulary => {
+        AttributeKind::Vocabulary | AttributeKind::Blueprint => {
             if decl.is_own_header() {
                 decl.args.as_ref()?.get("version").cloned()
             } else {
                 None
             }
         }
-        AttributeKind::Blueprint => match &decl.meta {
-            Some(tuple) => tuple.get("version").cloned(),
-            _ => None,
-        },
         _ => None,
     }
 }
@@ -619,7 +589,6 @@ mod tests {
                 ("kind".into(), Value::Scalar(Scalar::Text("note".into()))),
                 ("version".into(), Value::Scalar(Scalar::Int(1))),
             ])),
-            None,
         );
         let problems = check_attributes(&[good_kind], Host::Tmt);
         assert!(problems.is_empty());
@@ -630,7 +599,6 @@ mod tests {
                 ("kind".into(), Value::Scalar(Scalar::Text("note".into()))),
                 ("version".into(), Value::Scalar(Scalar::Text("abc".into()))),
             ])),
-            None,
         );
         let problems = check_attributes(&[bad_version], Host::Tmt);
         assert_eq!(problems.len(), 1);
@@ -654,7 +622,7 @@ mod tests {
         too_many_tuple
             .try_push_unnamed(Value::Scalar(Scalar::Int(2)))
             .unwrap();
-        let too_many_args = Attribute::new("use", Some(too_many_tuple), None);
+        let too_many_args = Attribute::new("use", Some(too_many_tuple));
         let problems = check_attributes(&[too_many_args], Host::Tmt);
         assert_eq!(problems.len(), 1);
         assert_eq!(
@@ -748,7 +716,6 @@ mod tests {
                 "version".into(),
                 Value::Scalar(Scalar::Float(1.10)),
             )])),
-            None,
         );
         assert!(check_attributes(&[good_ver], Host::Tmt).is_empty());
 
@@ -758,7 +725,6 @@ mod tests {
                 "version".into(),
                 Value::Scalar(Scalar::Text("1.0-beta".into())),
             )])),
-            None,
         );
         assert!(check_attributes(&[good_prerelease], Host::Tmt).is_empty());
 
@@ -768,7 +734,6 @@ mod tests {
                 "version".into(),
                 Value::Scalar(Scalar::Text("1.0.0_beta".into())),
             )])),
-            None,
         );
         let problems = check_attributes(&[bad_ver], Host::Tmt);
         assert_eq!(problems.len(), 1);
@@ -783,7 +748,7 @@ mod tests {
         let bad = |name: &str, version: &str| {
             let src = match name {
                 "vocabulary" => format!("::vocabulary(deck, version: {version})\n"),
-                _ => format!("::blueprint(note){{ version: {version} }}\n"),
+                _ => format!("::blueprint(note, version: {version})\n"),
             };
             problems_of(&src)
         };
@@ -813,7 +778,7 @@ mod tests {
             "::use(deck, <$version>)\n",
             "::version($(expr.ver))\n",
             "::vocabulary(deck, version: $(expr.ver))\n",
-            "::blueprint(note){ version: $(expr.ver) }\n",
+            "::blueprint(note, version: $(expr.ver))\n",
         ] {
             let doc = parse(src);
             let decls: Vec<_> = attributes(&doc).into_iter().map(|f| f.attribute).collect();
@@ -880,7 +845,6 @@ mod tests {
                 "gh".into(),
                 Value::Scalar(Scalar::Int(42)),
             )])),
-            None,
         );
         let problems = check_attributes(&[bad_macro], Host::Tmt);
         assert_eq!(problems.len(), 1);
@@ -905,7 +869,6 @@ mod tests {
                     ("default".into(), Value::Scalar(Scalar::Text("3".into()))),
                 ])),
             )])),
-            None,
         );
         let problems = check_attributes(&[bad_var], Host::Tmt);
         assert_eq!(problems.len(), 1);
@@ -958,7 +921,6 @@ mod tests {
                 "target".into(),
                 Value::Scalar(Scalar::Text("deck".into())),
             )])),
-            None,
         );
         // `use` is Scope::Both
         assert!(check_attributes(std::slice::from_ref(&use_decl), Host::Tmt).is_empty());
@@ -970,7 +932,6 @@ mod tests {
                 "type".into(),
                 Value::Scalar(Scalar::Text("commonmark".into())),
             )])),
-            None,
         );
         // `export` is Scope::Tmt
         assert!(check_attributes(std::slice::from_ref(&export_decl), Host::Tmt).is_empty());
@@ -992,14 +953,12 @@ mod tests {
             Some(Tuple::from_unnamed([Value::Scalar(Scalar::Text(
                 "a".into(),
             ))])),
-            None,
         );
         let meta2 = Attribute::new(
             "id",
             Some(Tuple::from_unnamed([Value::Scalar(Scalar::Text(
                 "b".into(),
             ))])),
-            None,
         );
         let problems = check_attributes(&[meta1, meta2], Host::Ctmt);
         assert_eq!(problems.len(), 1);
@@ -1025,7 +984,6 @@ mod tests {
                 "target".into(),
                 Value::Scalar(Scalar::Text("a".into())),
             )])),
-            None,
         );
         let use2 = Attribute::new(
             "use",
@@ -1033,7 +991,6 @@ mod tests {
                 "target".into(),
                 Value::Scalar(Scalar::Text("b".into())),
             )])),
-            None,
         );
         let problems = check_attributes(&[use1, use2], Host::Tmt);
         assert!(problems.is_empty());
@@ -1102,46 +1059,14 @@ mod tests {
     }
 
     #[test]
-    fn a_brace_body_is_refused_on_every_declaration_that_takes_none() {
-        let src = |name: &str| format!("::{name}(){{ a: 1 }}\n");
-        for kind in AttributeKind::ALL {
-            let found = problems_of(&src(kind.name()));
-            let unexpected = Problem::UnexpectedMeta {
-                attribute: kind.name(),
-            };
-            assert_eq!(
-                found.contains(&unexpected),
-                kind.shape() != Shape::ArgsAndMeta,
-                "{kind}: {found:?}"
-            );
-        }
-        assert_eq!(
-            Problem::UnexpectedMeta { attribute: "meta" }.to_string(),
-            "`::meta` takes no `{...}`; write its entries in the parentheses, `::meta(name: value)`"
-        );
+    fn the_blueprint_header_says_its_version_in_its_parentheses() {
+        assert!(problems_of("::blueprint(note, version: \"1.0.0\")\n").is_empty());
     }
 
     #[test]
-    fn the_blueprint_header_still_takes_its_body() {
-        assert!(problems_of("::blueprint(note){ version: 1.0 }\n").is_empty());
-    }
-
-    #[test]
-    fn a_dictionary_header_takes_no_body_and_points_at_the_document_body() {
+    fn a_dictionary_header_and_registration_are_both_parentheses() {
         assert!(problems_of("::dictionary(tomet)\n").is_empty());
         assert!(problems_of("::dictionary(tomet: @file(tomet.dict.tmt))\n").is_empty());
-        let found = problems_of("::dictionary(tomet){ \"a\": @term[x] }\n");
-        assert_eq!(
-            found,
-            [Problem::UnexpectedMeta {
-                attribute: "dictionary"
-            }]
-        );
-        assert_eq!(
-            found[0].to_string(),
-            "`::dictionary` takes no `{...}`; its terms are blocks of the document body, \
-             `;@term(\"word\")[meaning]#(id)`"
-        );
     }
 
     #[test]

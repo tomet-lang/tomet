@@ -7,7 +7,7 @@ use tomet_scalar::Scalar;
 use tomet_semantics::AttributeKind;
 use tomet_semantics::{ElementKind, attribute_args_view, classify_attribute_lenient};
 use tomet_semantics_core::admits;
-use tomet_tree::{DataExt, ValueExt, attribute_new, for_each_attribute, for_each_attribute_mut};
+use tomet_tree::{ValueExt, attribute_new, for_each_attribute, for_each_attribute_mut};
 use tomet_type::Type;
 
 use crate::expressions::{Evaluator, Unresolved, resolve_expressions_with};
@@ -32,7 +32,7 @@ pub fn extract_blueprint_info(doc: &Document) -> Option<BlueprintInfo> {
         {
             return;
         }
-        let target_kind = match &declaration.data.args {
+        let target_kind = match &declaration.args {
             Some(tuple) => {
                 if let Some(s) = tuple
                     .get("target")
@@ -49,20 +49,13 @@ pub fn extract_blueprint_info(doc: &Document) -> Option<BlueprintInfo> {
             None => "unknown".to_string(),
         };
 
-        let mut description = None;
-
-        if let Some(entries) = declaration
-            .data
-            .meta
+        // What the blueprint says about itself is named in its `(...)`, beside the target.
+        let description = declaration
+            .args
             .as_ref()
-            .map(|v| v.named().collect::<Vec<_>>())
-        {
-            for (k, v) in entries {
-                if k == "description" {
-                    description = v.as_str().map(String::from);
-                }
-            }
-        }
+            .and_then(|args| args.get("description"))
+            .and_then(|v| v.as_str())
+            .map(String::from);
 
         result = Some(BlueprintInfo {
             target_kind,
@@ -157,12 +150,11 @@ pub fn instantiate_blueprint_with(
                 .to_string();
 
             declaration.name = Name::bare("kind");
-            declaration.data.args = Some(Tuple::from_unnamed([Value::Scalar(Scalar::Text(
+            // Only the target survives: `version` and `description` describe the blueprint, not
+            // the document it produces.
+            declaration.args = Some(Tuple::from_unnamed([Value::Scalar(Scalar::Text(
                 target_kind,
             ))]));
-            // `{version, description}` describes the blueprint, not the
-            // document it produces, so it does not survive promotion.
-            declaration.data.meta = None;
             changed = true;
         }
     });
@@ -324,7 +316,8 @@ pub fn apply_blueprint_with(
             .unwrap_or_default();
 
         for (key, bp_val) in bp_entries {
-            let doc_val = doc_meta_decl.and_then(|d| d.data.get_attr(&key));
+            let doc_val =
+                doc_meta_decl.and_then(|d| d.args.as_ref().and_then(|args| args.get(&key)));
             match doc_val {
                 None => {
                     meta_patch_entries.push((key, bp_val));
@@ -385,19 +378,19 @@ pub fn apply_blueprint_with(
     let mut patch = Document::default();
     if let Some(target_kind) = &add_kind {
         let mut kind_decl = attribute_new("kind");
-        kind_decl.data.args = Some(Tuple::from_unnamed([Value::Scalar(Scalar::Text(
+        kind_decl.args = Some(Tuple::from_unnamed([Value::Scalar(Scalar::Text(
             target_kind.clone(),
         ))]));
         patch.header.push(kind_decl);
     }
     if add_id || overwrite_id {
         let mut id_decl = attribute_new("id");
-        id_decl.data.args = bp_id_decl.and_then(|d| d.data.args.clone());
+        id_decl.args = bp_id_decl.and_then(|d| d.args.clone());
         patch.header.push(id_decl);
     }
     if !meta_patch_entries.is_empty() {
         let mut meta_decl = attribute_new("meta");
-        meta_decl.data.args = Some(Tuple::from_named(meta_patch_entries));
+        meta_decl.args = Some(Tuple::from_named(meta_patch_entries));
         patch.header.push(meta_decl);
     }
     patch.body = missing_sections;
@@ -457,7 +450,7 @@ pub fn apply_blueprint_with(
             if let Some(doc_id) = doc.header.iter_mut().find(|d| {
                 classify_attribute_lenient(d) == ElementKind::Attribute(AttributeKind::Id)
             }) {
-                doc_id.data.args = patch_id.data.args.clone();
+                doc_id.args = patch_id.args.clone();
                 changed = true;
             }
         }
@@ -481,11 +474,11 @@ pub fn apply_blueprint_with(
                 classify_attribute_lenient(d) == ElementKind::Attribute(AttributeKind::Meta)
             }) {
                 for (k, v) in filled_entries {
-                    doc_meta.data.set_prop(&k, v);
+                    doc_meta.args.get_or_insert_with(Tuple::new).set(&k, v);
                 }
             } else {
                 let mut new_meta = attribute_new("meta");
-                new_meta.data.args = Some(Tuple::from_named(filled_entries));
+                new_meta.args = Some(Tuple::from_named(filled_entries));
                 doc.header.push(new_meta);
             }
             changed = true;
@@ -559,7 +552,7 @@ mod tests {
     #[test]
     fn instantiating_leaves_one_kind() {
         let (doc, _) = instantiate(
-            "::kind(blueprint)\n::blueprint(daily-note){\n  version: \"1.0\"\n}\n\n=[ Plan ]\n",
+            "::kind(blueprint)\n::blueprint(daily-note, version: \"1.0\")\n\n=[ Plan ]\n",
             EvalValue::Scalar(Scalar::None),
         );
 
@@ -568,7 +561,6 @@ mod tests {
             if classify_attribute_lenient(declaration)
                 == ElementKind::Attribute(AttributeKind::Kind)
                 && let Some(s) = declaration
-                    .data
                     .args
                     .as_ref()
                     .and_then(|t| t.nth_unnamed(0))
@@ -582,8 +574,7 @@ mod tests {
 
     #[test]
     fn extracts_blueprint_info() {
-        let src =
-            "::blueprint(daily-note){\n  description: \"Daily note\"\n}\n\n=[ Plan ]#(plan)\n";
+        let src = "::blueprint(daily-note, description: \"Daily note\")\n\n=[ Plan ]#(plan)\n";
         let doc = tomet_ast_parser::parse_document(src).unwrap();
         let info = extract_blueprint_info(&doc).unwrap();
         assert_eq!(info.target_kind, "daily-note");
@@ -631,7 +622,7 @@ mod tests {
             .find(|d| classify_attribute_lenient(d) == ElementKind::Attribute(AttributeKind::Kind))
             .expect("::kind");
         assert_eq!(
-            kind.data.args,
+            kind.args,
             Some(Tuple::from_unnamed([Value::Scalar(Scalar::Text(
                 "task".into()
             ))]))
@@ -643,7 +634,7 @@ mod tests {
             .find(|d| classify_attribute_lenient(d) == ElementKind::Attribute(AttributeKind::Id))
             .expect("::id");
         assert_eq!(
-            id.data.args,
+            id.args,
             Some(Tuple::from_unnamed([Value::Scalar(Scalar::Text(
                 UUID.into()
             ))]))
@@ -655,7 +646,7 @@ mod tests {
             .find(|d| classify_attribute_lenient(d) == ElementKind::Attribute(AttributeKind::Meta))
             .expect("::meta");
         assert_eq!(
-            meta.data.get_attr("title"),
+            meta.args.as_ref().and_then(|args| args.get("title")),
             Some(&Value::Scalar(Scalar::Text("Untitled".into())))
         );
 
@@ -691,7 +682,7 @@ mod tests {
             .find(|d| classify_attribute_lenient(d) == ElementKind::Attribute(AttributeKind::Id))
             .expect("::id");
         assert_eq!(
-            id.data.args,
+            id.args,
             Some(Tuple::from_unnamed([Value::Scalar(Scalar::Text(
                 "123e4567-e89b-12d3-a456-426614174000".into()
             ))]))
@@ -703,7 +694,7 @@ mod tests {
             .find(|d| classify_attribute_lenient(d) == ElementKind::Attribute(AttributeKind::Meta))
             .expect("::meta");
         assert_eq!(
-            meta.data.get_attr("count"),
+            meta.args.as_ref().and_then(|args| args.get("count")),
             Some(&Value::Scalar(Scalar::Int(42)))
         );
     }
@@ -721,7 +712,7 @@ mod tests {
             .find(|d| classify_attribute_lenient(d) == ElementKind::Attribute(AttributeKind::Id))
             .expect("::id");
         assert_eq!(
-            id.data.args,
+            id.args,
             Some(Tuple::from_unnamed([Value::Scalar(Scalar::Text(
                 UUID.into()
             ))]))
@@ -733,7 +724,7 @@ mod tests {
             .find(|d| classify_attribute_lenient(d) == ElementKind::Attribute(AttributeKind::Meta))
             .expect("::meta");
         assert_eq!(
-            meta.data.get_attr("count"),
+            meta.args.as_ref().and_then(|args| args.get("count")),
             Some(&Value::Scalar(Scalar::Int(99)))
         );
     }
@@ -751,7 +742,7 @@ mod tests {
             .find(|d| classify_attribute_lenient(d) == ElementKind::Attribute(AttributeKind::Id))
             .expect("::id");
         assert_eq!(
-            id.data.args,
+            id.args,
             Some(Tuple::from_unnamed([Value::Scalar(Scalar::Text(
                 "not-a-uuid".into()
             ))]))
@@ -763,7 +754,7 @@ mod tests {
             .find(|d| classify_attribute_lenient(d) == ElementKind::Attribute(AttributeKind::Meta))
             .expect("::meta");
         assert_eq!(
-            meta.data.get_attr("count"),
+            meta.args.as_ref().and_then(|args| args.get("count")),
             Some(&Value::Scalar(Scalar::Text("not-an-int".into())))
         );
     }

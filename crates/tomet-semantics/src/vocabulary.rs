@@ -1550,7 +1550,7 @@ pub fn use_problems(header: &[tomet_ast::Attribute]) -> Vec<(usize, UseProblem)>
         if classify_attribute_lenient(declaration) != ElementKind::Attribute(AttributeKind::Use) {
             continue;
         }
-        let Some(args) = declaration.data.args.as_ref() else {
+        let Some(args) = declaration.args.as_ref() else {
             continue;
         };
         for (name, value) in args.named() {

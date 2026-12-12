@@ -1167,7 +1167,7 @@ title: "My Shelf"
         );
         assert_eq!(header.len(), 2);
         assert_eq!(header[0].name.name, "kind");
-        let kind_args = header[0].data.args.as_ref().unwrap();
+        let kind_args = header[0].args.as_ref().unwrap();
         assert_eq!(
             kind_args.nth_unnamed(0),
             Some(&tomet_ast::Value::Scalar(Scalar::Text("shelf".into())))

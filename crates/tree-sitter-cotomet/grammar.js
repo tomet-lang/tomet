@@ -13,8 +13,8 @@
 // can appear (top level, inside another scope, and inside `(...)` / `{ ... }`
 // containers).
 //
-// A document may open with attributes about itself: `::name`, then `(args)`
-// and optionally a `{meta}`, on one line (`::kind(catalog, 2)`,
+// A document may open with attributes about itself: `::name`, then `(args)`,
+// on one line (`::kind(catalog, 2)`,
 // `::meta(title: "x")`). The `(args)` are required, even when empty
 // (`::meta()`). The parser wants them before the first entry; the grammar
 // accepts one wherever a top-level entry may stand.
@@ -64,20 +64,15 @@ module.exports = grammar({
 
     _scope_item: ($) => choice($.pair, $.scope, ",", $._newline),
 
-    // `::name(args){meta}`. The `::` is its own token: where an entry may
-    // start it is read as the sigil, and after a key it is two `:` as before.
-    // The `(args)` make the attribute (the primary group); the `{meta}` after
-    // them is optional and only a secondary group, so it cannot stand alone.
-    // `prec.right`: a `{` right after an attribute is its meta group, not the
-    // start of the next entry.
+    // `::name(args)`. The `::` is its own token: where an entry may start it is
+    // read as the sigil, and after a key it is two `:` as before. The `(args)` make
+    // the attribute, and are all of it: an attribute takes no `{...}`, which is the
+    // sugar of a `::meta(...)` connect.
     attribute: ($) =>
-      prec.right(
-        seq(
-          "::",
-          field("name", alias($.word, $.name)),
-          field("arguments", $.arguments),
-          optional(field("meta", $.meta_group)),
-        ),
+      seq(
+        "::",
+        field("name", alias($.word, $.name)),
+        field("arguments", $.arguments),
       ),
 
     // The `(...)` of an attribute, the `(` right after the name. Its entries
@@ -141,9 +136,6 @@ module.exports = grammar({
     // `(a, b)` / `(k: v)` / `(name { ... })`: a tuple, the one value container of
     // the language. Holds named entries, named scopes, and unnamed entries.
     tuple: ($) => seq("(", repeat($._value_item), ")"),
-
-    // `{ ... }`: optional meta group attached after an attribute's `(args)`.
-    meta_group: ($) => seq("{", repeat($._value_item), "}"),
 
     // `name(arg, ...)`, the `(` right after the name. Arguments may
     // run over several lines and hold named and unnamed entries.

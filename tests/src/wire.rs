@@ -152,7 +152,7 @@ fn auto_and_a_number_as_written_reach_the_wire_and_back() {
     let doc = parse_document("::meta(auto: auto, kept: 1.10, e: 1e3, big: 123456789012345678901234567890, i: 1, f: 1.5)\n")
         .expect("parses");
     let doc = round_trip!(Document, &doc);
-    let args = doc.header[0].data.args.as_ref().expect("args");
+    let args = doc.header[0].args.as_ref().expect("args");
     let scalar = |key: &str| wire!(args.get(key).unwrap())["Scalar"].clone();
     assert_eq!(scalar("auto"), serde_json::json!("Auto"));
     assert_eq!(scalar("kept"), serde_json::json!({"Number": "1.10"}));

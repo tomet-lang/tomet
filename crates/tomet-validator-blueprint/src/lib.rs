@@ -88,7 +88,7 @@ pub fn extract_blueprint_schema(blueprint: &Document) -> Option<BlueprintSchema>
         match classify_attribute_lenient(declaration) {
             ElementKind::Attribute(AttributeKind::Blueprint) => {
                 found_blueprint = true;
-                if let Some(args) = &declaration.data.args {
+                if let Some(args) = &declaration.args {
                     if let Some(target) = args
                         .get("target")
                         .or_else(|| args.get("kind"))

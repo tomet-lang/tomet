@@ -251,19 +251,23 @@ fn a_declaration_with_a_primary_group_is_valid() {
         "::name()\n",
         "::name(a: 1)\n",
         "::name[ x ]\n",
-        "::name(a)[ x ]{ c: 1 }#(i)\n",
+        "::name(a)[ x ]#(i)\n",
         "::kind(config)\n",
         "::meta()\n",
         "::meta(id: x, title: T)\n",
-        // The ones that keep a `{}` body have a `()` before it.
-        "::vocabulary(ns){ a: 1 }\n",
-        "::blueprint(x){ a: 1 }\n",
+        "::blueprint(x, version: \"1.0.0\")\n",
     ] {
         assert_eq!(ok(src).header.len(), 1, "{src:?}");
     }
-    let doc = ok("::vocabulary(ns){ a: 1 }\n");
-    assert!(doc.header[0].data.args.is_some());
-    assert!(doc.header[0].data.meta.is_some());
+    // No declaration takes a `{...}`: what it holds is in its `(...)`.
+    for src in ["::vocabulary(ns){ a: 1 }\n", "::blueprint(x){ a: 1 }\n"] {
+        let err = parse_document(src).unwrap_err();
+        assert!(
+            err.message.contains("takes no `{...}`"),
+            "{src:?}: {}",
+            err.message
+        );
+    }
 }
 
 #[test]

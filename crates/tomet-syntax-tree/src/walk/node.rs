@@ -3,7 +3,7 @@
 use std::ops::ControlFlow;
 use tomet_ast::{
     Attribute, Block, Connect, Data, Document, Element, ElementView, Expression, Hole, Id, Inline,
-    List, ListItem, Section, TypeSlot, Value,
+    List, ListItem, Section, Tuple, TypeSlot, Value,
 };
 use tomet_span::Span;
 
@@ -196,7 +196,10 @@ pub enum Visit<B = ()> {
 #[deny(clippy::wildcard_enum_match_arm)]
 pub fn children<'a>(node: Node<'a>, f: &mut dyn FnMut(Node<'a>, Place)) {
     match node {
-        Node::Attribute(a) => groups(&a.data, a.content.as_deref(), f),
+        Node::Attribute(a) => {
+            args(a.args.as_ref(), f);
+            content(a.content.as_deref(), f);
+        }
         Node::Block(block) => match block {
             Block::Paragraph(p) => inlines(&p.content, Place::Text, f),
             Block::Element(el) => element(el, f),
@@ -277,25 +280,33 @@ fn element<'a>(el: &'a Element, f: &mut dyn FnMut(Node<'a>, Place)) {
     connects(&el.connects, f);
 }
 
-/// `(args)`, `{value}` and `[content]`: what every node that carries data has in common.
+/// `(args)`, `{meta}` and `[content]`: what every node that carries data has in common.
 pub(super) fn groups<'a>(
     d: &'a Data,
-    content: Option<&'a [Block]>,
+    blocks: Option<&'a [Block]>,
     f: &mut dyn FnMut(Node<'a>, Place),
 ) {
     data(d, f);
-    for block in content.into_iter().flatten() {
+    content(blocks, f);
+}
+
+/// The blocks of `[content]`.
+fn content<'a>(blocks: Option<&'a [Block]>, f: &mut dyn FnMut(Node<'a>, Place)) {
+    for block in blocks.into_iter().flatten() {
         f(Node::Block(block), Place::Content);
+    }
+}
+
+/// The values of `(args)`.
+fn args<'a>(args: Option<&'a Tuple>, f: &mut dyn FnMut(Node<'a>, Place)) {
+    for v in args.into_iter().flat_map(Tuple::values) {
+        f(Node::Value(v), Place::Args);
     }
 }
 
 /// `(args)` and `{meta}`.
 fn data<'a>(d: &'a Data, f: &mut dyn FnMut(Node<'a>, Place)) {
-    if let Some(args) = &d.args {
-        for v in args.values() {
-            f(Node::Value(v), Place::Args);
-        }
-    }
+    args(d.args.as_ref(), f);
     if let Some(meta) = &d.meta {
         for v in meta.values() {
             f(Node::Value(v), Place::Meta);

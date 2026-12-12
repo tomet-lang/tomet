@@ -21,7 +21,7 @@ pub fn render(root: &mut Command, doc_id: &str, notice: &str, config: &PrinterCo
 /// Builds a Tomet [`Document`] AST representing the CLI command hierarchy and options.
 pub fn document(root: &mut Command, doc_id: &str, notice: &str) -> Document {
     let mut id = attribute_new("id");
-    id.data.args = Some(Tuple::from_unnamed([Value::Scalar(Scalar::Text(
+    id.args = Some(Tuple::from_unnamed([Value::Scalar(Scalar::Text(
         doc_id.to_string(),
     ))]));
 

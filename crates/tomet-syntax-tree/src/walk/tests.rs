@@ -95,7 +95,7 @@ fn a_scoped_walk_leaves_a_node_it_was_told_to_skip() {
 
 /// The `[...]` value of `::macro(m: [ ... ])` in `src`.
 fn macro_body(doc: &mut Document) -> &mut Value {
-    let Some(args) = &mut doc.header[0].data.args else {
+    let Some(args) = &mut doc.header[0].args else {
         panic!("expected `(name: template)` entries");
     };
     args.nth_mut(0).expect("entry").value_mut()

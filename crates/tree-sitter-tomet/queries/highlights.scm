@@ -121,8 +121,6 @@
 (attribute (args_group ")" @tag))
 (attribute (content_group "[" @tag))
 (attribute (content_group "]" @tag))
-(attribute (meta_group "{" @tag))
-(attribute (meta_group "}" @tag))
 
 ; Connect framing: named connects (::rule()) use subdued punctuation gray
 (connect "::" @punctuation.special)

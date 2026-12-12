@@ -546,9 +546,6 @@ pub fn check_document_attributes(doc: &Document, errors: &mut Vec<Diagnostic>) {
             Problem::MetaIdMoved => {
                 errors.push(Diagnostic::MetaIdMoved { span });
             }
-            Problem::UnexpectedMeta { attribute } => {
-                errors.push(Diagnostic::UnexpectedAttributeMeta { attribute, span });
-            }
             Problem::ExpectedEntries { attribute } => {
                 errors.push(Diagnostic::ExpectedEntries { attribute, span });
             }
@@ -612,9 +609,6 @@ pub fn check_ctmt_attributes(declarations: &[Declared], errors: &mut Vec<Diagnos
             }
             Problem::MetaIdMoved => {
                 errors.push(Diagnostic::MetaIdMoved { span });
-            }
-            Problem::UnexpectedMeta { attribute } => {
-                errors.push(Diagnostic::UnexpectedAttributeMeta { attribute, span });
             }
             Problem::ExpectedEntries { attribute } => {
                 errors.push(Diagnostic::ExpectedEntries { attribute, span });

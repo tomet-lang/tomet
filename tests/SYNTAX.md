@@ -2279,20 +2279,7 @@ Attribute ::meta
 ```
 
 ```
-Attribute ::x
-  args    ("a")
-  content
-    Paragraph
-      Text "b"
-  group
-    c: 1
-  id      "i"
-```
-
-検証:
-
-```
-unknown attribute `x`: only `std` and this document's own `::kind` may be written bare; namespace it (`::ns.x`), or declare the vocabulary that has it and bind it with `::use`
+parse error: 1:12: a `::` attribute takes no `{...}`: write what it holds in its `(...)`
 ```
 
 ### `{...}` だけを取っていた12個の宣言は `(...)` を取る: `meta` `macros` `format` `fields` `workspace` `export` `blueprints` `vocabularies` `dictionaries` `migration` `vars` `elements`。`::meta{ ... }` はもう書けない（下の「主グループの無いネクサス」）
@@ -2339,11 +2326,11 @@ Attribute ::element
   args    {card: {placement: "block"}}
 ```
 
-### `::vocabulary(ns){ ... }` と `::blueprint(kind){ ... }` はもともと `(...)` を持つので、`{...}` の本体をそのまま取る。辞書の語は本文のブロック（`;@term("語")[説明]`）で、`::dictionary(name)` は `{...}` を取らない
+### 宣言は `{...}` を取らない。`::vocabulary(ns, version: ...)` と `::blueprint(kind, version: ...)` は、自分について言うことも `(...)` に書く。辞書の語は本文のブロック（`;@term("語")[説明]`）
 
 ```tmt
-::vocabulary(ns){ version: "1.0.0" }
-::blueprint(note){ version: "1.0" }
+::vocabulary(ns, version: "1.0.0")
+::blueprint(note, version: "1.0")
 ::dictionary(tomet)
 
 ;@term("vault")[ a unit ]
@@ -2351,13 +2338,9 @@ Attribute ::element
 
 ```
 Attribute ::vocabulary
-  args    ("ns")
-  group
-    version: "1.0.0"
+  args    ("ns", version: "1.0.0")
 Attribute ::blueprint
-  args    ("note")
-  group
-    version: "1.0"
+  args    ("note", version: "1.0")
 Attribute ::dictionary
   args    ("tomet")
 Block  @term
@@ -2365,12 +2348,6 @@ Block  @term
   content
     Paragraph
       Text "a unit"
-```
-
-検証:
-
-```
-`::vocabulary` takes no `{...}`; write its entries in the parentheses, `::vocabulary(name: value)`
 ```
 
 ### 中身が空の宣言も `()` を書く

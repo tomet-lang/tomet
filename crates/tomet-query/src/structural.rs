@@ -3,11 +3,11 @@
 //! Provides pure in-memory querying over Tomet AST elements by tag,
 //! attribute/property key, and value content.
 
-use tomet_ast::{Attribute, Data, Document, Element, Tuple, Value};
+use tomet_ast::{Attribute, Document, Element, Tuple, Value};
 use tomet_scalar::Scalar;
 use tomet_semantics::Bindings;
 use tomet_span::Span;
-use tomet_tree::{DataExt, for_each_attribute, for_each_element};
+use tomet_tree::{for_each_attribute, for_each_element};
 
 /// Criteria for matching AST elements.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -34,7 +34,7 @@ pub struct StructuralMatch {
 pub fn matches_query(el: &Element, bindings: &Bindings, query: &StructuralQuery) -> bool {
     matches_parts(
         bindings.classify_lenient(&el.name).as_str(),
-        &el.data,
+        [el.data.meta.as_ref(), el.data.args.as_ref()],
         query,
     )
 }
@@ -49,12 +49,14 @@ pub fn matches_declaration_query(
         bindings
             .classify_attribute_lenient(&declaration.name)
             .as_str(),
-        &declaration.data,
+        [None, declaration.args.as_ref()],
         query,
     )
 }
 
-fn matches_parts(tag: &str, data: &Data, query: &StructuralQuery) -> bool {
+/// Whether `tag` and the node's groups, `{meta}` then `(args)`, match `query`.
+fn matches_parts(tag: &str, groups: [Option<&Tuple>; 2], query: &StructuralQuery) -> bool {
+    let groups = || groups.into_iter().flatten();
     if let Some(target_tag) = &query.tag
         && !target_tag.is_empty()
         && !tag.eq_ignore_ascii_case(target_tag)
@@ -64,25 +66,16 @@ fn matches_parts(tag: &str, data: &Data, query: &StructuralQuery) -> bool {
 
     if let Some(target_key) = &query.key
         && !target_key.is_empty()
-        && !data.has_prop_key(target_key)
+        && !groups().any(|group| group.contains_key(target_key))
     {
         return false;
     }
 
     if let Some(sub) = &query.value_contains
         && !sub.is_empty()
+        && !groups().any(|group| tuple_contains_str(group, sub))
     {
-        let in_args = data
-            .args
-            .as_ref()
-            .is_some_and(|t| tuple_contains_str(t, sub));
-        let in_val = data
-            .meta
-            .as_ref()
-            .is_some_and(|v| tuple_contains_str(v, sub));
-        if !in_args && !in_val {
-            return false;
-        }
+        return false;
     }
 
     true

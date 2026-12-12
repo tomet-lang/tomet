@@ -52,16 +52,6 @@
           }
         ]
       },
-      "meta": {
-        "multiple": false,
-        "required": false,
-        "types": [
-          {
-            "type": "meta_group",
-            "named": true
-          }
-        ]
-      },
       "name": {
         "multiple": false,
         "required": true,
@@ -137,45 +127,6 @@
           "type": "attribute",
           "named": true
         },
-        {
-          "type": "constructor",
-          "named": true
-        },
-        {
-          "type": "pair",
-          "named": true
-        },
-        {
-          "type": "scalar",
-          "named": true
-        },
-        {
-          "type": "scope",
-          "named": true
-        },
-        {
-          "type": "string",
-          "named": true
-        },
-        {
-          "type": "tuple",
-          "named": true
-        },
-        {
-          "type": "type_slot",
-          "named": true
-        }
-      ]
-    }
-  },
-  {
-    "type": "meta_group",
-    "named": true,
-    "fields": {},
-    "children": {
-      "multiple": true,
-      "required": false,
-      "types": [
         {
           "type": "constructor",
           "named": true

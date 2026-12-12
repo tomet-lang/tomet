@@ -81,8 +81,9 @@ fn lower_declaration_holds_to_the_same_rule() {
         assert!(e.message.contains(message), "{src:?}: {}", e.message);
     }
     let root = parse_cst("::vocabulary(ns){ a: 1 }\n");
-    let decl = lower_attribute(&root.children().next().unwrap()).unwrap();
-    assert!(decl.data.args.is_some() && decl.data.meta.is_some());
+    let e =
+        lower_attribute(&root.children().next().unwrap()).expect_err("a `{...}` on a declaration");
+    assert!(e.message.contains("takes no `{...}`"), "{}", e.message);
 }
 
 #[test]
@@ -769,7 +770,6 @@ fn cotomet_lowering_rejects_all_four_non_data_constructs_with_exact_offsets() {
         ("::meta(a: <$int>)\n", "a type slot", 10),
         ("::meta(a: <?m>)\n", "a hole", 10),
         ("::meta(a: [])\n", "block content", 10),
-        ("::meta() { k: <?m> }\n", "a hole", 14),
         ("a: @e() { k: <?m> }\n", "a hole", 13),
         ("::meta(a: $(x))\n", "an attribute takes no expression", 10),
     ] {
@@ -834,7 +834,7 @@ fn tmt_markup_expands_bare_dotted_keys_and_keeps_quoted_and_numeric_flat() {
          @memo(a.b: 1, \"a.b\": 2, 1.0: 3, true.a: 4){ c.d: 5, \"c.d\": 6, 1.0: 7, true: 8 }\n",
     )
     .unwrap();
-    let decl_args = doc.header[0].data.args.as_ref().unwrap();
+    let decl_args = doc.header[0].args.as_ref().unwrap();
     assert!(!decl_args.contains_key("url.wiki"));
     assert_eq!(
         decl_args
@@ -896,7 +896,7 @@ invoked: call(1, b { c: 2 }, d { e: 3 })
     let root = parse_cst_data_file(ctmt_src);
     let df = lower_data_document(&root, ctmt_src).unwrap();
     assert_eq!(df.header.len(), 1);
-    let ctor_args = df.header[0].data.args.as_ref().unwrap();
+    let ctor_args = df.header[0].args.as_ref().unwrap();
     let git = ctor_args.get("git").unwrap().as_tuple().unwrap();
     let args = git.get("args").unwrap().as_tuple().unwrap();
     let url = args.get("url").unwrap().as_tuple().unwrap();
@@ -1013,7 +1013,7 @@ invoked: call(1, b { c: 2 }, d { e: 3 })
 }
 ";
     let doc = file(tmt_src).unwrap();
-    let decl_args = doc.header[0].data.args.as_ref().unwrap();
+    let decl_args = doc.header[0].args.as_ref().unwrap();
     let decl_url = decl_args
         .get("git")
         .unwrap()
@@ -1253,7 +1253,7 @@ fn scopes_in_tmt_groups_and_connects_validate_conflicts_and_merges() {
     assert!(file("@elem(){ a {$ x } }\n").is_err());
 
     let decl_quoted = file("::decl(a { x: 1 }, \"a.x\": 2)\n").unwrap();
-    let decl_args = decl_quoted.header[0].data.args.as_ref().unwrap();
+    let decl_args = decl_quoted.header[0].args.as_ref().unwrap();
     assert_eq!(
         decl_args
             .get("a")

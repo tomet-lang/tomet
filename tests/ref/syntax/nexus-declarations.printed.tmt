@@ -24,7 +24,7 @@
 
 ::element(card: (display: block))
 
-::blueprint(daily){ version: "1.0" }
+::blueprint(daily, version: "1.0")
 
 =[本文]
 宣言のあとの本文。

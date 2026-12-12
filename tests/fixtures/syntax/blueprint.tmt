@@ -1,12 +1,13 @@
 ::kind(blueprint)
-::blueprint(memo){
+::blueprint(
+  memo
   version: "1.0.0"
   description: "ブループリントの形を覆うフィクスチャ"
-}
+)
 
-=[ 三つのスロット ]
+=[ 名前と `(...)` ]
 
-識別子は `blueprint`、入力は生成物の kind、データは雛形自身についての情報。
+名前は `blueprint`。`(...)` の位置引数は生成物の kind、名前付きの引数は雛形自身についての情報。
 位置引数は `target` に正規化される。`kind` ではない——すぐ上の `::kind` と
 二行のうちに二度出て、別のものを指すことになるので。
 

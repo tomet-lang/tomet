@@ -318,11 +318,6 @@ pub enum Diagnostic {
         first: Option<Span>,
         span: Span,
     },
-    /// A `{...}` written on a declaration that takes none: `::meta(){ a: 1 }`. Only the header of
-    /// `::blueprint` has a body; the others hold their entries in `(...)`.
-    ///
-    /// `span` is the whole declaration: a group has no span of its own.
-    UnexpectedAttributeMeta { attribute: &'static str, span: Span },
     /// The `(...)` of a declaration of `name: value` entries holds something else, such as
     /// `::macro(gh)`. `span` is the whole declaration.
     ExpectedEntries { attribute: &'static str, span: Span },
@@ -418,7 +413,6 @@ impl Diagnostic {
             Diagnostic::DisallowedInContent { span, .. } => *span,
             Diagnostic::NotForThisHost { span, .. } => *span,
             Diagnostic::InvalidUse { span, .. } => *span,
-            Diagnostic::UnexpectedAttributeMeta { span, .. } => *span,
             Diagnostic::ExpectedEntries { span, .. } => *span,
             Diagnostic::UnexpectedAttributeProse { span, .. } => *span,
             Diagnostic::RetiredAttribute { span, .. } => *span,
@@ -479,7 +473,6 @@ impl Diagnostic {
             Diagnostic::InvalidFieldValue { .. } => "invalid-field-value",
             Diagnostic::NotForThisHost { .. } => "not-for-this-host",
             Diagnostic::InvalidUse { .. } => "invalid-use",
-            Diagnostic::UnexpectedAttributeMeta { .. } => "unexpected-attribute-meta",
             Diagnostic::ExpectedEntries { .. } => "expected-entries",
             Diagnostic::UnexpectedAttributeProse { .. } => "unexpected-attribute-prose",
             Diagnostic::RetiredAttribute { .. } => "retired-attribute",
@@ -880,9 +873,6 @@ impl Diagnostic {
                 }
             }
             // One wording, in `tomet_attribute::Problem`, for the problems of a declaration.
-            Diagnostic::UnexpectedAttributeMeta { attribute, .. } => {
-                write!(f, "{}", Problem::UnexpectedMeta { attribute })
-            }
             Diagnostic::ExpectedEntries { attribute, .. } => {
                 write!(f, "{}", Problem::ExpectedEntries { attribute })
             }

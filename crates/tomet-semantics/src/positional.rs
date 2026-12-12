@@ -1,4 +1,4 @@
-use tomet_ast::{Attribute, Data, ElementView, Name, Tuple, Value};
+use tomet_ast::{Attribute, ElementView, Name, Tuple, Value};
 use tomet_scalar::Scalar;
 use tomet_semantics_core::{Slots, TupleView};
 use tomet_tree::ValueExt;
@@ -137,7 +137,7 @@ pub fn element_args_view_in<'a>(
     el: ElementView<'a>,
     bindings: &Bindings,
 ) -> Option<TupleView<'a, 'static>> {
-    args_view_in(element_slots(el.name, bindings), el.data)
+    args_view_in(element_slots(el.name, bindings), el.data.args.as_ref())
 }
 
 /// Arguments view for a declaration: `::kind(config, 2)` views `kind` and `version`.
@@ -153,7 +153,7 @@ pub fn attribute_args_view_in<'a>(
 ) -> Option<TupleView<'a, 'static>> {
     args_view_in(
         attribute_slots(&declaration.name, bindings),
-        &declaration.data,
+        declaration.args.as_ref(),
     )
 }
 
@@ -166,8 +166,11 @@ pub fn constructor_args_view<'a>(
 }
 
 /// Views `args` through `slots`.
-fn args_view_in<'a>(slots: Slots<'static>, data: &'a Data) -> Option<TupleView<'a, 'static>> {
-    let args = data.args.as_ref()?;
+fn args_view_in<'a>(
+    slots: Slots<'static>,
+    args: Option<&'a Tuple>,
+) -> Option<TupleView<'a, 'static>> {
+    let args = args?;
     let first_key = slots.get(0);
     let recovered = if !slots.is_empty() {
         recover_target_scheme_entry(first_key, args)
@@ -225,18 +228,18 @@ mod tests {
         // `::kind(name, 2)` is two bare entries; `::kind(name)` is one scalar.
         for (name, name_key) in [("kind", "kind"), ("use", "target")] {
             let mut decl = tomet_tree::attribute_new(name);
-            decl.data.args = Some(Tuple::from_unnamed([s("deck"), i(2)]));
+            decl.args = Some(Tuple::from_unnamed([s("deck"), i(2)]));
             let view = attribute_args_view(&decl).unwrap();
             assert_eq!(view.get(name_key), Some(&s("deck")), "::{name}(deck, 2)");
             assert_eq!(view.get("version"), Some(&i(2)));
-            assert_eq!(view.tuple(), decl.data.args.as_ref().unwrap());
+            assert_eq!(view.tuple(), decl.args.as_ref().unwrap());
 
             // the version may be left out
-            decl.data.args = Some(Tuple::from_unnamed([s("deck")]));
+            decl.args = Some(Tuple::from_unnamed([s("deck")]));
             let view = attribute_args_view(&decl).unwrap();
             assert_eq!(view.get(name_key), Some(&s("deck")), "::{name}(deck)");
             assert_eq!(view.get("version"), None);
-            assert_eq!(view.tuple(), decl.data.args.as_ref().unwrap());
+            assert_eq!(view.tuple(), decl.args.as_ref().unwrap());
 
             // `@kind` is no element, and has no slots
             let mut el = element_new(Name::bare(name));

@@ -936,7 +936,7 @@ mod tests {
             "::meta(a: 1)\n",
             "::meta()\n",
             "::meta[ x ]\n",
-            "::vocabulary(ns){ version: \"1.0.0\" }\n",
+            "::vocabulary(ns, version: \"1.0.0\")\n",
             "::dictionary(n)\n\n;@term(\"a\")\n| x\n",
             "- item ::rule(a)\n",
             "- item ::meta(a: 1)\n",
@@ -1142,7 +1142,7 @@ mod tests {
 
     #[test]
     fn parses_single_quoted_strings() {
-        let src = "::settings(title: 'my title') { path: 'foo/bar' }\n";
+        let src = "::settings(title: 'my title', path: 'foo/bar')\n";
         let tree = parse(src);
         assert!(!tree.root_node().has_error());
         assert!(find_kind(tree.root_node(), "string").is_some());
@@ -1152,7 +1152,7 @@ mod tests {
     fn a_value_braced_map_is_an_error_and_named_scopes_and_tuples_parse() {
         // Value-position braced map (`key: { ... }`) and anonymous `{ ... }` are errors.
         for bad in [
-            "::settings() {\n  elements {\n    bookmark {\n      title: { type: string }\n    }\n  }\n}\n",
+            "@settings(){\n  elements {\n    bookmark {\n      title: { type: string }\n    }\n  }\n}\n",
             "@card({ a: 1 })\n",
             "@card(k: { a: 1 })\n",
             "@card(){ { a: 1 } }\n",
@@ -1164,7 +1164,7 @@ mod tests {
         // Named scopes work inside `(...)` and `{...}` containers alongside tuples.
         for good in [
             "::settings(\n  elements: (\n    bookmark: (\n      title: (type: string)\n    )\n  )\n)\n",
-            "::settings() {\n  elements {\n    bookmark {\n      title: (type: string)\n    }\n  }\n}\n",
+            "@settings(){\n  elements {\n    bookmark {\n      title: (type: string)\n    }\n  }\n}\n",
             "::constructor(git { args.url { type: string } })\n",
             "==[ Heading ]{ ui { theme: dark } }\n",
             "@card(a { x: 1 }, \"b/c\" { y: 2 }){ empty {}, outer { inner { k: 1 } } }\n",
@@ -1302,8 +1302,19 @@ mod tests {
     }
 
     #[test]
-    fn an_attribute_takes_groups_and_an_id_but_no_connect() {
-        let tree = parse("::x(a)[ b ]{ c: 1 }#(i)\n");
+    fn an_attribute_takes_groups_and_an_id_but_no_braces_or_connect() {
+        // `{...}` is the sugar of a `::meta(...)` connect, and an attribute takes no connect, so
+        // an attribute holds no `meta_group`. Known gap: the grammar reads the `{ c: 1 }` after it
+        // as text, where the real parser refuses it.
+        let tree = parse("::x(a){ c: 1 }\n");
+        let attribute = nodes_of_kind(&tree, "attribute");
+        assert_eq!(attribute.len(), 1);
+        assert!(
+            nodes_of_kind(&tree, "meta_group").is_empty(),
+            "{}",
+            tree.root_node().to_sexp()
+        );
+        let tree = parse("::x(a)[ b ]#(i)\n");
         assert!(
             !tree.root_node().has_error(),
             "{}",

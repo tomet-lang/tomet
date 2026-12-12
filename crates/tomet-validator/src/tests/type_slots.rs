@@ -226,7 +226,7 @@ fn a_type_seat_as_an_argument_or_a_version_is_unknown_until_it_is_filled() {
         );
     }
     assert_eq!(
-        version_problems("::blueprint(note){ version: <$version(default: \"1.0\")> }\n"),
+        version_problems("::blueprint(note, version: <$version(default: \"1.0\")>)\n"),
         Vec::<String>::new()
     );
 }

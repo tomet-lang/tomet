@@ -14,24 +14,26 @@ fn a_double_colon_line_is_a_document_declaration() {
     assert_eq!(doc.header.len(), 2);
     let kind = &doc.header[0];
     assert_eq!(kind.name, Name::bare("kind"));
-    assert!(kind.data.args.is_some());
+    assert!(kind.args.is_some());
     let meta = &doc.header[1];
     assert_eq!(meta.name, Name::bare("meta"));
-    assert!(meta.data.args.is_some());
+    assert!(meta.args.is_some());
     assert_eq!(doc.body.len(), 1);
     assert!(matches!(doc.body[0], Block::Section(_)));
 }
 
 #[test]
-fn a_declaration_takes_the_same_groups_as_an_element() {
-    let doc = parse_document("::x(a)[ b ]{ c: 1 }#(i)\n").unwrap();
+fn a_declaration_takes_the_groups_of_an_element_but_braces() {
+    let doc = parse_document("::x(a)[ b ]#(i)\n").unwrap();
     assert_eq!(doc.header.len(), 1);
     let d = &doc.header[0];
     assert_eq!(d.name, Name::bare("x"));
-    assert!(d.data.args.is_some());
+    assert!(d.args.is_some());
     assert!(d.content.is_some());
-    assert!(d.data.meta.is_some());
     assert!(d.id.is_some());
+    // `{...}` is the sugar of a `::meta(...)` connect, and a declaration takes no connect.
+    let err = parse_document("::x(a){ c: 1 }\n").unwrap_err();
+    assert!(err.message.contains("takes no `{...}`"), "{}", err.message);
 }
 
 #[test]

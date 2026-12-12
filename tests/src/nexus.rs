@@ -311,21 +311,18 @@ fn the_twelve_declarations_read_their_parenthesised_arguments() {
             .find(|d| d.name.name == name)
             .unwrap_or_else(|| panic!("no `::{name}` in the fixture"));
         assert!(
-            decl.data.args.is_some(),
+            decl.args.is_some(),
             "`::{name}(...)` should carry its entries as `(args)`"
         );
-        assert!(
-            decl.data.meta.is_none(),
-            "`::{name}(...)` has no `{{...}}` body"
-        );
     }
-    // The header of `::blueprint(kind){...}` keeps its body.
-    let decl = doc
+    // The header of a blueprint names itself and says its version in the same `(...)`.
+    let args = doc
         .header
         .iter()
-        .find(|d| d.name.name == "blueprint" && d.data.meta.is_some())
-        .expect("no `::blueprint(...){...}` in the fixture");
-    assert!(decl.data.args.is_some(), "`::blueprint(...)` names itself");
+        .filter(|d| d.name.name == "blueprint")
+        .find_map(|d| d.args.as_ref().filter(|args| args.nth_unnamed(0).is_some()))
+        .expect("no `::blueprint(kind, ...)` header in the fixture");
+    assert!(args.get("version").is_some(), "{args:?}");
 }
 
 #[test]

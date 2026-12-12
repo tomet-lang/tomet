@@ -175,13 +175,13 @@ pub fn is_attribute(node: &SyntaxNode) -> bool {
             .is_some_and(|t| t.kind() == K::COLON)
 }
 
-/// `::name(args){meta}[content]#(id)`. A dotted name is namespaced, as an element's is:
+/// `::name(args)[content]#(id)`. A dotted name is namespaced, as an element's is:
 /// `::catasto.upstream(...)` is the attribute `upstream` of the namespace `catasto`.
 pub fn lower_attribute(node: &SyntaxNode) -> Result<Attribute> {
     lower_attribute_with(node, crate::element::DataPolicy::AllowAll)
 }
 
-/// Lowers a `::name(...)` attribute enforcing `policy` on its `(args)` and `{meta}`.
+/// Lowers a `::name(...)` attribute enforcing `policy` on its `(args)`.
 pub(crate) fn lower_attribute_with(
     node: &SyntaxNode,
     policy: crate::element::DataPolicy,
@@ -192,7 +192,7 @@ pub(crate) fn lower_attribute_with(
         .ok_or_else(|| unsupported("an attribute without a sigil"))?;
     let (start, _) = range_of(&sigil);
     let name = name_of(&sigil)?;
-    // Before any group is read: a nameless `::(...)` would otherwise merge into the args.
+    // Before any group is read.
     if node.children().any(|n| n.kind() == K::CONNECT) {
         return Err(err(
             start,
@@ -200,6 +200,13 @@ pub(crate) fn lower_attribute_with(
         ));
     }
     require_primary_group(node, &sigil.text().to_string(), start)?;
+    // `{...}` is the sugar of a `::meta(...)` connect, and an attribute takes no connect.
+    if let Some(meta) = node.children().find(|n| n.kind() == K::META) {
+        return Err(err(
+            range_of(&meta).0,
+            "a `::` attribute takes no `{...}`: write what it holds in its `(...)`",
+        ));
+    }
     let read = lower_groups_with(node, policy)?;
     let end = node
         .children()
@@ -208,7 +215,7 @@ pub(crate) fn lower_attribute_with(
         .unwrap_or(start);
     Ok(Attribute {
         name,
-        data: read.data,
+        args: read.data.args,
         content: read.content,
         id: read.id,
         span: Span::new(start, end),

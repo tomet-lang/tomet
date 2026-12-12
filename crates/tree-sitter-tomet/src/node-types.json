@@ -66,19 +66,11 @@
           "named": true
         },
         {
-          "type": "connect",
-          "named": true
-        },
-        {
           "type": "content_group",
           "named": true
         },
         {
           "type": "id_group",
-          "named": true
-        },
-        {
-          "type": "meta_group",
           "named": true
         },
         {

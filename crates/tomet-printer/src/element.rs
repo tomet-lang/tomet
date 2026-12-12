@@ -1,8 +1,8 @@
 //! Rendering elements, values, args, and connects.
 
 use tomet_ast::{
-    Attribute, Block, Connect, Data, ElementView, Expr, ExprKind, Expression, Hole, Placement,
-    Tuple, TypeSlot, Value,
+    Attribute, Block, Connect, ElementView, Expr, ExprKind, Expression, Hole, Placement, Tuple,
+    TypeSlot, Value,
 };
 use tomet_config::PrinterConfig;
 use tomet_spelling::{is_name, key_text};
@@ -141,7 +141,15 @@ pub fn render_element(el: ElementView<'_>, config: &PrinterConfig) -> String {
         el.content.is_some(),
     ));
     let name = el.name.name.as_str();
-    out.push_str(&render_groups(name, el.data, el.content, config));
+    out.push_str(&render_groups(
+        name,
+        el.data.args.as_ref(),
+        el.content,
+        config,
+    ));
+    if let Some(meta) = &el.data.meta {
+        out.push_str(&render_element_value(meta, config));
+    }
     out.push_str(&render_id(el.id));
     out.push_str(&render_connects(el.connects, config));
     out
@@ -185,12 +193,12 @@ pub fn render_declaration(declaration: &Attribute, config: &PrinterConfig) -> St
     }
     let mut out = format!("::{}", declaration.name);
     out.push_str(empty_primary_group(
-        declaration.data.args.is_some(),
+        declaration.args.is_some(),
         declaration.content.is_some(),
     ));
     out.push_str(&render_groups(
         &declaration.name.name,
-        &declaration.data,
+        declaration.args.as_ref(),
         declaration.content.as_deref(),
         config,
     ));
@@ -205,18 +213,18 @@ fn empty_primary_group(has_args: bool, has_content: bool) -> &'static str {
     if has_args || has_content { "" } else { "()" }
 }
 
-/// `(args)`, `[content]` and `{value}` as one node of that bare `name` has
-/// them: `args` and `content` in the order the configuration asks for.
+/// `(args)` and `[content]` as one node of that bare `name` has them, in the order the
+/// configuration asks for.
 fn render_groups(
     name: &str,
-    data: &Data,
+    args: Option<&Tuple>,
     content: Option<&[Block]>,
     config: &PrinterConfig,
 ) -> String {
     let mut out = String::new();
 
     let render_args_cb = |out: &mut String| {
-        if let Some(args) = &data.args {
+        if let Some(args) = args {
             out.push('(');
             out.push_str(&render_args(args, Some(name), config));
             out.push(')');
@@ -245,9 +253,6 @@ fn render_groups(
         }
     }
 
-    if let Some(meta) = &data.meta {
-        out.push_str(&render_element_value(meta, config));
-    }
     out
 }
 

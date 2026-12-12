@@ -31,16 +31,9 @@ pub fn collect_cache_requests(doc: &Document) -> Vec<LocatedCacheRequest> {
 pub fn collect_cache_requests_from_data_file(doc: &Document<Value>) -> Vec<LocatedCacheRequest> {
     let mut requests = Vec::new();
     for decl in &doc.header {
-        if let Some(args) = &decl.data.args {
+        if let Some(args) = &decl.args {
             for entry in args.entries() {
                 tomet_tree::for_each_expr_in_value(entry.value(), |interp| {
-                    collect_from_expr(&interp.expr, &mut requests);
-                });
-            }
-        }
-        if let Some(group) = &decl.data.meta {
-            for value in group.values() {
-                tomet_tree::for_each_expr_in_value(value, |interp| {
                     collect_from_expr(&interp.expr, &mut requests);
                 });
             }

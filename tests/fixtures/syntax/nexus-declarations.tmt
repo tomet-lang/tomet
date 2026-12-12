@@ -1,6 +1,6 @@
 // The declarations that used to take `{...}` alone take `(...)`:
-// `::meta(...)`, not `::meta{...}`. `::blueprint(kind){ ... }` already had a
-// `(...)` and keeps the `{...}` body after it. The parser reads declarations without knowing what they mean, so
+// `::meta(...)`, not `::meta{...}`. No declaration takes `{...}`: `::blueprint(kind, version: ...)`
+// says what it is about itself in its `(...)` too. The parser reads declarations without knowing what they mean, so
 // one document can carry all of them.
 
 ::kind(fixture)
@@ -20,7 +20,7 @@
 ::element(
   card: ( display: block )
 )
-::blueprint(daily){ version: "1.0" }
+::blueprint(daily, version: "1.0")
 
 =[ 本文 ]
 

@@ -114,7 +114,7 @@ fn a_declared_version_is_held_to_the_version_type() {
         "::vocabulary(deck, version: \"1.0-beta\")\n",
         "::vocabulary(deck, version: 1.10)\n",
         "::vocabulary(deck, version: 2)\n",
-        "::blueprint(note){ version: \"1.0\", description: \"x\" }\n",
+        "::blueprint(note, version: \"1.0\", description: \"x\")\n",
         "::version(1.0)\n",
         "::version(1.10)\n",
         "::version(1.10.0)\n",
@@ -135,7 +135,7 @@ fn a_declared_version_is_held_to_the_version_type() {
             "the text \"1.0.0_beta\"",
         ),
         (
-            "::blueprint(note){ version: true }\n",
+            "::blueprint(note, version: true)\n",
             "`true` is not a version",
         ),
         ("::version(v1)\n", "the text \"v1\" is not a version"),

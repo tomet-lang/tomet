@@ -503,8 +503,9 @@ $fn(
             "::constructor(\n  git {\n    a: 1,\n    nested {\n      x: 10\n    }\n  },\n  ui {\n    b: 2\n  }\n)\n"
         );
 
-        let value_data_src = "::blueprint(memo){\n  version: \"1.0\"\n  ui {\n    theme: dark\n    compact: true\n  }\n}\n";
-        let value_data_always = "::blueprint(memo){\n  version: \"1.0\",\n  ui {\n    theme: dark,\n    compact: true,\n  },\n}\n";
+        let value_data_src =
+            "@memo(){\n  version: \"1.0\"\n  ui {\n    theme: dark\n    compact: true\n  }\n}\n";
+        let value_data_always = "@memo(){\n  version: \"1.0\",\n  ui {\n    theme: dark,\n    compact: true,\n  },\n}\n";
         assert_eq!(
             formatted(MultilineComma::Always, value_data_src),
             value_data_always

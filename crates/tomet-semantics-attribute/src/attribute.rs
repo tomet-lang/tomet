@@ -4,13 +4,11 @@ use tomet_span::Span;
 
 use crate::kind::AttributeKind;
 
-/// An attribute: its name, the `(args)` it was written with, the
-/// `[prose]` after them, and its `{meta}`.
+/// An attribute: its name, the `(args)` it was written with, and the `[prose]` after them.
 ///
-/// Owned, because a tomet attribute's meta is built from its group, not stored. A `.tmt`
-/// document gives one through [`Attribute::from_ast`]; a `.ctmt` file's header is the same
-/// things. A standard attribute is written on its `(args)`; `{meta}` is the body of
-/// `::blueprint` alone (see [`Shape`](crate::Shape)).
+/// A `.tmt` document gives one through [`Attribute::from_ast`]; a `.ctmt` file's header is the same
+/// things. An attribute takes no `{...}`: that is the sugar of a `::meta(...)` connect, and an
+/// attribute is attached to nothing.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Attribute {
     /// The name of the attribute, after `::`, namespace included as written
@@ -21,9 +19,6 @@ pub struct Attribute {
     pub args: Option<Tuple>,
     /// `[prose]` as written, a [`Value::Blocks`].
     pub prose: Option<Value>,
-    /// `{meta}`, the group read as a tuple. Only an attribute of shape
-    /// [`Shape::ArgsAndMeta`](crate::Shape::ArgsAndMeta) has one.
-    pub meta: Option<Tuple>,
 }
 
 /// Why an attribute's `(args)` and `[prose]` do not make entries.
@@ -40,8 +35,8 @@ pub enum EntriesError {
 
 impl Attribute {
     /// An attribute built from its parts.
-    pub fn new(name: impl AsRef<str>, args: Option<Tuple>, meta: Option<Tuple>) -> Attribute {
-        Attribute::with_prose(name, args, None, meta)
+    pub fn new(name: impl AsRef<str>, args: Option<Tuple>) -> Attribute {
+        Attribute::with_prose(name, args, None)
     }
 
     /// [`new`](Attribute::new), with the `[prose]` it was written with.
@@ -49,13 +44,11 @@ impl Attribute {
         name: impl AsRef<str>,
         args: Option<Tuple>,
         prose: Option<Value>,
-        meta: Option<Tuple>,
     ) -> Attribute {
         Attribute {
             name: name.as_ref().to_string(),
             args,
             prose,
-            meta,
         }
     }
 
@@ -66,12 +59,11 @@ impl Attribute {
     pub fn from_ast(attribute: &tomet_ast::Attribute) -> Option<Attribute> {
         Some(Attribute::with_prose(
             attribute.name.to_string(),
-            attribute.data.args.clone(),
+            attribute.args.clone(),
             attribute
                 .content
                 .as_ref()
                 .map(|blocks| Value::Blocks(blocks.clone())),
-            attribute.data.meta.clone(),
         ))
     }
 
@@ -218,7 +210,6 @@ mod tests {
             Some(&Value::Scalar(Scalar::Text("x".into())))
         );
         assert_eq!(view1.get("0"), None);
-        assert_eq!(found[1].attribute.meta, None);
     }
 
     #[test]

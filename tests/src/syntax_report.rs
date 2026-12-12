@@ -639,10 +639,9 @@ const CASES: &[Case] = &[
     ),
     case(
         None,
-        "`::vocabulary(ns){ ... }` と `::blueprint(kind){ ... }` はもともと `(...)` を持つので、\
-         `{...}` の本体をそのまま取る。辞書の語は本文のブロック（`;@term(\"語\")[説明]`）で、\
-         `::dictionary(name)` は `{...}` を取らない",
-        "::vocabulary(ns){ version: \"1.0.0\" }\n::blueprint(note){ version: \"1.0\" }\n\
+        "宣言は `{...}` を取らない。`::vocabulary(ns, version: ...)` と `::blueprint(kind, version: ...)` \
+         は、自分について言うことも `(...)` に書く。辞書の語は本文のブロック（`;@term(\"語\")[説明]`）",
+        "::vocabulary(ns, version: \"1.0.0\")\n::blueprint(note, version: \"1.0\")\n\
          ::dictionary(tomet)\n\n;@term(\"vault\")[ a unit ]\n",
     ),
     case(None, "中身が空の宣言も `()` を書く", "::meta()\n"),
@@ -971,9 +970,9 @@ fn dump_file(file: &Document) -> String {
 fn dump_declaration(out: &mut String, declaration: &Attribute, depth: usize) {
     indent(out, depth);
     let _ = writeln!(out, "Attribute ::{}", declaration.name);
-    dump_groups(
+    dump_args_and_content(
         out,
-        &declaration.data,
+        declaration.args.as_ref(),
         declaration.content.as_deref(),
         depth,
     );
@@ -1176,17 +1175,7 @@ fn dump_connect(out: &mut String, connect: &Connect, depth: usize) {
 
 /// `(args)`, `[content]` and `{value}`, the groups a node has in common.
 fn dump_groups(out: &mut String, data: &Data, content: Option<&[Block]>, depth: usize) {
-    if let Some(args) = &data.args {
-        indent(out, depth + 1);
-        let _ = writeln!(out, "args    {}", tuple_str(args));
-    }
-    if let Some(content) = content {
-        indent(out, depth + 1);
-        out.push_str("content\n");
-        for block in content {
-            dump_block(out, block, depth + 2);
-        }
-    }
+    dump_args_and_content(out, data.args.as_ref(), content, depth);
     match &data.meta {
         Some(meta) => {
             indent(out, depth + 1);
@@ -1201,6 +1190,26 @@ fn dump_groups(out: &mut String, data: &Data, content: Option<&[Block]>, depth: 
             }
         }
         None => {}
+    }
+}
+
+/// `(args)` and `[content]`, the groups a declaration has too.
+fn dump_args_and_content(
+    out: &mut String,
+    args: Option<&Tuple>,
+    content: Option<&[Block]>,
+    depth: usize,
+) {
+    if let Some(args) = args {
+        indent(out, depth + 1);
+        let _ = writeln!(out, "args    {}", tuple_str(args));
+    }
+    if let Some(content) = content {
+        indent(out, depth + 1);
+        out.push_str("content\n");
+        for block in content {
+            dump_block(out, block, depth + 2);
+        }
     }
 }
 

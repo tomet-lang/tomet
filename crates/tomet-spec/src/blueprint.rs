@@ -540,7 +540,7 @@ pub fn to_ast(spec: &CtmtBlueprintSpec) -> Document<Value> {
             ValueSpec::Tuple(tuple) => tuple_spec_to_ast(tuple),
             other => Tuple::from_unnamed([value_spec_to_ast(other)]),
         };
-        decl.data.args = Some(args);
+        decl.args = Some(args);
         header.push(decl);
     }
 
@@ -550,7 +550,7 @@ pub fn to_ast(spec: &CtmtBlueprintSpec) -> Document<Value> {
 
 fn simple_decl(name: &str, arg: &str) -> Attribute {
     let mut decl = attribute_new(name);
-    decl.data.args = Some(Tuple::from_unnamed([Value::Scalar(Scalar::Text(
+    decl.args = Some(Tuple::from_unnamed([Value::Scalar(Scalar::Text(
         arg.to_string(),
     ))]));
     decl

@@ -302,7 +302,7 @@ mod tests {
     #[test]
     fn leaves_brackets_braces_strings_and_code_blocks_untouched() {
         let brackets_and_braces = "\
-::meta(a: 1){
+@meta(a: 1){
   b: 2
 }
 
@@ -318,7 +318,7 @@ mod tests {
 
         // Nested `(...)` inside `{...}` still collapses before `}`.
         let nested_in_braces = "\
-::meta(a: 1){
+@meta(a: 1){
   b: (
     c: (
       d: 1
@@ -327,7 +327,7 @@ mod tests {
 }
 ";
         let want_nested_in_braces = "\
-::meta(a: 1){
+@meta(a: 1){
   b: (
     c: (
       d: 1

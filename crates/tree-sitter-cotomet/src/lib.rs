@@ -23,15 +23,14 @@
 //!  | scopes and `key: value` entries (`cotomet::parse_document`); the grammar reads a stray
 //!  | value at top level as the value it is, while refusing bare values inside a `scope`.
 //! -| **An attribute may stand anywhere an entry may.** The parser reads
-//!  | `::name(args){meta}` only before the first entry; the grammar has no
+//!  | `::name(args)` only before the first entry; the grammar has no
 //!  | notion of "before", so one after an entry is read as an attribute too.
 //! -| **No block comments.** cotomet has `//` only; `/* */` is a tomet
 //!  | document construct.
 //!
-//! An attribute is `::name(args)`, with an optional `{meta}` after the
-//! `(args)`. The `(args)` are the primary group and are required, even empty
-//! (`::meta()`); `::meta{ a: 1 }` and a bare `::meta` are errors in the parser
-//! and in the grammar alike.
+//! An attribute is `::name(args)`. The `(args)` are required, even empty
+//! (`::meta()`), and are all of it: `::meta{ a: 1 }`, `::meta(a: 1){ b: 2 }` and a
+//! bare `::meta` are errors in the parser and in the grammar alike.
 //!
 //! A scope is `name { ... }` (colon-less, where `name` is bare/dotted or
 //! quoted), allowed wherever named entries may appear (at top level, inside
@@ -245,7 +244,7 @@ mod tests {
             "::meta()\n",
             "::meta(title: \"Catalog\", tags: (a, b))\n",
             "::meta(\n  title: \"x\"\n)\na: 1\n",
-            "::config(format: json){ strict: true }\n",
+            "::config(format: json, strict: true)\n",
             "::macro(gh: \"https://x/${1}\")\n::var(a: 1)\n",
         ] {
             let tree = parse(src);
@@ -255,7 +254,12 @@ mod tests {
                 tree.root_node().to_sexp()
             );
         }
-        for src in ["::meta\n", "::meta{ a: 1 }\n", "::meta{}\n"] {
+        for src in [
+            "::meta\n",
+            "::meta{ a: 1 }\n",
+            "::meta{}\n",
+            "::config(format: json){ strict: true }\n",
+        ] {
             let tree = parse(src);
             assert!(
                 tree.root_node().has_error(),
@@ -264,8 +268,8 @@ mod tests {
             );
         }
         assert_eq!(
-            sexp("::config(format: json){ strict: true }\n"),
-            "(document (attribute name: (name) arguments: (arguments (pair key: (key) value: (scalar (word)))) meta: (meta_group (pair key: (key) value: (scalar (word))))))"
+            sexp("::config(format: json, strict: true)\n"),
+            "(document (attribute name: (name) arguments: (arguments (pair key: (key) value: (scalar (word))) (pair key: (key) value: (scalar (word))))))"
         );
     }
 
@@ -364,7 +368,7 @@ ui.hero_chips: (
             "a: (\"x/y\" { c: 1 })\n",
             "a: call(b { c: 1 })\n",
             "::constructor(git { args.url { type: string } })\n",
-            "::meta(a: 1){ ui { theme: dark } }\n",
+            "::meta(a: 1, ui { theme: dark })\n",
         ] {
             let tree = parse(good);
             assert!(

@@ -285,13 +285,6 @@ impl LoadedDictionaries {
             ));
             return;
         };
-        if found.attribute.meta.is_some() {
-            self.errors.push(format!(
-                "declared dictionary {label}: `::dictionary({name}){{...}}` is retired; write each term \
-                 as a block of the document, `;@term(\"word\")[meaning]#(id)`"
-            ));
-            return;
-        }
         if let Some((held, _)) = self.by_name.get(&name) {
             self.errors.push(format!(
                 "declared dictionary {label}: `{name}` is already the dictionary of {held}"
@@ -519,16 +512,6 @@ mod tests {
         let d = loaded.get("d").expect("d");
         assert!(d.by_name("a").is_some() && d.by_name("b").is_some());
         assert_eq!(d.by_name("a").expect("a").description.len(), 1);
-    }
-
-    #[test]
-    fn the_retired_brace_body_is_refused_and_says_where_the_terms_go() {
-        let loaded = loaded(&[("old.tmt", "::dictionary(old){\n  \"a\": @term[ A ]\n}\n")]);
-        assert!(loaded.is_empty());
-        assert_eq!(loaded.errors.len(), 1, "{:?}", loaded.errors);
-        assert!(loaded.errors[0].contains("old.tmt"));
-        assert!(loaded.errors[0].contains("retired"), "{:?}", loaded.errors);
-        assert!(loaded.errors[0].contains(";@term("), "{:?}", loaded.errors);
     }
 
     #[test]

@@ -43,20 +43,12 @@ pub fn extract_exports_hash(doc: &Document) -> u64 {
     let mut hash_bytes = Vec::new();
     for declaration in &doc.header {
         hash_bytes.extend_from_slice(declaration.name.name.as_bytes());
-        if let Some(args) = &declaration.data.args {
+        if let Some(args) = &declaration.args {
             for entry in args.entries() {
                 if let Some(name) = entry.name() {
                     hash_bytes.extend_from_slice(name.as_bytes());
                 }
                 if let Some(text) = entry.value().as_scalar().and_then(|s| s.text()) {
-                    hash_bytes.extend_from_slice(text.as_bytes());
-                }
-            }
-        }
-        if let Some(val) = &declaration.data.meta {
-            for (k, v) in val.named() {
-                hash_bytes.extend_from_slice(k.as_bytes());
-                if let Some(text) = v.as_scalar().and_then(|s| s.text()) {
                     hash_bytes.extend_from_slice(text.as_bytes());
                 }
             }

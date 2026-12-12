@@ -166,7 +166,7 @@ mod tests {
         let mut meta_keys = Vec::new();
         tomet_tree::for_each_attribute(&doc, |declaration| {
             if declaration.name.is_bare_named("id") {
-                id = declaration.data.args.clone();
+                id = declaration.args.clone();
             }
             if declaration.name.is_bare_named("meta")
                 && let Some(Value::Tuple(tuple)) =
@@ -229,7 +229,7 @@ mod tests {
         assert_eq!(doc.header.len(), 2, "no declaration was added");
         let layout = &doc.header[1];
         assert_eq!(layout.name.to_string(), "ng.layout");
-        let dir = layout.data.args.as_ref().and_then(|args| args.get("dir"));
+        let dir = layout.args.as_ref().and_then(|args| args.get("dir"));
         assert_eq!(dir.and_then(tomet_tree::ValueExt::as_str), Some("radial"));
     }
 }

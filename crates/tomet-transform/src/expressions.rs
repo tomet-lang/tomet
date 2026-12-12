@@ -235,7 +235,7 @@ impl Pass<'_> {
     }
 
     fn declaration(&mut self, mut declaration: Attribute) -> Attribute {
-        declaration.data = self.data(declaration.data);
+        declaration.args = declaration.args.map(|t| self.tuple(t));
         declaration.content = self.content(declaration.content);
         declaration
     }

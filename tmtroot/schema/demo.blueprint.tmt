@@ -1,8 +1,9 @@
 ::kind(blueprint)
-::blueprint(demo){
+::blueprint(
+  demo
   version:     "1.0"
   description: "Demo blueprint showcasing type seats, expressions, and apply"
-}
+)
 ::var(
   title:      (default: "Untitled Demo")
   base_score: (type: int, default: 10)

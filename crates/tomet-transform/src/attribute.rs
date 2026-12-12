@@ -4,7 +4,7 @@ use tomet_ast::{Attribute, Document, Tuple, Value};
 use tomet_scalar::Scalar;
 use tomet_semantics::AttributeKind;
 use tomet_semantics::{ElementKind, classify_attribute_lenient};
-use tomet_tree::{DataExt, attribute_new, for_each_attribute_mut};
+use tomet_tree::{attribute_new, for_each_attribute_mut};
 
 /// Promotes a property `prop_key` from a declaration matching `source_filter` into a new top-level
 /// declaration `::target_directive_name(val)`, inserting it at `target_index`
@@ -27,7 +27,10 @@ where
         if extracted_val.is_some() || !source_filter(declaration) {
             return;
         }
-        extracted_val = declaration.data.remove_prop(prop_key);
+        extracted_val = declaration
+            .args
+            .as_mut()
+            .and_then(|args| args.remove(prop_key));
     });
 
     let Some(prop_val) = extracted_val else {
@@ -64,7 +67,7 @@ where
         Value::Tuple(tuple) => tuple,
         other => Tuple::from_unnamed([other]),
     };
-    new_directive.data.args = Some(args);
+    new_directive.args = Some(args);
 
     doc.header.insert(insert_pos, new_directive);
     true

@@ -1,6 +1,8 @@
 //! The mutable walk: a sink for the things a walk may change.
 
-use tomet_ast::{Attribute, Block, Connect, Data, Document, Element, Id, Inline, List, Value};
+use tomet_ast::{
+    Attribute, Block, Connect, Data, Document, Element, Id, Inline, List, Tuple, Value,
+};
 use tomet_span::Span;
 
 /// What a mutable walk hands over. A mutable walk cannot share the borrow with [`children`], so it
@@ -26,7 +28,8 @@ pub(super) struct MutWalk<'s, S: Sink> {
 impl<S: Sink> MutWalk<'_, S> {
     fn attribute(&mut self, a: &mut Attribute) {
         self.sink.id(&mut a.id, a.span);
-        self.groups(&mut a.data, a.content.as_deref_mut());
+        self.args(a.args.as_mut());
+        self.content(a.content.as_deref_mut());
     }
 
     #[deny(clippy::wildcard_enum_match_arm)]
@@ -97,18 +100,23 @@ impl<S: Sink> MutWalk<'_, S> {
 
     fn groups(&mut self, d: &mut Data, content: Option<&mut [Block]>) {
         self.data(d);
+        self.content(content);
+    }
+
+    fn content(&mut self, content: Option<&mut [Block]>) {
         for block in content.into_iter().flatten() {
             self.block(block);
         }
     }
 
-    #[deny(clippy::wildcard_enum_match_arm)]
-    fn data(&mut self, d: &mut Data) {
-        if let Some(args) = &mut d.args {
-            for v in args.values_mut() {
-                self.value(v);
-            }
+    fn args(&mut self, args: Option<&mut Tuple>) {
+        for v in args.into_iter().flat_map(Tuple::values_mut) {
+            self.value(v);
         }
+    }
+
+    fn data(&mut self, d: &mut Data) {
+        self.args(d.args.as_mut());
         if let Some(meta) = &mut d.meta {
             for v in meta.values_mut() {
                 self.value(v);

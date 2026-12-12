@@ -612,7 +612,7 @@ fn a_callout_without_a_primary_group_is_printed_with_an_empty_one() {
 fn a_declaration_without_a_primary_group_is_printed_with_an_empty_one() {
     let decl = tomet_ast::Attribute {
         name: Name::bare("thing"),
-        data: Data::default(),
+        args: None,
         content: None,
         id: None,
         span: Span::dummy(),
@@ -697,19 +697,19 @@ fn a_declaration_of_entries_is_printed_in_parentheses_and_reads_back() {
         let printed = document_to_tmt(&before);
         assert_eq!(printed, src, "{src:?} is printed as written");
         let after = tomet_ast_parser::parse_document(&printed).expect("the print reparses");
-        assert_eq!(before.header[0].data, after.header[0].data, "{src:?}");
+        assert_eq!(before.header[0].args, after.header[0].args, "{src:?}");
     }
 }
 
-/// A declaration keeps a `{...}` body after its parentheses; the printer does not know which ones mean it.
+/// A declaration says what it holds in its parentheses, the header of a vocabulary or a blueprint
+/// included.
 #[test]
-fn a_declaration_with_a_body_keeps_its_braces() {
+fn a_declaration_header_is_printed_in_its_parentheses() {
     for src in [
-        "::vocabulary(deck){ version: 1.0.0, open: true }\n",
-        "::blueprint(note){ description: \"A note\" }\n",
+        "::vocabulary(deck, version: 1.0.0, open: true)\n",
+        "::blueprint(note, description: \"A note\")\n",
     ] {
         let before = tomet_ast_parser::parse_document(src).unwrap();
-        assert!(before.header[0].data.meta.is_some(), "{src:?}");
         let printed = document_to_tmt(&before);
         assert_eq!(printed, src, "{src:?} is printed as written");
         assert_eq!(tomet_ast_parser::parse_document(&printed).unwrap(), before);

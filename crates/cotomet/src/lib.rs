@@ -163,20 +163,15 @@ mod tests {
         ))
     }
 
-    fn declared(doc: &Document) -> Vec<(String, Option<Tuple>, Option<Tuple>)> {
+    fn declared(doc: &Document) -> Vec<(String, Option<Tuple>)> {
         doc.header
             .iter()
             .map(|d| {
                 (
                     d.name.name.clone(),
-                    d.data
-                        .args
+                    d.args
                         .as_ref()
                         .map(|t| Tuple::try_from(t.clone()).expect("pure cotomet header args")),
-                    d.data
-                        .meta
-                        .as_ref()
-                        .map(|v| Tuple::try_from(v.clone()).expect("pure cotomet header value")),
                 )
             })
             .collect()
@@ -335,20 +330,14 @@ element: @icon(flame, color: "#f97316")
                         text("catalog"),
                         Value::Scalar(Scalar::Int(2))
                     ])),
-                    None
                 ),
-                (
-                    "use".to_string(),
-                    Some(Tuple::from_unnamed([text("deck")])),
-                    None
-                ),
+                ("use".to_string(), Some(Tuple::from_unnamed([text("deck")])),),
                 (
                     "meta".to_string(),
                     Some(Tuple::from_named([
                         ("id".to_string(), text("x")),
                         ("n".to_string(), Value::Scalar(Scalar::Int(1))),
                     ])),
-                    None
                 ),
             ]
         );
@@ -362,32 +351,24 @@ element: @icon(flame, color: "#f97316")
     }
 
     #[test]
-    fn a_declaration_may_have_both_groups_and_a_comment_after_it() {
-        let f = parse_document("::x(a, b){ c: 1 } // note\n").unwrap();
+    fn a_declaration_holds_its_parentheses_and_a_comment_may_follow_it() {
+        let f = parse_document("::x(a, b, c: 1) // note\n").unwrap();
         assert_eq!(
             declared(&f),
             [(
                 "x".to_string(),
-                Some(Tuple::from_unnamed([text("a"), text("b")])),
-                Some(Tuple::from_named([(
-                    "c".to_string(),
-                    Value::Scalar(Scalar::Int(1))
-                )]))
+                Some(Tuple::from_entries([
+                    TupleEntry::unnamed(text("a")),
+                    TupleEntry::unnamed(text("b")),
+                    TupleEntry::named("c", Value::Scalar(Scalar::Int(1))),
+                ])),
             )]
         );
-        let f = parse_document("::x{ c: 1 }(a)\n").unwrap();
-        assert_eq!(
-            f.header[0].data.args,
-            Some(tomet_ast::Tuple::from_unnamed([tomet_ast::Value::Scalar(
-                Scalar::Text("a".to_string())
-            )]))
-        );
+        // A declaration takes no `{...}`: what it holds is in its `(...)`.
+        assert!(parse_document("::x(a){ c: 1 }\n").is_err());
         // `()` is a declaration's primary group, empty: `::draft` alone does not parse.
         let f = parse_document("::draft()\n").unwrap();
-        assert_eq!(
-            declared(&f),
-            [("draft".to_string(), Some(Tuple::new()), None)]
-        );
+        assert_eq!(declared(&f), [("draft".to_string(), Some(Tuple::new()))]);
         assert!(parse_document("::draft\n").is_err());
     }
 
@@ -395,7 +376,7 @@ element: @icon(flame, color: "#f97316")
     fn a_declaration_reads_mixed_args_like_tmt() {
         let f = parse_document("::kind(note, version: 2)\n").unwrap();
         assert_eq!(
-            f.header[0].data.args,
+            f.header[0].args,
             Some(tomet_ast::Tuple::from_entries([
                 tomet_ast::TupleEntry::unnamed(tomet_ast::Value::Scalar(Scalar::Text(
                     "note".to_string()
@@ -628,15 +609,7 @@ empty {}
             "::constructor(git { args.url { type: string } })\ncustom: (book { title: \"a\" })\n",
         )
         .unwrap();
-        assert!(
-            ok.header[0]
-                .data
-                .args
-                .as_ref()
-                .unwrap()
-                .get("git")
-                .is_some()
-        );
+        assert!(ok.header[0].args.as_ref().unwrap().get("git").is_some());
     }
 
     #[test]

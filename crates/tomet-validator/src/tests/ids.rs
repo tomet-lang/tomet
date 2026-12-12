@@ -106,7 +106,7 @@ fn duplicate_id_nested_inline_is_reported() {
 fn duplicate_id_on_an_element_in_a_value_slot_is_reported() {
     // `@term[ A ]#(dup)` sits in a declaration's `{...}` as the value of a key. It is an anchor like
     // any other (`@link(#dup)` resolves), so a second `#(dup)` is a duplicate.
-    let doc = parse("::blueprint(note){ a: @term[ A ]#(dup) }\n\n=[ H ]#(dup)\n");
+    let doc = parse("::blueprint(note, a: @term[ A ]#(dup))\n\n=[ H ]#(dup)\n");
     let errors = validate_document(&doc);
     assert!(
         errors

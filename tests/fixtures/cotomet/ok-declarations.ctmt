@@ -2,7 +2,7 @@
 ::kind(catalog, 2)
 ::use(deck)
 ::meta(title: "Catalog", tags: (a, b))
-::config(format: json){ strict: true }
+::config(format: json, strict: true)
 
 "tmtroot/a.tmt": "../a.tmt"
 m: ( git: x, rev: y )
