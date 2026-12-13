@@ -580,6 +580,9 @@ pub fn check_document_attributes(doc: &Document, errors: &mut Vec<Diagnostic>) {
                     span,
                 });
             }
+            Problem::BlueprintOnly { attribute } => {
+                errors.push(Diagnostic::BlueprintOnlyAttribute { attribute, span });
+            }
         }
     }
 }
@@ -643,6 +646,9 @@ pub fn check_ctmt_attributes(declarations: &[Declared], errors: &mut Vec<Diagnos
                     instead,
                     span,
                 });
+            }
+            Problem::BlueprintOnly { attribute } => {
+                errors.push(Diagnostic::BlueprintOnlyAttribute { attribute, span });
             }
             Problem::TooManyArguments { attribute, takes } => {
                 errors.push(Diagnostic::TooManyArguments {

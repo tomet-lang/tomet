@@ -245,14 +245,10 @@ pub(crate) fn lower_meta_group(node: &SyntaxNode, policy: DataPolicy) -> Result<
             K::NAMED_ENTRY => {
                 let (path, value, offset) = lower_map_entry_path(child, false, policy)?;
                 match &path {
-                    Some(EntryPath::Single(EntryKey::Name(_)) | EntryPath::Segments(_)) => {}
-                    Some(EntryPath::Single(EntryKey::TypeSlot(_))) => {
-                        return Err(err(
-                            offset,
-                            "a type slot cannot be a key in a '{...}' group; \
-                             write it in '(args)' instead",
-                        ));
+                    Some(p) if p.contains_type_slot() => {
+                        return Err(err(offset, META_NO_TYPE_SLOT_KEY));
                     }
+                    Some(_) => {}
                     None => return Err(err(offset, META_TAKES_PAIRS)),
                 }
                 scope.insert_path(&mut path_prefix, path, value, offset)?;
@@ -293,6 +289,10 @@ pub(crate) fn lower_meta_group(node: &SyntaxNode, policy: DataPolicy) -> Result<
 /// What a `{...}` group says when it is given something without a name.
 const META_TAKES_PAIRS: &str = "a '{...}' group holds 'key: value' pairs only: \
      give an element or a value a key (`key: @name(...)`), or write it in '(args)'";
+
+/// What a `{...}` group says when a `<$type>` slot is used as a key, path segment, or scope head.
+const META_NO_TYPE_SLOT_KEY: &str = "a type slot cannot be a key in a '{...}' group; \
+     write it in '(args)' instead";
 
 /// Lowers a root value node from `parse_cst_value` into a single [`Value`].
 ///
@@ -412,10 +412,21 @@ fn lower_root_builder(
 
 /// Key path of a `NAMED_ENTRY` or `SCOPE` before insertion into a [`ScopeBuilder`].
 pub(crate) enum EntryPath {
-    /// A single unsplit key (from a quoted key, numeric/keyword key, or type seat).
+    /// A single unsplit key (from a quoted key, numeric/keyword key, or type slot).
     Single(EntryKey),
-    /// Bare identifier segments split on `.` (`ui.markers.enable` -> `["ui", "markers", "enable"]`).
-    Segments(Vec<String>),
+    /// Dotted key path segments (`ui.markers.enable`, `<$string>.enable`, `a.<$string>`).
+    Segments(Vec<EntryKey>),
+}
+
+impl EntryPath {
+    fn contains_type_slot(&self) -> bool {
+        match self {
+            EntryPath::Single(key) => matches!(key, EntryKey::TypeSlot(_)),
+            EntryPath::Segments(segs) => {
+                segs.iter().any(|key| matches!(key, EntryKey::TypeSlot(_)))
+            }
+        }
+    }
 }
 
 /// What kind of container a [`ScopeBuilder`] is building.
@@ -435,6 +446,8 @@ enum BuilderKind {
 /// while rejecting duplicate leaf bindings and value-vs-scope conflicts.
 struct ScopeBuilder {
     kind: BuilderKind,
+    /// Whether this builder is a `{...}` meta group or nested inside one (rejects `TypeSlot` keys).
+    in_meta: bool,
     items: Vec<Value>,
     bindings: Vec<(EntryKey, SlotValue)>,
     seen_named: bool,
@@ -457,8 +470,17 @@ fn as_position(name: &str) -> Option<usize> {
     }
 }
 
+fn entry_key_segment_string(key: &EntryKey) -> String {
+    match key {
+        EntryKey::Name(name) => name.clone(),
+        EntryKey::TypeSlot(slot) => slot.to_string(),
+    }
+}
+
 fn format_segment(seg: &str) -> std::borrow::Cow<'_, str> {
-    if seg.is_empty() || seg.contains(['.', ' ', '\t', '\n', '\r', '"', ':']) {
+    if seg.starts_with("<$") && seg.ends_with('>') {
+        std::borrow::Cow::Borrowed(seg)
+    } else if seg.is_empty() || seg.contains(['.', ' ', '\t', '\n', '\r', '"', ':']) {
         std::borrow::Cow::Owned(format!("{seg:?}"))
     } else {
         std::borrow::Cow::Borrowed(seg)
@@ -485,6 +507,17 @@ impl ScopeBuilder {
     fn new(kind: BuilderKind) -> Self {
         Self {
             kind,
+            in_meta: kind == BuilderKind::Meta,
+            items: Vec::new(),
+            bindings: Vec::new(),
+            seen_named: false,
+        }
+    }
+
+    fn new_child(in_meta: bool) -> Self {
+        Self {
+            kind: BuilderKind::Scope,
+            in_meta,
             items: Vec::new(),
             bindings: Vec::new(),
             seen_named: false,
@@ -534,6 +567,9 @@ impl ScopeBuilder {
         prefix: &[String],
         offset: usize,
     ) -> Result<()> {
+        if self.in_meta && matches!(key, EntryKey::TypeSlot(_)) {
+            return Err(err(offset, META_NO_TYPE_SLOT_KEY));
+        }
         self.seen_named = true;
         if let EntryKey::Name(name) = &key {
             match self.kind {
@@ -561,10 +597,7 @@ impl ScopeBuilder {
             EntryKey::TypeSlot(slot) => self.find_type_slot(slot),
         };
         if let Some(idx) = existing {
-            let display = match &key {
-                EntryKey::Name(name) => format_path(prefix, name),
-                EntryKey::TypeSlot(slot) => format_path(prefix, &slot.to_string()),
-            };
+            let display = format_path(prefix, &entry_key_segment_string(&key));
             return Err(match self.bindings[idx].1 {
                 SlotValue::Value(_) => duplicate_key_error(offset, &display),
                 SlotValue::Scope { .. } => err(
@@ -579,13 +612,18 @@ impl ScopeBuilder {
 
     fn open_scope(
         &mut self,
-        name: &str,
+        key: EntryKey,
         prefix: &[String],
         offset: usize,
         scope_span: Option<tomet_span::Span>,
     ) -> Result<&mut ScopeBuilder> {
+        if self.in_meta && matches!(key, EntryKey::TypeSlot(_)) {
+            return Err(err(offset, META_NO_TYPE_SLOT_KEY));
+        }
         self.seen_named = true;
-        if as_position(name).is_some() {
+        if let EntryKey::Name(name) = &key
+            && as_position(name).is_some()
+        {
             match self.kind {
                 BuilderKind::Tuple => {
                     return Err(err(
@@ -604,8 +642,12 @@ impl ScopeBuilder {
                 BuilderKind::Scope => {}
             }
         }
-        if let Some(idx) = self.find_binding_name(name) {
-            let display = format_path(prefix, name);
+        let existing = match &key {
+            EntryKey::Name(name) => self.find_binding_name(name),
+            EntryKey::TypeSlot(slot) => self.find_type_slot(slot),
+        };
+        if let Some(idx) = existing {
+            let display = format_path(prefix, &entry_key_segment_string(&key));
             return match &mut self.bindings[idx].1 {
                 SlotValue::Scope { builder, spans } => {
                     if let Some(s) = scope_span {
@@ -619,10 +661,11 @@ impl ScopeBuilder {
                 )),
             };
         }
+        let in_meta = self.in_meta;
         self.bindings.push((
-            EntryKey::Name(name.to_string()),
+            key,
             SlotValue::Scope {
-                builder: ScopeBuilder::new(BuilderKind::Scope),
+                builder: ScopeBuilder::new_child(in_meta),
                 spans: scope_span.into_iter().collect(),
             },
         ));
@@ -643,19 +686,16 @@ impl ScopeBuilder {
         match path {
             None => self.insert_unnamed(value, offset),
             Some(EntryPath::Single(key)) => self.insert_leaf(key, value, path_prefix, offset),
-            Some(EntryPath::Segments(segs)) => {
+            Some(EntryPath::Segments(mut segs)) => {
+                let leaf = segs.pop().expect("EntryPath::Segments is non-empty");
+                let pushed = segs.len();
                 let mut cur = self;
-                let pushed = segs.len() - 1;
-                for seg in &segs[..pushed] {
+                for seg in segs {
+                    let seg_str = entry_key_segment_string(&seg);
                     cur = cur.open_scope(seg, path_prefix, offset, None)?;
-                    path_prefix.push(seg.clone());
+                    path_prefix.push(seg_str);
                 }
-                let res = cur.insert_leaf(
-                    EntryKey::Name(segs[pushed].clone()),
-                    value,
-                    path_prefix,
-                    offset,
-                );
+                let res = cur.insert_leaf(leaf, value, path_prefix, offset);
                 path_prefix.truncate(path_prefix.len() - pushed);
                 res
             }
@@ -808,8 +848,8 @@ fn lower_scope_entry(
     require_separator: bool,
     raw_scalars: bool,
     policy: DataPolicy,
-) -> Result<String> {
-    let (path, offset) = lower_scope_head(child)?;
+) -> Result<()> {
+    let (path, offset) = lower_scope_head(child, policy)?;
     let closed = child.children_with_tokens().any(|e| e.kind() == K::R_BRACE);
     let brace_span = if closed {
         scope_brace_span(child)
@@ -817,25 +857,23 @@ fn lower_scope_entry(
         None
     };
     let saved_len = path_prefix.len();
-    let (first_seg, target) = match path {
-        EntryPath::Single(EntryKey::Name(name)) => {
-            let next = builder.open_scope(&name, path_prefix, offset, brace_span)?;
-            path_prefix.push(name.clone());
-            (name, next)
-        }
-        EntryPath::Single(EntryKey::TypeSlot(_)) => {
-            unreachable!("scopes never have type-slot heads")
+    let target = match path {
+        EntryPath::Single(key) => {
+            let seg_str = entry_key_segment_string(&key);
+            let next = builder.open_scope(key, path_prefix, offset, brace_span)?;
+            path_prefix.push(seg_str);
+            next
         }
         EntryPath::Segments(segs) => {
-            let first = segs[0].clone();
             let mut cur = &mut *builder;
             let last_idx = segs.len() - 1;
             for (idx, seg) in segs.into_iter().enumerate() {
                 let span = if idx == last_idx { brace_span } else { None };
-                cur = cur.open_scope(&seg, path_prefix, offset, span)?;
-                path_prefix.push(seg);
+                let seg_str = entry_key_segment_string(&seg);
+                cur = cur.open_scope(seg, path_prefix, offset, span)?;
+                path_prefix.push(seg_str);
             }
-            (first, cur)
+            cur
         }
     };
     let res = lower_entries_into(
@@ -855,7 +893,7 @@ fn lower_scope_entry(
             .map_or(offset, |e| usize::from(e.text_range().start()));
         return Err(err(brace_pos, "unterminated '{', expected '}'"));
     }
-    Ok(first_seg)
+    Ok(())
 }
 
 fn check_entry_separator(prev: &SyntaxNode, next: &SyntaxNode) -> Result<()> {
@@ -891,24 +929,86 @@ fn scope_brace_span(node: &SyntaxNode) -> Option<tomet_span::Span> {
     ))
 }
 
-/// Extracts the key path segments of a `SCOPE` node head (`a.b` -> `["a", "b"]`, `"a.b"` -> `["a.b"]`).
+/// Extracts the key path segments of a `SCOPE` node head (`a.b` -> `["a", "b"]`, `"a.b"` -> `["a.b"]`,
+/// `<$string>.sub` -> `["<$string>", "sub"]`).
 pub(crate) fn scope_head_segments(node: &SyntaxNode) -> Result<Vec<String>> {
-    let (path, _) = lower_scope_head(node)?;
+    let (path, _) = lower_scope_head(node, DataPolicy::AllowAll)?;
     Ok(match path {
-        EntryPath::Single(EntryKey::Name(name)) => vec![name],
-        EntryPath::Segments(segs) => segs,
-        EntryPath::Single(EntryKey::TypeSlot(_)) => {
-            unreachable!("scopes never have type-slot heads")
-        }
+        EntryPath::Single(key) => vec![entry_key_segment_string(&key)],
+        EntryPath::Segments(segs) => segs.iter().map(entry_key_segment_string).collect(),
     })
 }
 
-fn lower_scope_head(node: &SyntaxNode) -> Result<(EntryPath, usize)> {
+/// Lowers non-trivia key-path elements containing at least one `K::SLOT` node
+/// (e.g. `<$string>`, `<$string>.enable`, `a.<$string>`, `a.b.<$ns.type>.c`) into an [`EntryPath`].
+fn lower_slot_key_path(
+    elems: &[SyntaxElement],
+    policy: DataPolicy,
+    start: usize,
+) -> Result<EntryPath> {
+    let mut segs = Vec::new();
+    for elem in elems {
+        match elem {
+            SyntaxElement::Node(n) if n.kind() == K::SLOT => {
+                if !CstSlot::cast(n.clone()).is_some_and(|s| s.mark() == CstSlotMark::TypeSlot) {
+                    return Err(err(
+                        usize::from(n.text_range().start()),
+                        "expected a type slot",
+                    ));
+                }
+                if policy.rejects_non_data() {
+                    return Err(err(
+                        usize::from(n.text_range().start()),
+                        NotDataReason::TypeSlotKey.describe(),
+                    ));
+                }
+                segs.push(EntryKey::TypeSlot(crate::expr::lower_type_slot(n)?));
+            }
+            SyntaxElement::Token(t) if t.kind() == K::DOT => {}
+            SyntaxElement::Token(t) if t.kind() == K::IDENT => {
+                for part in t.text().split('.') {
+                    if !part.is_empty() {
+                        segs.push(EntryKey::Name(part.to_string()));
+                    }
+                }
+            }
+            SyntaxElement::Token(t)
+                if matches!(
+                    t.kind(),
+                    K::TRUE_KW | K::FALSE_KW | K::NONE_KW | K::AUTO_KW
+                ) =>
+            {
+                segs.push(EntryKey::Name(t.text().to_string()));
+            }
+            _ => return Err(err(start, "invalid key path")),
+        }
+    }
+    if segs.len() == 1 {
+        Ok(EntryPath::Single(segs.pop().unwrap()))
+    } else if !segs.is_empty() {
+        Ok(EntryPath::Segments(segs))
+    } else {
+        Err(err(start, "invalid key path"))
+    }
+}
+
+fn lower_scope_head(node: &SyntaxNode, policy: DataPolicy) -> Result<(EntryPath, usize)> {
     let start = usize::from(node.text_range().start());
-    let head = node
+    let head_elems: Vec<SyntaxElement> = node
         .children_with_tokens()
-        .filter_map(|e| e.into_token())
-        .find(|t| !t.kind().is_trivia())
+        .take_while(|e| e.kind() != K::L_BRACE)
+        .filter(|e| !e.kind().is_trivia())
+        .collect();
+    if head_elems.is_empty() {
+        return Err(crate::lower::unsupported("a scope without a name"));
+    }
+    if head_elems.iter().any(|e| e.kind() == K::SLOT) {
+        let path = lower_slot_key_path(&head_elems, policy, start)?;
+        return Ok((path, start));
+    }
+    let head = head_elems
+        .into_iter()
+        .find_map(|e| e.into_token())
         .ok_or_else(|| crate::lower::unsupported("a scope without a name"))?;
     if head.kind() == K::STRING_LITERAL {
         let offset = usize::from(head.text_range().start());
@@ -920,7 +1020,11 @@ fn lower_scope_head(node: &SyntaxNode) -> Result<(EntryPath, usize)> {
     } else {
         let raw = head.text();
         let path = if raw.contains('.') {
-            EntryPath::Segments(raw.split('.').map(str::to_string).collect())
+            EntryPath::Segments(
+                raw.split('.')
+                    .map(|s| EntryKey::Name(s.to_string()))
+                    .collect(),
+            )
         } else {
             EntryPath::Single(EntryKey::Name(raw.to_string()))
         };
@@ -990,23 +1094,14 @@ pub(crate) fn lower_map_entry_path(
         ));
     }
 
-    let slot_before_colon = node
+    let key_elems: Vec<SyntaxElement> = node
         .children_with_tokens()
         .take_while(|e| e.kind() != K::COLON)
-        .find_map(|e| e.into_node().filter(|n| n.kind() == K::SLOT));
+        .filter(|e| !e.kind().is_trivia())
+        .collect();
 
-    let key = if let Some(slot_node) = slot_before_colon
-        && CstSlot::cast(slot_node.clone()).is_some_and(|s| s.mark() == CstSlotMark::TypeSlot)
-    {
-        if policy.rejects_non_data() {
-            return Err(err(
-                usize::from(slot_node.text_range().start()),
-                NotDataReason::TypeSlotKey.describe(),
-            ));
-        }
-        Some(EntryPath::Single(EntryKey::TypeSlot(
-            crate::expr::lower_type_slot(&slot_node)?,
-        )))
+    let key = if key_elems.iter().any(|e| e.kind() == K::SLOT) {
+        Some(lower_slot_key_path(&key_elems, policy, start)?)
     } else {
         if key_tokens.iter().any(|t| t.kind() == K::DOLLAR) {
             return Err(err(start, "an expression cannot be a key"));
@@ -1026,7 +1121,9 @@ pub(crate) fn lower_map_entry_path(
             let raw = key_tokens[0].text();
             if raw.contains('.') {
                 Some(EntryPath::Segments(
-                    raw.split('.').map(str::to_string).collect(),
+                    raw.split('.')
+                        .map(|s| EntryKey::Name(s.to_string()))
+                        .collect(),
                 ))
             } else {
                 Some(EntryPath::Single(EntryKey::Name(raw.to_string())))

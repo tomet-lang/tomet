@@ -27,18 +27,12 @@ fn has_entry_separator(prev: &SyntaxNode, next: &SyntaxNode) -> bool {
     false
 }
 
-fn map_entry_segments(node: &SyntaxNode) -> Option<Vec<String>> {
-    let has_colon = node.children_with_tokens().any(|e| e.kind() == K::COLON);
-    if !has_colon {
+fn key_path_segments(elems: &[tomet_cst::SyntaxElement]) -> Option<Vec<String>> {
+    if elems.is_empty() {
         return None;
     }
-    let key_elems: Vec<tomet_cst::SyntaxElement> = node
-        .children_with_tokens()
-        .take_while(|e| e.kind() != K::COLON)
-        .filter(|e| !e.kind().is_trivia())
-        .collect();
-    if key_elems.len() == 1 {
-        match &key_elems[0] {
+    if elems.len() == 1 {
+        match &elems[0] {
             tomet_cst::SyntaxElement::Token(t) => match t.kind() {
                 K::STRING_LITERAL => return unquote_key(t.text()).map(|s| vec![s]),
                 K::IDENT => {
@@ -59,7 +53,50 @@ fn map_entry_segments(node: &SyntaxNode) -> Option<Vec<String>> {
             }
         }
     }
-    let raw: String = key_elems.iter().map(|e| e.to_string()).collect();
+    if elems.iter().any(|e| e.kind() == K::SLOT) {
+        let mut segs = Vec::new();
+        let mut expect_dot = false;
+        for elem in elems {
+            if expect_dot {
+                if elem.kind() != K::DOT {
+                    return None;
+                }
+                expect_dot = false;
+                continue;
+            }
+            match elem {
+                tomet_cst::SyntaxElement::Node(n) if n.kind() == K::SLOT => {
+                    let text = n.text().to_string();
+                    if text.is_empty() {
+                        return None;
+                    }
+                    segs.push(text);
+                    expect_dot = true;
+                }
+                tomet_cst::SyntaxElement::Token(t) if t.kind() == K::IDENT => {
+                    for part in t.text().split('.') {
+                        if part.is_empty() {
+                            return None;
+                        }
+                        segs.push(part.to_string());
+                    }
+                    expect_dot = true;
+                }
+                tomet_cst::SyntaxElement::Token(t)
+                    if matches!(
+                        t.kind(),
+                        K::TRUE_KW | K::FALSE_KW | K::NONE_KW | K::AUTO_KW
+                    ) =>
+                {
+                    segs.push(t.text().to_string());
+                    expect_dot = true;
+                }
+                _ => return None,
+            }
+        }
+        return (expect_dot && !segs.is_empty()).then_some(segs);
+    }
+    let raw: String = elems.iter().map(|e| e.to_string()).collect();
     let trimmed = raw.trim();
     if trimmed.is_empty() {
         return None;
@@ -67,6 +104,19 @@ fn map_entry_segments(node: &SyntaxNode) -> Option<Vec<String>> {
     unquote_key(trimmed)
         .or_else(|| Some(trimmed.to_string()))
         .map(|s| vec![s])
+}
+
+fn map_entry_segments(node: &SyntaxNode) -> Option<Vec<String>> {
+    let has_colon = node.children_with_tokens().any(|e| e.kind() == K::COLON);
+    if !has_colon {
+        return None;
+    }
+    let key_elems: Vec<tomet_cst::SyntaxElement> = node
+        .children_with_tokens()
+        .take_while(|e| e.kind() != K::COLON)
+        .filter(|e| !e.kind().is_trivia())
+        .collect();
+    key_path_segments(&key_elems)
 }
 
 fn unquote_key(raw: &str) -> Option<String> {
@@ -79,24 +129,12 @@ fn unquote_key(raw: &str) -> Option<String> {
 }
 
 fn scope_head_segments(node: &SyntaxNode) -> Option<Vec<String>> {
-    let raw: String = node
+    let head_elems: Vec<tomet_cst::SyntaxElement> = node
         .children_with_tokens()
         .take_while(|e| e.kind() != K::L_BRACE)
         .filter(|e| !e.kind().is_trivia())
-        .map(|e| e.to_string())
         .collect();
-    if raw.is_empty() {
-        return None;
-    }
-    if raw.starts_with('"') || raw.starts_with('\'') {
-        return unquote_key(&raw).map(|unquoted| vec![unquoted]);
-    }
-    let segs: Vec<String> = raw.split('.').map(str::to_string).collect();
-    if segs.iter().any(|s| s.is_empty()) {
-        None
-    } else {
-        Some(segs)
-    }
+    key_path_segments(&head_elems)
 }
 
 fn record_leaf(scope: &mut HashMap<String, ScopeSlot>, key: String) -> bool {
@@ -489,6 +527,7 @@ mod tests {
             "= H { true: 1, a: 2 }\n",
             "= H ::meta(\"a.b\": 1, a: 2)\n",
             "= H ::meta(1.0: 1, a: 2)\n",
+            "= H ::meta(<$ns.type> { a: 1 }, <$float(1.5)>.b: 2)\n",
         ] {
             let groups = parse_heading_groups(valid);
             assert!(

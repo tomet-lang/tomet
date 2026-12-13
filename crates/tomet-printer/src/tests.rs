@@ -803,6 +803,26 @@ fn type_seat_entry_key_roundtrips_through_printer() {
     assert_eq!(printed, src);
 }
 
+#[test]
+fn type_slot_scope_prints_bare_not_quoted_and_roundtrips() {
+    let inline_src = "::type(<$string> { a: <$int> })\n";
+    let doc = tomet_ast_parser::parse_document(inline_src).unwrap();
+    let printed = crate::document_to_tmt(&doc);
+    assert_eq!(printed, inline_src);
+    assert!(!printed.contains("\"<$string>\""));
+
+    let multiline_src = "::type(<$string> {\n  a: <$int>\n  b: (\n    c {\n      d: [\n        one\n\n        two\n      ]\n    }\n  )\n})\n";
+    let doc2 = tomet_ast_parser::parse_document(multiline_src).unwrap();
+    let printed2 = crate::document_to_tmt(&doc2);
+    assert!(
+        printed2.contains("<$string> {"),
+        "expected bare `<$string> {{` in:\n{printed2}"
+    );
+    assert!(!printed2.contains("\"<$string>\""));
+    let reparsed = tomet_ast_parser::parse_document(&printed2).unwrap();
+    assert_eq!(crate::document_to_tmt(&reparsed), printed2);
+}
+
 fn printed_with_format(src: &str, format: FormatConfig) -> String {
     let doc = tomet_ast_parser::parse_document(src).unwrap();
     let cfg = PrinterConfig {

@@ -159,6 +159,25 @@
     }
   },
   {
+    "type": "key_path",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": true,
+      "required": true,
+      "types": [
+        {
+          "type": "key",
+          "named": true
+        },
+        {
+          "type": "type_slot",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
     "type": "pair",
     "named": true,
     "fields": {
@@ -168,6 +187,10 @@
         "types": [
           {
             "type": "key",
+            "named": true
+          },
+          {
+            "type": "key_path",
             "named": true
           },
           {
@@ -262,11 +285,19 @@
         "required": true,
         "types": [
           {
+            "type": "key_path",
+            "named": true
+          },
+          {
             "type": "name",
             "named": true
           },
           {
             "type": "quoted_name",
+            "named": true
+          },
+          {
+            "type": "type_slot",
             "named": true
           }
         ]
@@ -410,6 +441,10 @@
   },
   {
     "type": "::",
+    "named": false
+  },
+  {
+    "type": "<",
     "named": false
   },
   {

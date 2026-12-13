@@ -1383,6 +1383,25 @@
     }
   },
   {
+    "type": "key_path",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": true,
+      "required": true,
+      "types": [
+        {
+          "type": "identifier",
+          "named": true
+        },
+        {
+          "type": "type_slot",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
     "type": "line_raw",
     "named": true,
     "fields": {}
@@ -1556,7 +1575,15 @@
             "named": true
           },
           {
+            "type": "key_path",
+            "named": true
+          },
+          {
             "type": "string",
+            "named": true
+          },
+          {
+            "type": "type_slot",
             "named": true
           }
         ]
@@ -1742,7 +1769,15 @@
             "named": true
           },
           {
+            "type": "key_path",
+            "named": true
+          },
+          {
             "type": "string",
+            "named": true
+          },
+          {
+            "type": "type_slot",
             "named": true
           }
         ]

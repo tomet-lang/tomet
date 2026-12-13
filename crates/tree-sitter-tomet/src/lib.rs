@@ -1563,7 +1563,8 @@ mod tests {
             "<$5>\n",
             "<$-x>\n",
             "<$é>\n",
-            "<$x.y>\n",
+            "<$x.>\n",
+            "<$x..y>\n",
             "<$x::y>\n",
             "cost <$5> and <$> x\n",
             // Not tight, or not closed.
@@ -1694,5 +1695,24 @@ mod tests {
             })
             .collect();
         assert_eq!(spans, ["`code`"]);
+    }
+
+    #[test]
+    fn type_slot_scope_heads_and_dotted_paths_parse_cleanly() {
+        for src in [
+            "::type(<$string> { a: <$int> })\n",
+            "::type(<$string>.enable: <$bool>)\n",
+            "::type(a.<$string> { x: 1 })\n",
+            "::type(<$string>.sub { y: 2 })\n",
+            "::type(<$ns.type> { a: 1 })\n",
+            "::type(a.<$string>.enable: <$bool>)\n",
+        ] {
+            let tree = parse(src);
+            assert!(
+                !tree.root_node().has_error(),
+                "error in {src:?}: {}",
+                tree.root_node().to_sexp()
+            );
+        }
     }
 }

@@ -262,7 +262,16 @@ fn entry_at(within: &SyntaxNode, path: &[String]) -> Option<SyntaxNode> {
                     Some(EntryPath::Single(EntryKey::TypeSlot(slot))) => {
                         match_segments(path, &[slot.to_string()])
                     }
-                    Some(EntryPath::Segments(segs)) => match_segments(path, &segs),
+                    Some(EntryPath::Segments(segs)) => {
+                        let names: Vec<String> = segs
+                            .iter()
+                            .map(|k| match k {
+                                EntryKey::Name(n) => n.clone(),
+                                EntryKey::TypeSlot(slot) => slot.to_string(),
+                            })
+                            .collect();
+                        match_segments(path, &names)
+                    }
                     None => {
                         let k = unnamed_count.to_string();
                         unnamed_count += 1;

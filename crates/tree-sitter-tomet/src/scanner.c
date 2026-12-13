@@ -107,8 +107,7 @@ static bool is_scalar_terminator(int32_t c) {
   }
 }
 
-// A type's name: an ASCII letter or `_` first, then letters, digits, `_` and `-`. Unlike an
-// element's name it has no `.`.
+// A type's name segment: an ASCII letter or `_` first, then letters, digits, `_` and `-`.
 static bool is_slot_name_continue(int32_t c) {
   return is_ident_start(c) || (c >= '0' && c <= '9') || c == '-';
 }
@@ -180,6 +179,15 @@ static enum SlotProbe scan_type_slot(TSLexer *lexer) {
   }
   while (is_slot_name_continue(lexer->lookahead)) {
     lexer->advance(lexer, false);
+  }
+  while (lexer->lookahead == '.') {
+    lexer->advance(lexer, false);
+    if (!is_ident_start(lexer->lookahead)) {
+      return NOT_A_SLOT;
+    }
+    while (is_slot_name_continue(lexer->lookahead)) {
+      lexer->advance(lexer, false);
+    }
   }
   lexer->mark_end(lexer);
   if (lexer->lookahead == '(') {
@@ -322,12 +330,16 @@ bool tree_sitter_tomet_external_scanner_scan(void *payload, TSLexer *lexer,
   // whenever the value position is unambiguous (e.g. `key: value`, handled
   // by `_value_scalar`, is untouched by this scanner).
   if (is_ident_start(lexer->lookahead)) {
+    int32_t last = 0;
     while (is_ident_continue(lexer->lookahead)) {
+      last = lexer->lookahead;
       lexer->advance(lexer, false);
     }
-    // `name(` is a constructor, `name:` is a pair key, and `name {` (except `name {$ ... }`)
-    // is a scope head: decline so the grammar's internal `identifier` wins instead of `scalar`.
-    if (lexer->lookahead == '(' || lexer->lookahead == ':') {
+    // `name(` is a constructor, `name:` is a pair key, `name.<$type>` is a dotted key/scope
+    // path, and `name {` (except `name {$ ... }`) is a scope head: decline so the grammar's
+    // internal `identifier` wins instead of `scalar`.
+    if (lexer->lookahead == '(' || lexer->lookahead == ':' ||
+        (last == '.' && lexer->lookahead == '<')) {
       return false;
     }
     lexer->mark_end(lexer);

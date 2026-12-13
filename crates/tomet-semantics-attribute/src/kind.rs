@@ -69,6 +69,8 @@ pub enum AttributeKind {
     Attribute,
     /// `::constructor(name: (about: "about", args: (...)))`: a constructor a vocabulary declares.
     Constructor,
+    /// `::type(name: ...)`: a reusable type definition declared in a blueprint document.
+    Type,
 }
 
 /// How many times an attribute may be written in one document.
@@ -198,7 +200,7 @@ const fn spec(
 }
 
 /// Every standard attribute, in the order they are listed to people.
-const SPECS: [Spec; 20] = [
+const SPECS: [Spec; 21] = [
     Spec {
         // The second slot is the version of that kind's definition, a `version`, and may be
         // left out. The validator checks the value; nothing reads it yet.
@@ -386,6 +388,13 @@ const SPECS: [Spec; 20] = [
         Scope::Tmt,
         Shape::Entries,
     ),
+    spec(
+        AttributeKind::Type,
+        "type",
+        Cardinality::Many,
+        Scope::Both,
+        Shape::Entries,
+    ),
 ];
 
 /// The plural spellings the singular attributes replaced, and the name that replaces each.
@@ -401,7 +410,7 @@ const RETIRED: [(&str, AttributeKind); 7] = [
 
 impl AttributeKind {
     /// Every standard attribute.
-    pub const ALL: [AttributeKind; 20] = [
+    pub const ALL: [AttributeKind; 21] = [
         AttributeKind::Kind,
         AttributeKind::Id,
         AttributeKind::Version,
@@ -422,6 +431,7 @@ impl AttributeKind {
         AttributeKind::Element,
         AttributeKind::Attribute,
         AttributeKind::Constructor,
+        AttributeKind::Type,
     ];
 
     /// What is fixed about this attribute.
@@ -628,6 +638,7 @@ mod tests {
                 AttributeKind::Macro,
                 AttributeKind::Var,
                 AttributeKind::Use,
+                AttributeKind::Type,
             ]
         );
         assert!(AttributeKind::ALL.iter().all(|k| k.allowed_in(Host::Tmt)));

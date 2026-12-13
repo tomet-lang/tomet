@@ -489,4 +489,23 @@ ui.markers {
         assert!(sexp.contains("(scope"));
         assert!(sexp.contains("(type_slot"));
     }
+
+    #[test]
+    fn type_slot_scope_heads_and_dotted_paths_parse_cleanly() {
+        for src in [
+            "<$string> { a: <$int> }\n",
+            "<$string>.enable: <$bool>\n",
+            "a.<$string> { x: 1 }\n",
+            "<$string>.sub { y: 2 }\n",
+            "<$ns.type> { a: 1 }\n",
+            "a.<$string>.enable: <$bool>\n",
+        ] {
+            let tree = parse(src);
+            assert!(
+                !tree.root_node().has_error(),
+                "error in {src:?}: {}",
+                tree.root_node().to_sexp()
+            );
+        }
+    }
 }

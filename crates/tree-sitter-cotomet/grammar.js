@@ -30,10 +30,11 @@
 
 // A character a word may hold. `:` is left out so a key ends before its
 // colon, except in `://` (`https://example.com`), as the parser does.
-// `>` is left out so `<$name>` type slots end before their closing `>`.
-const WORD_CHAR = String.raw`(?:[^\s,(){}\[\]":>]|:\/\/)`;
+// `<` and `>` are left out so `<$name>` type slots stay distinct even in
+// dotted paths such as `a.<$string>`.
+const WORD_CHAR = String.raw`(?:[^\s,(){}\[\]":<>]|:\/\/)`;
 // A word does not start with `//` (a comment); a single `/` is fine (`/usr`).
-const WORD_START = String.raw`(?:[^\s,(){}\[\]":>\/]|\/[^\s,(){}\[\]":>\/])`;
+const WORD_START = String.raw`(?:[^\s,(){}\[\]":<>\/]|\/[^\s,(){}\[\]":<>\/])`;
 
 module.exports = grammar({
   name: "cotomet",
@@ -48,14 +49,20 @@ module.exports = grammar({
 
     _value_item: ($) => choice($.scope, $.pair, $._bare_value, ",", $._newline),
 
-    // `name { ... }` / `"a/b" { ... }`: a colon-less namespace scope holding
-    // pairs and nested scopes (empty `{}` allowed). Allowed anywhere named
-    // entries may appear, while anonymous `{ ... }` is never allowed as a value.
+    // `name { ... }` / `"a/b" { ... }` / `<$type> { ... }` / `a.<$type> { ... }`:
+    // a colon-less namespace scope holding pairs and nested scopes (empty `{}`
+    // allowed). Allowed anywhere named entries may appear, while anonymous
+    // `{ ... }` is never allowed as a value.
     scope: ($) =>
       seq(
         field(
           "name",
-          choice(alias($.word, $.name), alias($.string, $.quoted_name)),
+          choice(
+            alias($.word, $.name),
+            alias($.string, $.quoted_name),
+            $.type_slot,
+            $.key_path,
+          ),
         ),
         "{",
         repeat($._scope_item),
@@ -84,7 +91,8 @@ module.exports = grammar({
 
     comment: (_) => token(seq("//", /[^\n]*/)),
 
-    // `key: value` (or `<$type(...)>: value`). The value may start on the next line.
+    // `key: value`, `<$type(...)>: value`, or dotted paths mixing names and type slots.
+    // The value may start on the next line.
     pair: ($) =>
       seq(
         field(
@@ -93,12 +101,34 @@ module.exports = grammar({
             alias($.word, $.key),
             alias($.string, $.quoted_key),
             $.type_slot,
+            $.key_path,
           ),
         ),
         ":",
         repeat($._newline),
         field("value", $._value),
       ),
+
+    // A dotted key or scope-head path mixing names and `<$type>` slots:
+    // `<$string>.enable`, `a.<$string>`, `a.<$string>.enable`, `<$string>.<$int>`.
+    key_path: ($) =>
+      choice(
+        seq(
+          $.type_slot,
+          repeat1(
+            seq(alias($._dot_tail, $.key), optional($.type_slot)),
+          ),
+        ),
+        seq(
+          alias($.word, $.key),
+          $.type_slot,
+          repeat(
+            seq(alias($._dot_tail, $.key), optional($.type_slot)),
+          ),
+        ),
+      ),
+
+    _dot_tail: (_) => token.immediate(new RegExp(`\\.${WORD_CHAR}*`)),
 
     // A value after a `:`: its scalar may
     // hold a `:` of its own (`note: see: this`, as the parser reads it).
@@ -152,14 +182,17 @@ module.exports = grammar({
     scalar: ($) =>
       prec.right(
         seq(
-          choice($.word, ">"),
-          repeat(choice($.word, $._colon_tail, ":", ">")),
+          choice($.word, "<", ">"),
+          repeat(choice($.word, $._colon_tail, ":", "<", ">")),
         ),
       ),
 
     _bare_scalar: ($) =>
       prec.right(
-        seq(choice($.word, ">"), repeat(choice($.word, $._colon_tail, ">"))),
+        seq(
+          choice($.word, "<", ">"),
+          repeat(choice($.word, $._colon_tail, "<", ">")),
+        ),
       ),
 
     _colon_tail: (_) => token(new RegExp(`:${WORD_CHAR}+`)),

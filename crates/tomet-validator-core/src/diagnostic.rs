@@ -333,6 +333,8 @@ pub enum Diagnostic {
         instead: &'static str,
         span: Span,
     },
+    /// An attribute that may only be written in a blueprint document (`::kind(blueprint)`).
+    BlueprintOnlyAttribute { attribute: &'static str, span: Span },
     /// A type slot (`<$uuid(default: auto)>`) in a document that is not a blueprint. A seat is
     /// filled when a document is made from the blueprint that holds it, so a document made from
     /// one has none and the one written elsewhere would stay a seat for good. `seat` is the seat
@@ -416,6 +418,7 @@ impl Diagnostic {
             Diagnostic::ExpectedEntries { span, .. } => *span,
             Diagnostic::UnexpectedAttributeProse { span, .. } => *span,
             Diagnostic::RetiredAttribute { span, .. } => *span,
+            Diagnostic::BlueprintOnlyAttribute { span, .. } => *span,
             Diagnostic::TypeSlotOutsideBlueprint { span, .. } => *span,
             Diagnostic::InvalidTypeSlot { span, .. } => *span,
             Diagnostic::MissingRequiredKey { span, .. } => *span,
@@ -476,6 +479,7 @@ impl Diagnostic {
             Diagnostic::ExpectedEntries { .. } => "expected-entries",
             Diagnostic::UnexpectedAttributeProse { .. } => "unexpected-attribute-prose",
             Diagnostic::RetiredAttribute { .. } => "retired-attribute",
+            Diagnostic::BlueprintOnlyAttribute { .. } => "blueprint-only-attribute",
             Diagnostic::TypeSlotOutsideBlueprint { .. } => "type-slot-outside-blueprint",
             Diagnostic::InvalidTypeSlot { .. } => "invalid-type-slot",
             Diagnostic::MissingRequiredKey { .. } => "missing-required-key",
@@ -889,6 +893,9 @@ impl Diagnostic {
                     instead
                 }
             ),
+            Diagnostic::BlueprintOnlyAttribute { attribute, .. } => {
+                write!(f, "{}", Problem::BlueprintOnly { attribute })
+            }
             Diagnostic::TypeSlotOutsideBlueprint { slot, .. } => write!(
                 f,
                 "`{slot}` is a type slot, and type slots belong in a blueprint \

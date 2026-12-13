@@ -9,13 +9,18 @@ enum EntryKey {
     String,
     Name,
     Simple,
-    TypeSlot,
+    /// A key path containing at least one `<$type>` slot (single or dotted),
+    /// ending at token index `.0`.
+    Path(usize),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum ScopeHead {
     String,
     Name,
+    /// A scope head path containing at least one `<$type>` slot (single or dotted),
+    /// ending at token index `.0`.
+    Path(usize),
 }
 
 impl<'a, 't> CstParser<'a, 't> {
@@ -46,6 +51,44 @@ impl<'a, 't> CstParser<'a, 't> {
         closed.then(|| self.token_at_offset(cur))
     }
 
+    /// Token index immediately past a key or scope-head path starting at `from`, plus whether
+    /// the path contains at least one `<$type>` slot.
+    ///
+    /// A path is one or more segments separated by tight `.` tokens, where each segment is
+    /// either a `<$type(...)>` slot or a name run.
+    fn key_path_end(&self, from: usize) -> Option<(usize, bool)> {
+        let mut cur = from;
+        let mut has_type_slot = false;
+        loop {
+            if self.raw_kind_at(cur) == Some(K::LT) {
+                if let Some((tomet_cst::CstSlotMark::TypeSlot, close)) = self.slot_at(cur) {
+                    cur = close + 1;
+                    has_type_slot = true;
+                } else {
+                    return None;
+                }
+            } else {
+                let n = self.name_tokens_at(cur);
+                if n > 0 {
+                    cur += n;
+                } else {
+                    return None;
+                }
+            }
+            let prev_end = self.start_of(cur - 1) + self.text_at(cur - 1).len();
+            if self.raw_kind_at(cur) == Some(K::DOT)
+                && self.start_of(cur) == prev_end
+                && self.raw_kind_at(cur + 1).is_some()
+                && self.start_of(cur + 1) == prev_end + 1
+            {
+                cur += 1;
+            } else {
+                break;
+            }
+        }
+        Some((cur, has_type_slot))
+    }
+
     fn map_key_at(&self, from: usize) -> Option<EntryKey> {
         match self.raw_kind_at(from)? {
             K::QUOTE => {
@@ -58,36 +101,34 @@ impl<'a, 't> CstParser<'a, 't> {
                 (self.kind_at(colon_tok) == Some(K::COLON)).then_some(EntryKey::Simple)
             }
             K::TRUE_KW | K::FALSE_KW | K::NONE_KW | K::AUTO_KW => {
-                let n = self.name_tokens_at(from);
-                if n > 1 {
-                    let colon_tok = self.skip_ws_from(from + n);
-                    (self.kind_at(colon_tok) == Some(K::COLON)).then_some(EntryKey::Name)
+                if let Some((end, has_slot)) = self.key_path_end(from)
+                    && (has_slot || end > from + 1)
+                {
+                    let colon_tok = self.skip_ws_from(end);
+                    (self.kind_at(colon_tok) == Some(K::COLON)).then_some(if has_slot {
+                        EntryKey::Path(end)
+                    } else {
+                        EntryKey::Name
+                    })
                 } else {
                     let colon_tok = self.skip_ws_from(from + 1);
                     (self.kind_at(colon_tok) == Some(K::COLON)).then_some(EntryKey::Simple)
                 }
             }
-            K::LT => {
-                if let Some((tomet_cst::CstSlotMark::TypeSlot, close)) = self.slot_at(from) {
-                    let colon_tok = self.skip_ws_from(close + 1);
-                    (self.kind_at(colon_tok) == Some(K::COLON)).then_some(EntryKey::TypeSlot)
-                } else {
-                    None
-                }
-            }
             _ => {
-                let n = self.name_tokens_at(from);
-                if n > 0 {
-                    let colon_tok = self.skip_ws_from(from + n);
-                    (self.kind_at(colon_tok) == Some(K::COLON)).then_some(EntryKey::Name)
+                let (end, has_slot) = self.key_path_end(from)?;
+                let colon_tok = self.skip_ws_from(end);
+                (self.kind_at(colon_tok) == Some(K::COLON)).then_some(if has_slot {
+                    EntryKey::Path(end)
                 } else {
-                    None
-                }
+                    EntryKey::Name
+                })
             }
         }
     }
 
-    /// Whether a scope head (`name { ... }` or `"..." { ... }`, excluding `{$ ... }`)
+    /// Whether a scope head (`name { ... }`, `<$type> { ... }`, dotted paths such as
+    /// `a.<$type> { ... }` / `<$type>.sub { ... }`, or `"..." { ... }`, excluding `{$ ... }`)
     /// starts at `from`.
     fn scope_head_at(&self, from: usize) -> Option<ScopeHead> {
         match self.raw_kind_at(from)? {
@@ -98,14 +139,25 @@ impl<'a, 't> CstParser<'a, 't> {
                     .then_some(ScopeHead::String)
             }
             _ => {
-                let n = self.name_tokens_at(from);
-                if n > 0 {
-                    let brace = self.skip_ws_from(from + n);
-                    (self.kind_at(brace) == Some(K::L_BRACE) && !self.gate_at(brace))
-                        .then_some(ScopeHead::Name)
-                } else {
-                    None
-                }
+                let (end, has_slot) = self.key_path_end(from)?;
+                let brace = self.skip_ws_from(end);
+                (self.kind_at(brace) == Some(K::L_BRACE) && !self.gate_at(brace)).then_some(
+                    if has_slot {
+                        ScopeHead::Path(end)
+                    } else {
+                        ScopeHead::Name
+                    },
+                )
+            }
+        }
+    }
+
+    fn bump_key_path(&mut self, end: usize) {
+        while self.pos < end {
+            match self.current_kind() {
+                Some(K::LT) => self.parse_slot(),
+                Some(K::DOT) => self.bump(),
+                _ => self.bump_name(),
             }
         }
     }
@@ -185,7 +237,7 @@ impl<'a, 't> CstParser<'a, 't> {
             EntryKey::String => self.bump_string_literal(),
             EntryKey::Name => self.bump_name(),
             EntryKey::Simple => self.bump(),
-            EntryKey::TypeSlot => self.parse_slot(),
+            EntryKey::Path(end) => self.bump_key_path(end),
         }
         self.bump_while(K::WHITESPACE);
         self.bump(); // ':'
@@ -222,6 +274,7 @@ impl<'a, 't> CstParser<'a, 't> {
         match head {
             ScopeHead::String => self.bump_string_literal(),
             ScopeHead::Name => self.bump_name(),
+            ScopeHead::Path(end) => self.bump_key_path(end),
         }
     }
 

@@ -230,3 +230,38 @@ fn a_type_seat_as_an_argument_or_a_version_is_unknown_until_it_is_filled() {
         Vec::<String>::new()
     );
 }
+
+#[test]
+fn blueprint_tmt_with_local_type_declarations_validates_end_to_end() {
+    let valid = r#"::kind(blueprint)
+::blueprint(note)
+::type(
+  status: <$enum("draft", "done")>
+  tags: <$list(status)>
+)
+::meta(status: <$status>, tags: <$tags>)
+
+=[ Body ]
+"#;
+    assert_eq!(validate_document(&parse(valid)), vec![]);
+
+    let collision = "::kind(blueprint)\n::blueprint(note)\n::type(string: <$int>)\n";
+    let errs = validate_document(&parse(collision));
+    assert!(
+        errs.iter().any(|d| matches!(
+            d,
+            Diagnostic::InvalidDefinition { attribute: "type", name, .. } if name == "string"
+        )),
+        "{errs:?}"
+    );
+
+    let uninhabited = "::kind(blueprint)\n::blueprint(note)\n::type(a: <$a>)\n";
+    let errs = validate_document(&parse(uninhabited));
+    assert!(
+        errs.iter().any(|d| matches!(
+            d,
+            Diagnostic::InvalidDefinition { attribute: "type", name, .. } if name == "a"
+        )),
+        "{errs:?}"
+    );
+}

@@ -16,9 +16,10 @@ pub use ctmt::{
 };
 pub use slot::{EnumVariant, SlotSpec, SlotType};
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
-use tomet_ast::{Block, Connect, Document, ElementView, Inline, Section, Value};
+use tomet_ast::{Block, Connect, Document, ElementView, Expr, ExprKind, Inline, Section, Value};
+use tomet_expr::OwnNames;
 use tomet_scalar::Scalar;
 use tomet_semantics::AttributeKind;
 use tomet_semantics::{Bindings, ElementKind, classify_attribute_lenient, classify_std_lenient};
@@ -28,18 +29,22 @@ use tomet_type::Type;
 use tomet_validator_core::Diagnostic;
 use tomet_validator_rule::{RuleArgs, check_descendants_against_rule, decode_rule_args};
 
-/// A required `::meta` or `::id` key extracted from a blueprint, with an optional expected [`Type`].
+/// A required `::meta` or `::id` key extracted from a blueprint, with an optional expected [`Type`]
+/// or decoded [`SlotSpec`].
 #[derive(Debug, Clone, PartialEq)]
 pub struct RequiredMetaKey {
     pub key: String,
     pub span: Span,
     pub expected_type: Option<Type>,
+    pub expected_slot: Option<SlotSpec>,
 }
 
 /// Structural requirement extracted from a blueprint.
 #[derive(Debug, Clone, PartialEq)]
 pub struct BlueprintSchema {
     pub target_kind: String,
+    /// Local type definitions declared via `::type(...)` in the blueprint header.
+    pub types: HashMap<String, MemberSchema>,
     /// The `::meta` keys the blueprint declares, and `id` when it declares `::id(...)`: the
     /// document's identity is required, though it is not written in `::meta`.
     pub required_meta_keys: Vec<RequiredMetaKey>,
@@ -76,6 +81,103 @@ fn evaluate_type_slot(seat: &tomet_ast::TypeSlot) -> Option<Type> {
     tomet_expr::evaluate_type(&seat.expr, &cx).ok()
 }
 
+fn is_tmt_blueprint(doc: &Document) -> bool {
+    doc.header.iter().any(|decl| match classify_attribute_lenient(decl) {
+        ElementKind::Attribute(AttributeKind::Blueprint) => true,
+        ElementKind::Attribute(AttributeKind::Kind) => decl
+            .args
+            .as_ref()
+            .and_then(|args| args.nth_unnamed(0))
+            .and_then(ValueExt::as_str)
+            == Some("blueprint"),
+        _ => false,
+    })
+}
+
+fn uses_blueprint_slot_features(expr: &Expr, local_types: &HashSet<String>) -> bool {
+    match &expr.kind {
+        ExprKind::Identifier(name) => local_types.contains(name) || name == "enum",
+        ExprKind::Member { .. } | ExprKind::Seq(_) => true,
+        ExprKind::Group(inner) => {
+            matches!(&inner.kind, ExprKind::NamedArg { .. })
+                || uses_blueprint_slot_features(inner, local_types)
+        }
+        ExprKind::NamedArg { name, .. } => name == "optional",
+        ExprKind::Call { callee, args } => {
+            uses_blueprint_slot_features(callee, local_types)
+                || args
+                    .iter()
+                    .any(|arg| uses_blueprint_slot_features(arg, local_types))
+        }
+        _ => false,
+    }
+}
+
+/// Validates a `.blueprint.tmt` document's `::type(...)` definitions (collision, duplicate, kind,
+/// finite-instance, and constructor binding checks) and any type slots referencing local types or
+/// blueprint-only slot constructs (`enum(...)`, `optional: ...`, constructors, tuples).
+///
+/// Returns an empty vector if `blueprint` is not a blueprint document.
+pub fn validate_tmt_blueprint(blueprint: &Document, bindings: &Bindings) -> Vec<Diagnostic> {
+    if !is_tmt_blueprint(blueprint) {
+        return Vec::new();
+    }
+
+    let mut errors = Vec::new();
+    let header_types = ctmt::extract_header_types(&blueprint.header, &mut errors);
+
+    for (name, _) in &header_types.order {
+        if let Some(member) = header_types.types.get(name) {
+            ctmt::check_member_schema_bindings(member, bindings, &mut errors);
+        }
+    }
+
+    let type_decl_spans: Vec<Span> = blueprint
+        .header
+        .iter()
+        .filter(|decl| {
+            classify_attribute_lenient(decl) == ElementKind::Attribute(AttributeKind::Type)
+        })
+        .map(|decl| decl.span)
+        .collect();
+
+    tomet_tree::for_each_type_slot(blueprint, |slot| {
+        if type_decl_spans
+            .iter()
+            .any(|s| slot.span.start >= s.start && slot.span.end <= s.end)
+        {
+            return;
+        }
+        if !tomet_expr::reaches_outside(&slot.expr, &OwnNames::default()).is_empty() {
+            return;
+        }
+        if !uses_blueprint_slot_features(&slot.expr, &header_types.known_names) {
+            return;
+        }
+        match SlotSpec::from_type_slot_in(slot, &header_types.known_names) {
+            Ok(spec) => {
+                ctmt::check_slot_kinds(
+                    &spec,
+                    &header_types.kinds,
+                    false,
+                    "a document type slot",
+                    &mut errors,
+                );
+                ctmt::check_slot_bindings(&spec, bindings, &mut errors);
+            }
+            Err(reason) => {
+                errors.push(Diagnostic::InvalidTypeSlot {
+                    slot: slot.to_string(),
+                    reason,
+                    span: slot.span,
+                });
+            }
+        }
+    });
+
+    errors
+}
+
 /// Extracts the [`BlueprintSchema`] requirements from a blueprint document.
 pub fn extract_blueprint_schema(blueprint: &Document) -> Option<BlueprintSchema> {
     let mut target_kind = "unknown".to_string();
@@ -84,33 +186,52 @@ pub fn extract_blueprint_schema(blueprint: &Document) -> Option<BlueprintSchema>
     let mut found_blueprint = false;
 
     for declaration in &blueprint.header {
+        if classify_attribute_lenient(declaration)
+            == ElementKind::Attribute(AttributeKind::Blueprint)
+        {
+            found_blueprint = true;
+            if let Some(args) = &declaration.args
+                && let Some(target) = args
+                    .get("target")
+                    .or_else(|| args.get("kind"))
+                    .or_else(|| args.nth_unnamed(0))
+                && let Some(s) = target.as_str()
+            {
+                target_kind = s.to_string();
+            }
+        }
+    }
+
+    if !found_blueprint {
+        return None;
+    }
+
+    let mut ignored = Vec::new();
+    let header_types = ctmt::extract_header_types(&blueprint.header, &mut ignored);
+
+    for declaration in &blueprint.header {
         let span = declaration.span;
         match classify_attribute_lenient(declaration) {
-            ElementKind::Attribute(AttributeKind::Blueprint) => {
-                found_blueprint = true;
-                if let Some(args) = &declaration.args {
-                    if let Some(target) = args
-                        .get("target")
-                        .or_else(|| args.get("kind"))
-                        .or_else(|| args.nth_unnamed(0))
-                    {
-                        if let Some(s) = target.as_str() {
-                            target_kind = s.to_string();
-                        }
-                    }
-                }
-            }
             ElementKind::Attribute(AttributeKind::Id) => {
                 let norm_args = tomet_semantics::attribute_args_view(declaration);
                 let seat = norm_args
                     .as_ref()
                     .and_then(|args| args.get("id"))
                     .and_then(find_type_slot);
-                let expected_type = seat.and_then(evaluate_type_slot);
+                let expected_slot = seat
+                    .and_then(|s| SlotSpec::from_type_slot_in(s, &header_types.known_names).ok());
+                let expected_type = expected_slot
+                    .as_ref()
+                    .and_then(|spec| match &spec.ty {
+                        SlotType::Builtin(ty) => Some(ty.clone()),
+                        _ => None,
+                    })
+                    .or_else(|| seat.and_then(evaluate_type_slot));
                 required_meta_keys.push(RequiredMetaKey {
                     key: "id".to_string(),
                     span,
                     expected_type,
+                    expected_slot,
                 });
             }
             ElementKind::Attribute(AttributeKind::Meta) => {
@@ -118,14 +239,22 @@ pub fn extract_blueprint_schema(blueprint: &Document) -> Option<BlueprintSchema>
                     tomet_semantics::data::attribute_entries(declaration)
                 {
                     for (k, member) in entries.bindings().named() {
-                        let expected_type = member
-                            .as_value()
-                            .and_then(find_type_slot)
-                            .and_then(evaluate_type_slot);
+                        let seat = member.as_value().and_then(find_type_slot);
+                        let expected_slot = seat.and_then(|s| {
+                            SlotSpec::from_type_slot_in(s, &header_types.known_names).ok()
+                        });
+                        let expected_type = expected_slot
+                            .as_ref()
+                            .and_then(|spec| match &spec.ty {
+                                SlotType::Builtin(ty) => Some(ty.clone()),
+                                _ => None,
+                            })
+                            .or_else(|| seat.and_then(evaluate_type_slot));
                         required_meta_keys.push(RequiredMetaKey {
                             key: k.to_string(),
                             span,
                             expected_type,
+                            expected_slot,
                         });
                     }
                 }
@@ -152,15 +281,12 @@ pub fn extract_blueprint_schema(blueprint: &Document) -> Option<BlueprintSchema>
 
     walk_blueprint_sections(&blueprint.body, &mut required_sections);
 
-    if found_blueprint {
-        Some(BlueprintSchema {
-            target_kind,
-            required_meta_keys,
-            required_sections,
-        })
-    } else {
-        None
-    }
+    Some(BlueprintSchema {
+        target_kind,
+        types: header_types.types,
+        required_meta_keys,
+        required_sections,
+    })
 }
 
 /// Validates `doc` against `blueprint` using standard bindings.
@@ -227,10 +353,10 @@ pub fn validate_against_schema(
                 });
             }
             Some((val_opt, field_span)) => {
-                if let Some(ty) = &req.expected_type {
-                    let default_none = Value::Scalar(Scalar::None);
-                    let val = val_opt.as_ref().unwrap_or(&default_none);
-                    if !tomet_semantics_core::is_placeholder(val) {
+                let default_none = Value::Scalar(Scalar::None);
+                let val = val_opt.as_ref().unwrap_or(&default_none);
+                if !tomet_semantics_core::is_placeholder(val) {
+                    if let Some(ty) = &req.expected_type {
                         let conforms = if let Some(spec) = tomet_id::IdSpec::new(ty) {
                             val.as_scalar()
                                 .and_then(|s| s.text())
@@ -246,6 +372,15 @@ pub fn validate_against_schema(
                                 span: *field_span,
                             });
                         }
+                    } else if let Some(spec) = &req.expected_slot
+                        && !ctmt::value_matches_slot_in(val, spec, &schema.types, bindings)
+                    {
+                        errors.push(Diagnostic::InvalidFieldValue {
+                            field: req.key.clone(),
+                            field_type: spec.ty.to_string(),
+                            value: tomet_validator_core::diagnostic::written_value(val),
+                            span: *field_span,
+                        });
                     }
                 }
             }
@@ -561,5 +696,77 @@ mod tests {
         let doc = parse("::kind(task)\n::id(<$uuid>)\n\n=[ Body ]\n");
         let errors = validate_against_blueprint(&doc, &blueprint);
         assert!(errors.is_empty(), "expected no errors, got: {errors:?}");
+    }
+
+    #[test]
+    fn tmt_blueprint_with_local_type_declarations_validates_self_and_target() {
+        let blueprint = parse(
+            r#"::kind(blueprint)
+::blueprint(note)
+::type(
+  status: <$enum("draft", "done")>
+  scores: <$list(int)>
+)
+::meta(status: <$status>, scores: <$scores>)
+
+=[ Body ]
+"#,
+        );
+        let bp_errors = validate_tmt_blueprint(&blueprint, &Bindings::default());
+        assert!(bp_errors.is_empty(), "blueprint errors: {bp_errors:?}");
+
+        let ok = parse(
+            r#"::kind(note)
+::meta(status: "done", scores: (1, 2))
+
+=[ Body ]
+"#,
+        );
+        let errs = validate_against_blueprint(&ok, &blueprint);
+        assert!(errs.is_empty(), "expected no errors, got: {errs:?}");
+
+        let bad = parse(
+            r#"::kind(note)
+::meta(status: "archived", scores: (1, "bad"))
+
+=[ Body ]
+"#,
+        );
+        let errs = validate_against_blueprint(&bad, &blueprint);
+        assert_eq!(errs.len(), 2, "{errs:?}");
+        assert!(matches!(
+            &errs[0],
+            Diagnostic::InvalidFieldValue { field, .. } if field == "status"
+        ));
+        assert!(matches!(
+            &errs[1],
+            Diagnostic::InvalidFieldValue { field, .. } if field == "scores"
+        ));
+    }
+
+    #[test]
+    fn tmt_blueprint_rejects_bad_type_definitions() {
+        for (label, src) in [
+            (
+                "builtin collision",
+                "::kind(blueprint)\n::blueprint(note)\n::type(string: <$int>)\n",
+            ),
+            (
+                "duplicate type",
+                "::kind(blueprint)\n::blueprint(note)\n::type(t: <$string>)\n::type(t: <$int>)\n",
+            ),
+            (
+                "uninhabited cycle",
+                "::kind(blueprint)\n::blueprint(note)\n::type(a: <$a>)\n",
+            ),
+            (
+                "scope type in list",
+                "::kind(blueprint)\n::blueprint(note)\n::type(dir { x: <$string> }, bad: <$list(dir)>)\n",
+            ),
+        ] {
+            let blueprint = parse(src);
+            let errs = validate_tmt_blueprint(&blueprint, &Bindings::default());
+            assert!(!errs.is_empty(), "{label}: expected errors, got none");
+        }
     }
 }

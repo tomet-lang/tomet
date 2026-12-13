@@ -98,9 +98,16 @@ pub(crate) fn scope_renders_multiline(scope: &Scope, config: &PrinterConfig) -> 
     })
 }
 
-/// Renders a named scope `name { ... }` inline on a single line (or `name {}` when empty).
-pub(crate) fn render_inline_scope(name: &str, scope: &Scope, config: &PrinterConfig) -> String {
-    let head = scope_head_text(name);
+fn render_scope_head(key: &EntryKey) -> String {
+    match key {
+        EntryKey::Name(name) => scope_head_text(name),
+        EntryKey::TypeSlot(slot) => slot.to_string(),
+    }
+}
+
+/// Renders a scope (`name { ... }` or `<$type> { ... }`) inline on a single line (or `head {}` when empty).
+pub(crate) fn render_inline_scope(key: &EntryKey, scope: &Scope, config: &PrinterConfig) -> String {
+    let head = render_scope_head(key);
     if scope.is_empty() {
         return format!("{head} {{}}");
     }
@@ -111,16 +118,16 @@ pub(crate) fn render_inline_scope(name: &str, scope: &Scope, config: &PrinterCon
     format!("{head} {{ {} }}", parts.join(", "))
 }
 
-/// Renders a named scope `name { ... }` at `indent` (relative to the enclosing line).
-/// The opening `name {` has no leading indent; interior lines are indented by `indent + 1`,
-/// and the closing `}` is indented by `indent`. An empty scope renders as `name {}`.
+/// Renders a scope (`name { ... }` or `<$type> { ... }`) at `indent` (relative to the enclosing line).
+/// The opening `head {` has no leading indent; interior lines are indented by `indent + 1`,
+/// and the closing `}` is indented by `indent`. An empty scope renders as `head {}`.
 pub(crate) fn render_scope_block(
-    name: &str,
+    key: &EntryKey,
     scope: &Scope,
     indent: usize,
     config: &PrinterConfig,
 ) -> String {
-    let head = scope_head_text(name);
+    let head = render_scope_head(key);
     if scope.is_empty() {
         return format!("{head} {{}}");
     }
@@ -154,14 +161,11 @@ fn render_bindings_body_lines(
 ) -> Vec<String> {
     let mut lines = Vec::with_capacity(bindings.len());
     for (key, member) in bindings.entries() {
-        match (key, member) {
-            (EntryKey::Name(name), Member::Scope(scope)) => {
-                lines.push(render_scope_block(name, scope, indent, config));
+        match member {
+            Member::Scope(scope) => {
+                lines.push(render_scope_block(key, scope, indent, config));
             }
-            (EntryKey::TypeSlot(slot), Member::Scope(scope)) => {
-                lines.push(render_scope_block(&slot.to_string(), scope, indent, config));
-            }
-            (key, Member::Value(v)) => {
+            Member::Value(v) => {
                 lines.push(render_keyed_value(key, v, config));
             }
         }
@@ -243,9 +247,9 @@ pub(crate) fn render_args(
     if tuple_has_multiline_scope(tuple, config) {
         if tuple.len() == 1
             && tuple.items().is_empty()
-            && let Some((EntryKey::Name(name), Member::Scope(scope))) = tuple.bindings().nth(0)
+            && let Some((key, Member::Scope(scope))) = tuple.bindings().nth(0)
         {
-            return render_scope_block(name, scope, 0, config);
+            return render_scope_block(key, scope, 0, config);
         }
         let lines = render_tuple_body_lines(tuple, 1, config);
         let mut out = String::from("\n");
@@ -277,10 +281,7 @@ fn render_keyed_value(key: &EntryKey, value: &Value, config: &PrinterConfig) -> 
 fn render_inline_binding(key: &EntryKey, member: &Member, config: &PrinterConfig) -> String {
     match member {
         Member::Value(v) => render_keyed_value(key, v, config),
-        Member::Scope(scope) => match key {
-            EntryKey::Name(name) => render_inline_scope(name, scope, config),
-            EntryKey::TypeSlot(seat) => render_inline_scope(&seat.to_string(), scope, config),
-        },
+        Member::Scope(scope) => render_inline_scope(key, scope, config),
     }
 }
 
@@ -442,8 +443,8 @@ fn meta_binding_rows(
                 key: seat.to_string(),
                 value: render_value_inner_with_config(v, config),
             },
-            (EntryKey::TypeSlot(seat), Member::Scope(scope)) => MetaRow::Scope {
-                block: render_scope_block(&seat.to_string(), scope, indent, config),
+            (EntryKey::TypeSlot(_), Member::Scope(scope)) => MetaRow::Scope {
+                block: render_scope_block(key, scope, indent, config),
             },
         })
         .collect()

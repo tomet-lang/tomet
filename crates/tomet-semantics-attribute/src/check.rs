@@ -64,6 +64,8 @@ pub enum Problem {
         written: String,
         instead: &'static str,
     },
+    /// An attribute that may only be written in a blueprint document (`::kind(blueprint)`).
+    BlueprintOnly { attribute: &'static str },
 }
 
 impl std::fmt::Display for Problem {
@@ -112,6 +114,12 @@ impl std::fmt::Display for Problem {
                     "`::{written}` is retired; write `::{instead}(<name>: ...)`"
                 )
             }
+            Problem::BlueprintOnly { attribute } => {
+                write!(
+                    f,
+                    "`::{attribute}` may only be written in a blueprint document (`::kind(blueprint)`)"
+                )
+            }
         }
     }
 }
@@ -123,6 +131,10 @@ impl std::fmt::Display for Problem {
 pub fn check_attributes(attributes: &[Attribute], host: Host) -> Vec<(usize, Problem)> {
     let mut problems = Vec::new();
     let mut seen_once = std::collections::HashMap::new();
+    let is_blueprint = attributes.iter().any(|decl| {
+        decl.kind() == Some(AttributeKind::Kind)
+            && crate::read::kind_name(decl).as_deref() == Some("blueprint")
+    });
 
     for (idx, decl) in attributes.iter().enumerate() {
         let Some(kind) = decl.kind() else {
@@ -208,6 +220,14 @@ pub fn check_attributes(attributes: &[Attribute], host: Host) -> Vec<(usize, Pro
                 {
                     problems.push((idx, Problem::MetaIdMoved));
                 }
+            }
+            AttributeKind::Type if !is_blueprint => {
+                problems.push((
+                    idx,
+                    Problem::BlueprintOnly {
+                        attribute: spec.name,
+                    },
+                ));
             }
             _ => {}
         }
@@ -1256,6 +1276,42 @@ mod tests {
         assert_eq!(
             problems_of("::cache(\"not-an-entry\")\n"),
             [Problem::ExpectedEntries { attribute: "cache" }]
+        );
+    }
+
+    #[test]
+    fn type_declaration_is_blueprint_only_and_takes_entries() {
+        let blueprint_src =
+            "::kind(blueprint)\n::type(entry: (<$string>: <$int>))\n::type(other: <$bool>)\n";
+        let doc = parse(blueprint_src);
+        let decls: Vec<_> = attributes(&doc).into_iter().map(|f| f.attribute).collect();
+        assert!(check_attributes(&decls, Host::Tmt).is_empty());
+        assert!(check_attributes(&decls, Host::Ctmt).is_empty());
+
+        // Outside a blueprint document (either another ::kind or no ::kind), ::type is rejected.
+        for src in [
+            "::type(entry: <$string>)\n",
+            "::kind(note)\n::type(entry: <$string>)\n",
+        ] {
+            let doc = parse(src);
+            let decls: Vec<_> = attributes(&doc).into_iter().map(|f| f.attribute).collect();
+            for host in [Host::Tmt, Host::Ctmt] {
+                let found: Vec<_> = check_attributes(&decls, host)
+                    .into_iter()
+                    .map(|(_, p)| p)
+                    .collect();
+                assert_eq!(
+                    found,
+                    [Problem::BlueprintOnly { attribute: "type" }],
+                    "{src:?} on {host:?}"
+                );
+            }
+        }
+
+        // Positional argument in ::type(...) is rejected even in a blueprint.
+        assert_eq!(
+            problems_of("::kind(blueprint)\n::type(bare)\n"),
+            [Problem::ExpectedEntries { attribute: "type" }]
         );
     }
 }

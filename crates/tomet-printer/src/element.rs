@@ -306,27 +306,22 @@ pub(crate) fn render_group_entries(meta: &tomet_ast::Bindings, config: &PrinterC
     });
     let rendered: Vec<String> = meta
         .entries()
-        .map(|(k, member)| match (k, member) {
-            (tomet_ast::EntryKey::Name(name), tomet_ast::Member::Scope(scope)) => {
+        .map(|(k, member)| match member {
+            tomet_ast::Member::Scope(scope) => {
                 if multiline {
-                    render_scope_block(name, scope, 1, config)
+                    render_scope_block(k, scope, 1, config)
                 } else {
-                    crate::value::render_inline_scope(name, scope, config)
+                    crate::value::render_inline_scope(k, scope, config)
                 }
             }
-            (tomet_ast::EntryKey::TypeSlot(slot), tomet_ast::Member::Scope(scope)) => {
-                if multiline {
-                    render_scope_block(&slot.to_string(), scope, 1, config)
-                } else {
-                    crate::value::render_inline_scope(&slot.to_string(), scope, config)
+            tomet_ast::Member::Value(v) => match k {
+                tomet_ast::EntryKey::Name(name) => {
+                    format!("{}: {}", key_text(name), render_nested(v, config))
                 }
-            }
-            (tomet_ast::EntryKey::Name(name), tomet_ast::Member::Value(v)) => {
-                format!("{}: {}", key_text(name), render_nested(v, config))
-            }
-            (tomet_ast::EntryKey::TypeSlot(slot), tomet_ast::Member::Value(v)) => {
-                format!("{slot}: {}", render_nested(v, config))
-            }
+                tomet_ast::EntryKey::TypeSlot(slot) => {
+                    format!("{slot}: {}", render_nested(v, config))
+                }
+            },
         })
         .collect();
     if !multiline {

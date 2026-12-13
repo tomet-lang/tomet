@@ -40,10 +40,13 @@ pub fn validate_document_with(doc: &Document, bindings: &Bindings) -> Vec<Diagno
     // 1. Core element, ID, region, argument, and anchor checks
     validate_core(doc, bindings, &mut errors);
 
-    // 2. Local :rule connect constraint checks
+    // 2. Blueprint `::type` definitions and blueprint-extended type slots
+    errors.extend(validate_tmt_blueprint(doc, bindings));
+
+    // 3. Local :rule connect constraint checks
     check_rule_connects(doc, bindings, &mut errors);
 
-    // 3. The promise of a declared ::profile
+    // 4. The promise of a declared ::profile
     errors.extend(validate_profile(doc));
 
     errors

@@ -498,3 +498,135 @@ fn type_seat_as_tuple_entry_key_lowers_and_rejects_duplicates() {
     // Type seat key in a `{...}` group is rejected.
     assert!(parse_document("@card{ <$string>: 1 }\n").is_err());
 }
+
+#[test]
+fn type_slot_scope_heads_and_dotted_paths_lower_and_merge() {
+    // `<$string> { a: <$int> }` lowers as `Member::Scope` keyed by `EntryKey::TypeSlot`.
+    let val = crate::parse_value("(<$string> { a: <$int> })").unwrap();
+    let Value::Tuple(tuple) = val else {
+        panic!("expected tuple, got {val:?}");
+    };
+    assert_eq!(tuple.len(), 1);
+    let (key, member) = tuple.bindings().nth(0).unwrap();
+    assert_eq!(
+        key.as_type_slot().map(|s| s.to_string()).as_deref(),
+        Some("<$string>")
+    );
+    let scope = member.as_scope().expect("expected Member::Scope");
+    assert_eq!(scope.spans().len(), 1);
+    assert!(matches!(
+        scope.get_value("a"),
+        Some(Value::TypeSlot(s)) if s.to_string() == "<$int>"
+    ));
+
+    // Re-opening `<$string> { ... }` merges into one Scope with 2 spans.
+    let merged = crate::parse_value("(<$string> { a: <$int> }, <$string> { b: <$bool> })").unwrap();
+    let Value::Tuple(tuple) = merged else {
+        panic!("expected tuple, got {merged:?}");
+    };
+    assert_eq!(tuple.len(), 1);
+    let (_, member) = tuple.bindings().nth(0).unwrap();
+    let scope = member.as_scope().expect("expected merged Scope");
+    assert_eq!(scope.spans().len(), 2);
+    assert!(scope.get("a").is_some());
+    assert!(scope.get("b").is_some());
+
+    // `<$string>.enable: <$bool>` desugars to `<$string> { enable: <$bool> }` and merges with `<$string> { ... }`.
+    let desugared =
+        crate::parse_value("(<$string>.enable: <$bool>, <$string> { a: <$int> })").unwrap();
+    let Value::Tuple(tuple) = desugared else {
+        panic!("expected tuple, got {desugared:?}");
+    };
+    assert_eq!(tuple.len(), 1);
+    let (key, member) = tuple.bindings().nth(0).unwrap();
+    assert_eq!(
+        key.as_type_slot().map(|s| s.to_string()).as_deref(),
+        Some("<$string>")
+    );
+    let scope = member.as_scope().expect("expected merged Scope");
+    assert_eq!(scope.spans().len(), 1);
+    assert!(matches!(
+        scope.get_value("enable"),
+        Some(Value::TypeSlot(s)) if s.to_string() == "<$bool>"
+    ));
+    assert!(matches!(
+        scope.get_value("a"),
+        Some(Value::TypeSlot(s)) if s.to_string() == "<$int>"
+    ));
+
+    // Mixed dotted paths: `a.<$string> { x: 1 }` and `<$string>.sub { y: 2 }`.
+    let mixed = crate::parse_value("(a.<$string> { x: 1 }, <$string>.sub { y: 2 })").unwrap();
+    let Value::Tuple(tuple) = mixed else {
+        panic!("expected tuple, got {mixed:?}");
+    };
+    let a_scope = tuple.get_scope("a").expect("scope a");
+    let (_, inner_slot_member) = a_scope.bindings().nth(0).unwrap();
+    assert_eq!(
+        inner_slot_member
+            .as_scope()
+            .and_then(|s| s.get_value("x")),
+        Some(&Value::Scalar(tomet_scalar::Scalar::Int(1)))
+    );
+    let (slot_key, slot_member) = tuple.bindings().nth(1).unwrap();
+    assert_eq!(
+        slot_key.as_type_slot().map(|s| s.to_string()).as_deref(),
+        Some("<$string>")
+    );
+    let sub_scope = slot_member
+        .as_scope()
+        .and_then(|s| s.get_scope("sub"))
+        .expect("nested sub scope");
+    assert_eq!(
+        sub_scope.get_value("y"),
+        Some(&Value::Scalar(tomet_scalar::Scalar::Int(2)))
+    );
+
+    // Dotted type slot `<$ns.type> { a: 1 }` and `<$float(1.5)> { a: 1 }` must NOT split on dots inside the slot.
+    for (src, expected_key) in [
+        ("(<$ns.type> { a: 1 })", "<$ns.type>"),
+        ("(<$float(1.5)> { a: 1 })", "<$float(1.5)>"),
+    ] {
+        let val = crate::parse_value(src).unwrap();
+        let Value::Tuple(tuple) = val else {
+            panic!("expected tuple for {src}");
+        };
+        assert_eq!(tuple.len(), 1);
+        let (key, member) = tuple.bindings().nth(0).unwrap();
+        assert_eq!(
+            key.as_type_slot().map(|s| s.to_string()).as_deref(),
+            Some(expected_key)
+        );
+        assert!(member.as_scope().and_then(|s| s.get("a")).is_some());
+    }
+}
+
+#[test]
+fn type_slot_scopes_and_paths_rejected_in_cotomet_and_meta() {
+    // Cotomet (pure data) rejects type slots in scope heads and dotted paths.
+    for src in [
+        "<$string> { a: 1 }\n",
+        "<$string>.enable: true\n",
+        "a.<$string> { x: 1 }\n",
+        "a.<$string>: 1\n",
+    ] {
+        assert!(
+            crate::parse_cotomet_document(src).is_err(),
+            "cotomet must reject {src:?}"
+        );
+    }
+
+    // `{...}` meta groups reject type slots anywhere (single key, dotted path, scope head, nested).
+    for src in [
+        "@card{ <$string> { a: 1 } }\n",
+        "@card{ <$string>.a: 1 }\n",
+        "@card{ a.<$string>: 1 }\n",
+        "@card{ a.<$string> { b: 1 } }\n",
+        "@card{ a { <$string>: 1 } }\n",
+        "@card{ a { <$string> { b: 1 } } }\n",
+    ] {
+        assert!(
+            parse_document(src).is_err(),
+            "meta group must reject {src:?}"
+        );
+    }
+}

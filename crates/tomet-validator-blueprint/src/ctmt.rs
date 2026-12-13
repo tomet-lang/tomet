@@ -17,6 +17,7 @@
 //!   already a fixed key. Maps without a dynamic key are closed: unrecognized keys produce
 //!   [`Diagnostic::UnknownKey`].
 
+use std::collections::{HashMap, HashSet};
 use std::fmt;
 
 use tomet_ast::{Document, EntryKey, Member, Scope, Tuple, Value};
@@ -35,6 +36,8 @@ use crate::slot::{EnumVariant, SlotSpec, SlotType};
 #[derive(Debug, Clone, PartialEq)]
 pub struct CtmtBlueprintSchema {
     pub target_kind: String,
+    /// Local type definitions declared via `::type(...)` in the blueprint header.
+    pub types: HashMap<String, MemberSchema>,
     pub header_attrs: Vec<HeaderAttrSchema>,
     pub body: MapSchema,
 }
@@ -70,6 +73,21 @@ impl MapSchema {
                 .as_ref()
                 .is_none_or(|(key_spec, _)| key_spec.optional)
     }
+
+    /// Cycle-guarded [`MapSchema::is_all_optional`] that resolves local `::type(...)` names
+    /// against `types`.
+    pub(crate) fn is_all_optional_in(
+        &self,
+        types: &HashMap<String, MemberSchema>,
+        visited: &mut HashSet<String>,
+    ) -> bool {
+        self.fixed.iter().all(|(_, entry)| {
+            entry.optional || member_schema_is_optional_in(&entry.schema, types, visited)
+        }) && self
+            .dynamic
+            .as_ref()
+            .is_none_or(|(key_spec, _)| key_spec.optional)
+    }
 }
 
 /// Schema for a keyed binding in a [`MapSchema`]: either a closed value (`key: ...`)
@@ -84,9 +102,18 @@ pub enum MemberSchema {
 
 /// Returns `true` when a member schema may be omitted from a parent map/scope.
 pub(crate) fn member_schema_is_optional(schema: &MemberSchema) -> bool {
+    member_schema_is_optional_in(schema, &HashMap::new(), &mut HashSet::new())
+}
+
+/// Cycle-guarded [`member_schema_is_optional`] resolving local `::type(...)` names against `types`.
+pub(crate) fn member_schema_is_optional_in(
+    schema: &MemberSchema,
+    types: &HashMap<String, MemberSchema>,
+    visited: &mut HashSet<String>,
+) -> bool {
     match schema {
-        MemberSchema::Value(v) => value_schema_is_optional(v),
-        MemberSchema::Scope(m) => m.is_all_optional(),
+        MemberSchema::Value(v) => value_schema_is_optional_in(v, types, visited),
+        MemberSchema::Scope(m) => m.is_all_optional_in(types, visited),
     }
 }
 
@@ -132,7 +159,19 @@ impl TupleSchema {
     /// Returns `true` when every positional item and every named entry is optional
     /// (or the tuple is empty).
     pub fn is_all_optional(&self) -> bool {
-        self.positional.iter().all(value_schema_is_optional) && self.named.is_all_optional()
+        self.is_all_optional_in(&HashMap::new(), &mut HashSet::new())
+    }
+
+    /// Cycle-guarded [`TupleSchema::is_all_optional`] resolving local `::type(...)` names.
+    pub(crate) fn is_all_optional_in(
+        &self,
+        types: &HashMap<String, MemberSchema>,
+        visited: &mut HashSet<String>,
+    ) -> bool {
+        self.positional
+            .iter()
+            .all(|item| value_schema_is_optional_in(item, types, visited))
+            && self.named.is_all_optional_in(types, visited)
     }
 
     /// Returns `(min_positional, max_positional)` for fixed/mixed tuples.
@@ -140,11 +179,19 @@ impl TupleSchema {
     /// Trailing optional positional items (marked `optional: true`, carrying a `default`,
     /// or all-optional tuples) may be omitted.
     pub fn positional_arity(&self) -> (usize, usize) {
+        self.positional_arity_in(&HashMap::new())
+    }
+
+    /// [`TupleSchema::positional_arity`] resolving local `::type(...)` names against `types`.
+    pub(crate) fn positional_arity_in(
+        &self,
+        types: &HashMap<String, MemberSchema>,
+    ) -> (usize, usize) {
         let max = self.positional.len();
         let min = self
             .positional
             .iter()
-            .rposition(|item| !value_schema_is_optional(item))
+            .rposition(|item| !value_schema_is_optional_in(item, types, &mut HashSet::new()))
             .map_or(0, |idx| idx + 1);
         (min, max)
     }
@@ -165,13 +212,39 @@ pub enum ValueSchema {
 
 /// Returns `true` when a value schema may be omitted from a parent map or trailing positional slot.
 pub(crate) fn value_schema_is_optional(schema: &ValueSchema) -> bool {
+    value_schema_is_optional_in(schema, &HashMap::new(), &mut HashSet::new())
+}
+
+/// Cycle-guarded [`value_schema_is_optional`] resolving local `::type(...)` names against `types`.
+pub(crate) fn value_schema_is_optional_in(
+    schema: &ValueSchema,
+    types: &HashMap<String, MemberSchema>,
+    visited: &mut HashSet<String>,
+) -> bool {
     match schema {
         ValueSchema::Slot(spec) => {
-            spec.optional
-                || spec.default.is_some()
-                || matches!(&spec.ty, SlotType::Tuple(tuple) if tuple.is_all_optional())
+            if spec.optional || spec.default.is_some() {
+                return true;
+            }
+            match &spec.ty {
+                SlotType::Tuple(tuple) => tuple.is_all_optional_in(types, visited),
+                SlotType::Named(name) => {
+                    if !visited.insert(name.clone()) {
+                        return false;
+                    }
+                    let res = types
+                        .get(name)
+                        .is_some_and(|member| member_schema_is_optional_in(member, types, visited));
+                    visited.remove(name);
+                    res
+                }
+                SlotType::Builtin(_)
+                | SlotType::Constructor { .. }
+                | SlotType::Enum(_)
+                | SlotType::List { .. } => false,
+            }
         }
-        ValueSchema::Tuple(tuple) => tuple.is_all_optional(),
+        ValueSchema::Tuple(tuple) => tuple.is_all_optional_in(types, visited),
         ValueSchema::Literal(_) | ValueSchema::LiteralCall { .. } => false,
     }
 }
@@ -259,8 +332,10 @@ pub fn extract_ctmt_blueprint_schema(blueprint: &Document<Scope>) -> Option<Ctmt
     extract_ctmt_schema_with_errors(blueprint, &mut ignored)
 }
 
-/// Validates a `.blueprint.ctmt` document itself: checks that all `TypeSlot`s decode cleanly
-/// and that any referenced constructors (`ns.name`) exist in `bindings`.
+/// Validates a `.blueprint.ctmt` document itself: checks that all `::type(...)` definitions are
+/// valid (no built-in collisions, no duplicates, valid kinds, finite instances), that all
+/// `TypeSlot`s decode cleanly, and that any referenced constructors (`ns.name`) exist in
+/// `bindings`.
 pub fn validate_ctmt_blueprint(
     blueprint: &Document<Scope>,
     bindings: &Bindings,
@@ -269,6 +344,11 @@ pub fn validate_ctmt_blueprint(
     let Some(schema) = extract_ctmt_schema_with_errors(blueprint, &mut errors) else {
         return errors;
     };
+    let mut type_names: Vec<&String> = schema.types.keys().collect();
+    type_names.sort();
+    for name in type_names {
+        check_member_schema_bindings(&schema.types[name], bindings, &mut errors);
+    }
     for attr in &schema.header_attrs {
         check_value_schema_bindings(&attr.value, bindings, &mut errors);
     }
@@ -327,7 +407,9 @@ pub fn validate_ctmt_against_schema(
                     &path,
                     &schema.target_kind,
                     *attr_span,
+                    &schema.types,
                     bindings,
+                    &mut HashSet::new(),
                     &mut errors,
                 );
             }
@@ -341,6 +423,7 @@ pub fn validate_ctmt_against_schema(
         "",
         &schema.target_kind,
         doc.span,
+        &schema.types,
         bindings,
         &mut errors,
     );
@@ -352,39 +435,161 @@ fn declaration_value(decl: &tomet_ast::Attribute) -> Value {
     Value::Tuple(decl.args.clone().unwrap_or_default())
 }
 
+/// Whether a blueprint type matches closed values (`key: ...`), open scopes (`key { ... }`), or
+/// both (e.g. `enum(entry, dir)`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum TypeKind {
+    Value,
+    Scope,
+    Both,
+}
+
+impl TypeKind {
+    fn from_flags(can_value: bool, can_scope: bool) -> Option<Self> {
+        match (can_value, can_scope) {
+            (true, false) => Some(TypeKind::Value),
+            (false, true) => Some(TypeKind::Scope),
+            (true, true) => Some(TypeKind::Both),
+            (false, false) => None,
+        }
+    }
+
+    pub(crate) fn allows_scope(self) -> bool {
+        matches!(self, TypeKind::Scope | TypeKind::Both)
+    }
+}
+
+/// Decoded and validated `::type(...)` definitions extracted from a blueprint header.
+pub(crate) struct HeaderTypes {
+    pub(crate) types: HashMap<String, MemberSchema>,
+    pub(crate) order: Vec<(String, Span)>,
+    pub(crate) known_names: HashSet<String>,
+    pub(crate) kinds: HashMap<String, TypeKind>,
+}
+
+/// Extracts and validates all `::type(...)` declarations from a blueprint header (`.blueprint.ctmt`
+/// or `.blueprint.tmt`):
+///
+/// 1. Pass 1: collects plain type names, rejecting type-slot keys, built-in type collisions, and
+///    duplicates.
+/// 2. Pass 2: decodes each type's RHS with all local type names in scope (supporting forward
+///    references, self-recursion, and mutual recursion).
+/// 3. Refreshes cached optionality flags, computes value/scope kinds, checks kind constraints, and
+///    verifies that every declared type has at least one finite instance.
+pub(crate) fn extract_header_types(
+    header: &[tomet_ast::Attribute],
+    errors: &mut Vec<Diagnostic>,
+) -> HeaderTypes {
+    let mut raw_types: Vec<(String, &Member, Span)> = Vec::new();
+    let mut known_names: HashSet<String> = HashSet::new();
+
+    // Pass 1: collect type names and check for non-plain keys, built-in collisions, and duplicates.
+    for decl in header {
+        if classify_attribute_lenient(decl) != ElementKind::Attribute(AttributeKind::Type) {
+            continue;
+        }
+        let Some(args) = &decl.args else {
+            errors.push(Diagnostic::ExpectedEntries {
+                attribute: "type",
+                span: decl.span,
+            });
+            continue;
+        };
+        if !args.items().is_empty() {
+            errors.push(Diagnostic::ExpectedEntries {
+                attribute: "type",
+                span: decl.span,
+            });
+        }
+        for (key, member) in args.bindings().entries() {
+            match key {
+                EntryKey::TypeSlot(seat) => {
+                    errors.push(Diagnostic::InvalidDefinition {
+                        attribute: "type",
+                        name: seat.to_string(),
+                        reason: "a `::type` entry key must be a plain name, not a type slot"
+                            .to_string(),
+                        span: seat.span,
+                    });
+                }
+                EntryKey::Name(name) => {
+                    if tomet_type::Kind::from_name(name).is_some() || name == "enum" {
+                        errors.push(Diagnostic::InvalidDefinition {
+                            attribute: "type",
+                            name: name.clone(),
+                            reason: format!("cannot redefine built-in type `{name}`"),
+                            span: decl.span,
+                        });
+                        continue;
+                    }
+                    if known_names.contains(name) {
+                        errors.push(Diagnostic::InvalidDefinition {
+                            attribute: "type",
+                            name: name.clone(),
+                            reason: format!("duplicate type `{name}`"),
+                            span: decl.span,
+                        });
+                        continue;
+                    }
+                    known_names.insert(name.clone());
+                    raw_types.push((name.clone(), member, decl.span));
+                }
+            }
+        }
+    }
+
+    // Pass 2: decode each `::type` RHS with all local type names in scope.
+    let mut types: HashMap<String, MemberSchema> = HashMap::with_capacity(raw_types.len());
+    let mut order: Vec<(String, Span)> = Vec::with_capacity(raw_types.len());
+    for (name, member, span) in raw_types {
+        let schema = extract_member_schema(member, span, &known_names, errors);
+        types.insert(name.clone(), schema);
+        order.push((name, span));
+    }
+
+    // Refresh cached optionality flags once all local types are decoded.
+    let types_snapshot = types.clone();
+    for member in types.values_mut() {
+        refresh_optional_member(member, &types_snapshot);
+    }
+
+    // Compute Value vs Scope kinds and validate kind constraints inside `::type` definitions.
+    let kinds = compute_type_kinds(&types);
+    for (name, _) in &order {
+        if let Some(member) = types.get(name) {
+            check_member_kinds(member, &kinds, errors);
+        }
+    }
+
+    // Verify every declared type has at least one finite instance.
+    check_types_inhabited(&types, &order, errors);
+
+    HeaderTypes {
+        types,
+        order,
+        known_names,
+        kinds,
+    }
+}
+
 fn extract_ctmt_schema_with_errors(
     blueprint: &Document<Scope>,
     errors: &mut Vec<Diagnostic>,
 ) -> Option<CtmtBlueprintSchema> {
     let mut target_kind = "unknown".to_string();
     let mut found_blueprint = false;
-    let mut header_attrs = Vec::new();
 
     for decl in &blueprint.header {
-        match classify_attribute_lenient(decl) {
-            ElementKind::Attribute(AttributeKind::Blueprint) => {
-                found_blueprint = true;
-                if let Some(args) = &decl.args
-                    && let Some(target) = args
-                        .get("target")
-                        .or_else(|| args.get("kind"))
-                        .or_else(|| args.nth_unnamed(0))
-                    && let Some(s) = target.as_str()
-                {
-                    target_kind = s.to_string();
-                }
-            }
-            ElementKind::Attribute(_) => {}
-            _ => {
-                let raw_val = declaration_value(decl);
-                let schema = extract_value_schema(&raw_val, decl.span, errors);
-                let optional = value_schema_is_optional(&schema);
-                header_attrs.push(HeaderAttrSchema {
-                    name: decl.name.to_string(),
-                    value: schema,
-                    optional,
-                    span: decl.span,
-                });
+        if classify_attribute_lenient(decl) == ElementKind::Attribute(AttributeKind::Blueprint) {
+            found_blueprint = true;
+            if let Some(args) = &decl.args
+                && let Some(target) = args
+                    .get("target")
+                    .or_else(|| args.get("kind"))
+                    .or_else(|| args.nth_unnamed(0))
+                && let Some(s) = target.as_str()
+            {
+                target_kind = s.to_string();
             }
         }
     }
@@ -393,18 +598,464 @@ fn extract_ctmt_schema_with_errors(
         return None;
     }
 
-    let body = extract_bindings_schema(blueprint.body.bindings(), blueprint.span, errors);
+    let header_types = extract_header_types(&blueprint.header, errors);
+
+    let mut header_attrs = Vec::new();
+    for decl in &blueprint.header {
+        if !matches!(classify_attribute_lenient(decl), ElementKind::Attribute(_)) {
+            let raw_val = declaration_value(decl);
+            let mut schema =
+                extract_value_schema(&raw_val, decl.span, &header_types.known_names, errors);
+            refresh_optional_value(&mut schema, &header_types.types);
+            check_value_kinds(&schema, &header_types.kinds, false, "a header attribute", errors);
+            let optional =
+                value_schema_is_optional_in(&schema, &header_types.types, &mut HashSet::new());
+            header_attrs.push(HeaderAttrSchema {
+                name: decl.name.to_string(),
+                value: schema,
+                optional,
+                span: decl.span,
+            });
+        }
+    }
+
+    let mut body = extract_bindings_schema(
+        blueprint.body.bindings(),
+        blueprint.span,
+        &header_types.known_names,
+        errors,
+    );
+    refresh_optional_map(&mut body, &header_types.types);
+    check_map_kinds(&body, &header_types.kinds, errors);
 
     Some(CtmtBlueprintSchema {
         target_kind,
+        types: header_types.types,
         header_attrs,
         body,
     })
 }
 
-fn extract_value_schema(val: &Value, span: Span, errors: &mut Vec<Diagnostic>) -> ValueSchema {
+fn refresh_optional_member(schema: &mut MemberSchema, types: &HashMap<String, MemberSchema>) {
+    match schema {
+        MemberSchema::Value(v) => refresh_optional_value(v, types),
+        MemberSchema::Scope(m) => refresh_optional_map(m, types),
+    }
+}
+
+fn refresh_optional_map(map: &mut MapSchema, types: &HashMap<String, MemberSchema>) {
+    for (_, entry) in &mut map.fixed {
+        refresh_optional_member(&mut entry.schema, types);
+        entry.optional = member_schema_is_optional_in(&entry.schema, types, &mut HashSet::new());
+    }
+    if let Some((_, val_schema)) = &mut map.dynamic {
+        refresh_optional_member(val_schema, types);
+    }
+}
+
+fn refresh_optional_tuple(tuple: &mut TupleSchema, types: &HashMap<String, MemberSchema>) {
+    for item in &mut tuple.positional {
+        refresh_optional_value(item, types);
+    }
+    refresh_optional_map(&mut tuple.named, types);
+}
+
+fn refresh_optional_value(schema: &mut ValueSchema, types: &HashMap<String, MemberSchema>) {
+    match schema {
+        ValueSchema::Tuple(tuple) => refresh_optional_tuple(tuple, types),
+        ValueSchema::Slot(spec) => match &mut spec.ty {
+            SlotType::Tuple(tuple) => refresh_optional_tuple(tuple, types),
+            SlotType::List { item, .. } => refresh_optional_value(item, types),
+            SlotType::Enum(variants) => refresh_optional_enum_variants(variants, types),
+            SlotType::Builtin(_) | SlotType::Named(_) | SlotType::Constructor { .. } => {}
+        },
+        ValueSchema::Literal(_) | ValueSchema::LiteralCall { .. } => {}
+    }
+}
+
+fn refresh_optional_enum_variants(
+    variants: &mut [EnumVariant],
+    types: &HashMap<String, MemberSchema>,
+) {
+    for variant in variants {
+        match variant {
+            EnumVariant::Tuple(tuple) => refresh_optional_tuple(tuple, types),
+            EnumVariant::List { item, .. } => refresh_optional_value(item, types),
+            EnumVariant::Enum(nested) => refresh_optional_enum_variants(nested, types),
+            EnumVariant::Literal(_)
+            | EnumVariant::Named(_)
+            | EnumVariant::Constructor { .. }
+            | EnumVariant::Type(_) => {}
+        }
+    }
+}
+
+fn compute_type_kinds(types: &HashMap<String, MemberSchema>) -> HashMap<String, TypeKind> {
+    let mut can_value: HashMap<String, bool> = types.keys().map(|k| (k.clone(), false)).collect();
+    let mut can_scope: HashMap<String, bool> = types.keys().map(|k| (k.clone(), false)).collect();
+
+    loop {
+        let mut changed = false;
+        for (name, member) in types {
+            let (v, s) = member_kind_flags(member, &can_value, &can_scope);
+            if v && !can_value[name] {
+                can_value.insert(name.clone(), true);
+                changed = true;
+            }
+            if s && !can_scope[name] {
+                can_scope.insert(name.clone(), true);
+                changed = true;
+            }
+        }
+        if !changed {
+            break;
+        }
+    }
+
+    let mut kinds = HashMap::with_capacity(types.len());
+    for name in types.keys() {
+        if let Some(kind) = TypeKind::from_flags(can_value[name], can_scope[name]) {
+            kinds.insert(name.clone(), kind);
+        }
+    }
+    kinds
+}
+
+fn member_kind_flags(
+    schema: &MemberSchema,
+    can_value: &HashMap<String, bool>,
+    can_scope: &HashMap<String, bool>,
+) -> (bool, bool) {
+    match schema {
+        MemberSchema::Scope(_) => (false, true),
+        MemberSchema::Value(v) => value_kind_flags(v, can_value, can_scope),
+    }
+}
+
+fn value_kind_flags(
+    schema: &ValueSchema,
+    can_value: &HashMap<String, bool>,
+    can_scope: &HashMap<String, bool>,
+) -> (bool, bool) {
+    match schema {
+        ValueSchema::Literal(_) | ValueSchema::LiteralCall { .. } | ValueSchema::Tuple(_) => {
+            (true, false)
+        }
+        ValueSchema::Slot(spec) => slot_type_kind_flags(&spec.ty, can_value, can_scope),
+    }
+}
+
+fn slot_type_kind_flags(
+    ty: &SlotType,
+    can_value: &HashMap<String, bool>,
+    can_scope: &HashMap<String, bool>,
+) -> (bool, bool) {
+    match ty {
+        SlotType::Builtin(_)
+        | SlotType::Constructor { .. }
+        | SlotType::Tuple(_)
+        | SlotType::List { .. } => (true, false),
+        SlotType::Named(name) => (
+            can_value.get(name).copied().unwrap_or(false),
+            can_scope.get(name).copied().unwrap_or(false),
+        ),
+        SlotType::Enum(variants) => enum_variants_kind_flags(variants, can_value, can_scope),
+    }
+}
+
+fn enum_variants_kind_flags(
+    variants: &[EnumVariant],
+    can_value: &HashMap<String, bool>,
+    can_scope: &HashMap<String, bool>,
+) -> (bool, bool) {
+    let mut v = false;
+    let mut s = false;
+    for variant in variants {
+        let (vv, ss) = match variant {
+            EnumVariant::Literal(_)
+            | EnumVariant::Constructor { .. }
+            | EnumVariant::Type(_)
+            | EnumVariant::Tuple(_)
+            | EnumVariant::List { .. } => (true, false),
+            EnumVariant::Named(name) => (
+                can_value.get(name).copied().unwrap_or(false),
+                can_scope.get(name).copied().unwrap_or(false),
+            ),
+            EnumVariant::Enum(nested) => enum_variants_kind_flags(nested, can_value, can_scope),
+        };
+        v |= vv;
+        s |= ss;
+    }
+    (v, s)
+}
+
+fn slot_type_allows_scope(ty: &SlotType, kinds: &HashMap<String, TypeKind>) -> bool {
+    match ty {
+        SlotType::Named(name) => kinds.get(name).is_some_and(|k| k.allows_scope()),
+        SlotType::Enum(variants) => variants
+            .iter()
+            .any(|v| enum_variant_allows_scope(v, kinds)),
+        SlotType::Builtin(_)
+        | SlotType::Constructor { .. }
+        | SlotType::Tuple(_)
+        | SlotType::List { .. } => false,
+    }
+}
+
+fn enum_variant_allows_scope(variant: &EnumVariant, kinds: &HashMap<String, TypeKind>) -> bool {
+    match variant {
+        EnumVariant::Named(name) => kinds.get(name).is_some_and(|k| k.allows_scope()),
+        EnumVariant::Enum(nested) => nested.iter().any(|v| enum_variant_allows_scope(v, kinds)),
+        EnumVariant::Literal(_)
+        | EnumVariant::Constructor { .. }
+        | EnumVariant::Type(_)
+        | EnumVariant::Tuple(_)
+        | EnumVariant::List { .. } => false,
+    }
+}
+
+fn check_member_kinds(
+    schema: &MemberSchema,
+    kinds: &HashMap<String, TypeKind>,
+    errors: &mut Vec<Diagnostic>,
+) {
+    match schema {
+        MemberSchema::Scope(map) => check_map_kinds(map, kinds, errors),
+        MemberSchema::Value(val) => check_value_kinds(val, kinds, true, "a member", errors),
+    }
+}
+
+fn check_map_kinds(
+    map: &MapSchema,
+    kinds: &HashMap<String, TypeKind>,
+    errors: &mut Vec<Diagnostic>,
+) {
+    for (_, entry) in &map.fixed {
+        check_member_kinds(&entry.schema, kinds, errors);
+    }
+    if let Some((key_spec, val_schema)) = &map.dynamic {
+        check_slot_kinds(key_spec, kinds, false, "a dynamic map key", errors);
+        check_member_kinds(val_schema, kinds, errors);
+    }
+}
+
+fn check_tuple_kinds(
+    tuple: &TupleSchema,
+    kinds: &HashMap<String, TypeKind>,
+    errors: &mut Vec<Diagnostic>,
+) {
+    for item in &tuple.positional {
+        check_value_kinds(item, kinds, false, "a positional tuple item", errors);
+    }
+    check_map_kinds(&tuple.named, kinds, errors);
+}
+
+fn check_value_kinds(
+    schema: &ValueSchema,
+    kinds: &HashMap<String, TypeKind>,
+    allow_scope: bool,
+    context: &str,
+    errors: &mut Vec<Diagnostic>,
+) {
+    match schema {
+        ValueSchema::Slot(spec) => check_slot_kinds(spec, kinds, allow_scope, context, errors),
+        ValueSchema::Tuple(tuple) => check_tuple_kinds(tuple, kinds, errors),
+        ValueSchema::Literal(_) | ValueSchema::LiteralCall { .. } => {}
+    }
+}
+
+pub(crate) fn check_slot_kinds(
+    spec: &SlotSpec,
+    kinds: &HashMap<String, TypeKind>,
+    allow_scope: bool,
+    context: &str,
+    errors: &mut Vec<Diagnostic>,
+) {
+    if slot_type_allows_scope(&spec.ty, kinds) {
+        if !allow_scope {
+            errors.push(Diagnostic::InvalidTypeSlot {
+                slot: format!("<${}>", spec.ty),
+                reason: format!("scope type `{}` cannot be used as {context}", spec.ty),
+                span: spec.span,
+            });
+            return;
+        }
+        if spec.default.is_some() {
+            errors.push(Diagnostic::InvalidTypeSlot {
+                slot: format!("<${}>", spec.ty),
+                reason: format!("scope type `{}` cannot carry a `default` value", spec.ty),
+                span: spec.span,
+            });
+        }
+    }
+    match &spec.ty {
+        SlotType::List { item, .. } => {
+            check_value_kinds(item, kinds, false, "a `list` item", errors);
+        }
+        SlotType::Tuple(tuple) => check_tuple_kinds(tuple, kinds, errors),
+        SlotType::Enum(variants) => check_enum_variants_kinds(variants, kinds, errors),
+        SlotType::Builtin(_) | SlotType::Named(_) | SlotType::Constructor { .. } => {}
+    }
+}
+
+fn check_enum_variants_kinds(
+    variants: &[EnumVariant],
+    kinds: &HashMap<String, TypeKind>,
+    errors: &mut Vec<Diagnostic>,
+) {
+    for variant in variants {
+        match variant {
+            EnumVariant::List { item, .. } => {
+                check_value_kinds(item, kinds, false, "a `list` item", errors);
+            }
+            EnumVariant::Tuple(tuple) => check_tuple_kinds(tuple, kinds, errors),
+            EnumVariant::Enum(nested) => check_enum_variants_kinds(nested, kinds, errors),
+            EnumVariant::Literal(_)
+            | EnumVariant::Named(_)
+            | EnumVariant::Constructor { .. }
+            | EnumVariant::Type(_) => {}
+        }
+    }
+}
+
+fn check_types_inhabited(
+    types: &HashMap<String, MemberSchema>,
+    order: &[(String, Span)],
+    errors: &mut Vec<Diagnostic>,
+) {
+    let mut inhabited: HashSet<String> = HashSet::new();
+    loop {
+        let mut changed = false;
+        for (name, member) in types {
+            if !inhabited.contains(name) && member_is_inhabited(member, types, &inhabited) {
+                inhabited.insert(name.clone());
+                changed = true;
+            }
+        }
+        if !changed {
+            break;
+        }
+    }
+
+    for (name, span) in order {
+        if !inhabited.contains(name) {
+            errors.push(Diagnostic::InvalidDefinition {
+                attribute: "type",
+                name: name.clone(),
+                reason: format!("recursive type `{name}` has no finite instance"),
+                span: *span,
+            });
+        }
+    }
+}
+
+fn member_is_inhabited(
+    schema: &MemberSchema,
+    types: &HashMap<String, MemberSchema>,
+    inhabited: &HashSet<String>,
+) -> bool {
+    match schema {
+        MemberSchema::Value(v) => value_is_inhabited(v, types, inhabited),
+        MemberSchema::Scope(m) => map_is_inhabited(m, types, inhabited),
+    }
+}
+
+fn map_is_inhabited(
+    map: &MapSchema,
+    types: &HashMap<String, MemberSchema>,
+    inhabited: &HashSet<String>,
+) -> bool {
+    let fixed_ok = map
+        .fixed
+        .iter()
+        .all(|(_, entry)| entry.optional || member_is_inhabited(&entry.schema, types, inhabited));
+    if !fixed_ok {
+        return false;
+    }
+    match &map.dynamic {
+        None => true,
+        Some((key_spec, _)) if key_spec.optional => true,
+        Some((key_spec, val_schema)) => {
+            slot_is_inhabited(key_spec, types, inhabited)
+                && member_is_inhabited(val_schema, types, inhabited)
+        }
+    }
+}
+
+fn tuple_is_inhabited(
+    tuple: &TupleSchema,
+    types: &HashMap<String, MemberSchema>,
+    inhabited: &HashSet<String>,
+) -> bool {
+    if tuple.is_empty() || tuple.is_list() {
+        return true;
+    }
+    if tuple.is_pure_map() {
+        return map_is_inhabited(&tuple.named, types, inhabited);
+    }
+    let (min_pos, _) = tuple.positional_arity_in(types);
+    tuple.positional[..min_pos]
+        .iter()
+        .all(|item| value_is_inhabited(item, types, inhabited))
+        && map_is_inhabited(&tuple.named, types, inhabited)
+}
+
+fn value_is_inhabited(
+    schema: &ValueSchema,
+    types: &HashMap<String, MemberSchema>,
+    inhabited: &HashSet<String>,
+) -> bool {
+    match schema {
+        ValueSchema::Literal(_) | ValueSchema::LiteralCall { .. } => true,
+        ValueSchema::Tuple(t) => tuple_is_inhabited(t, types, inhabited),
+        ValueSchema::Slot(spec) => slot_is_inhabited(spec, types, inhabited),
+    }
+}
+
+fn slot_is_inhabited(
+    spec: &SlotSpec,
+    types: &HashMap<String, MemberSchema>,
+    inhabited: &HashSet<String>,
+) -> bool {
+    match &spec.ty {
+        SlotType::Builtin(_) | SlotType::Constructor { .. } => true,
+        SlotType::Named(name) => inhabited.contains(name),
+        SlotType::Enum(variants) => variants
+            .iter()
+            .any(|v| variant_is_inhabited(v, types, inhabited)),
+        SlotType::Tuple(t) => tuple_is_inhabited(t, types, inhabited),
+        SlotType::List { item, length } => {
+            length.is_none_or(|n| n == 0) || value_is_inhabited(item, types, inhabited)
+        }
+    }
+}
+
+fn variant_is_inhabited(
+    variant: &EnumVariant,
+    types: &HashMap<String, MemberSchema>,
+    inhabited: &HashSet<String>,
+) -> bool {
+    match variant {
+        EnumVariant::Literal(_) | EnumVariant::Constructor { .. } | EnumVariant::Type(_) => true,
+        EnumVariant::Named(name) => inhabited.contains(name),
+        EnumVariant::Enum(nested) => nested
+            .iter()
+            .any(|v| variant_is_inhabited(v, types, inhabited)),
+        EnumVariant::Tuple(t) => tuple_is_inhabited(t, types, inhabited),
+        EnumVariant::List { item, length } => {
+            length.is_none_or(|n| n == 0) || value_is_inhabited(item, types, inhabited)
+        }
+    }
+}
+
+fn extract_value_schema(
+    val: &Value,
+    span: Span,
+    known_types: &HashSet<String>,
+    errors: &mut Vec<Diagnostic>,
+) -> ValueSchema {
     match val {
-        Value::TypeSlot(seat) => match SlotSpec::from_type_slot(seat) {
+        Value::TypeSlot(seat) => match SlotSpec::from_type_slot_in(seat, known_types) {
             Ok(spec) => ValueSchema::Slot(spec),
             Err(reason) => {
                 errors.push(Diagnostic::InvalidTypeSlot {
@@ -416,7 +1067,7 @@ fn extract_value_schema(val: &Value, span: Span, errors: &mut Vec<Diagnostic>) -
             }
         },
         Value::Tuple(tuple) => {
-            ValueSchema::Tuple(Box::new(extract_tuple_schema(tuple, span, errors)))
+            ValueSchema::Tuple(Box::new(extract_tuple_schema(tuple, span, known_types, errors)))
         }
         Value::Scalar(s) => ValueSchema::Literal(s.clone()),
         Value::Constructor(head, args) => ValueSchema::LiteralCall {
@@ -434,14 +1085,22 @@ fn extract_value_schema(val: &Value, span: Span, errors: &mut Vec<Diagnostic>) -
     }
 }
 
-fn extract_member_schema(member: &Member, span: Span, errors: &mut Vec<Diagnostic>) -> MemberSchema {
+fn extract_member_schema(
+    member: &Member,
+    span: Span,
+    known_types: &HashSet<String>,
+    errors: &mut Vec<Diagnostic>,
+) -> MemberSchema {
     match member {
-        Member::Value(val) => MemberSchema::Value(extract_value_schema(val, span, errors)),
+        Member::Value(val) => {
+            MemberSchema::Value(extract_value_schema(val, span, known_types, errors))
+        }
         Member::Scope(scope) => {
             let scope_span = scope.spans().first().copied().unwrap_or(span);
             MemberSchema::Scope(Box::new(extract_bindings_schema(
                 scope.bindings(),
                 scope_span,
+                known_types,
                 errors,
             )))
         }
@@ -451,6 +1110,7 @@ fn extract_member_schema(member: &Member, span: Span, errors: &mut Vec<Diagnosti
 fn extract_bindings_schema(
     bindings: &tomet_ast::Bindings,
     span: Span,
+    known_types: &HashSet<String>,
     errors: &mut Vec<Diagnostic>,
 ) -> MapSchema {
     let mut fixed = Vec::new();
@@ -459,7 +1119,7 @@ fn extract_bindings_schema(
     for (key, member) in bindings.entries() {
         match key {
             EntryKey::Name(name) => {
-                let member_schema = extract_member_schema(member, span, errors);
+                let member_schema = extract_member_schema(member, span, known_types, errors);
                 let optional = member_schema_is_optional(&member_schema);
                 fixed.push((
                     name.clone(),
@@ -471,8 +1131,8 @@ fn extract_bindings_schema(
                 ));
             }
             EntryKey::TypeSlot(seat) => {
-                let member_schema = extract_member_schema(member, seat.span, errors);
-                match SlotSpec::from_type_slot(seat) {
+                let member_schema = extract_member_schema(member, seat.span, known_types, errors);
+                match SlotSpec::from_type_slot_in(seat, known_types) {
                     Ok(key_spec) => {
                         if dynamic.is_some() {
                             errors.push(Diagnostic::InvalidTypeSlot {
@@ -500,18 +1160,23 @@ fn extract_bindings_schema(
     MapSchema { fixed, dynamic }
 }
 
-fn extract_tuple_schema(tuple: &Tuple, span: Span, errors: &mut Vec<Diagnostic>) -> TupleSchema {
+fn extract_tuple_schema(
+    tuple: &Tuple,
+    span: Span,
+    known_types: &HashSet<String>,
+    errors: &mut Vec<Diagnostic>,
+) -> TupleSchema {
     let tuple_span = tuple.span().unwrap_or(span);
     let positional = tuple
         .items()
         .iter()
-        .map(|item| extract_value_schema(item, tuple_span, errors))
+        .map(|item| extract_value_schema(item, tuple_span, known_types, errors))
         .collect();
-    let named = extract_bindings_schema(tuple.bindings(), tuple_span, errors);
+    let named = extract_bindings_schema(tuple.bindings(), tuple_span, known_types, errors);
     TupleSchema { positional, named }
 }
 
-fn check_member_schema_bindings(
+pub(crate) fn check_member_schema_bindings(
     schema: &MemberSchema,
     bindings: &Bindings,
     errors: &mut Vec<Diagnostic>,
@@ -555,9 +1220,13 @@ fn check_value_schema_bindings(
     }
 }
 
-fn check_slot_bindings(spec: &SlotSpec, bindings: &Bindings, errors: &mut Vec<Diagnostic>) {
+pub(crate) fn check_slot_bindings(
+    spec: &SlotSpec,
+    bindings: &Bindings,
+    errors: &mut Vec<Diagnostic>,
+) {
     match &spec.ty {
-        SlotType::Builtin(_) => {}
+        SlotType::Builtin(_) | SlotType::Named(_) => {}
         SlotType::Constructor { namespace, name } => {
             check_constructor_exists(namespace, name, spec.span, bindings, errors);
         }
@@ -565,6 +1234,7 @@ fn check_slot_bindings(spec: &SlotSpec, bindings: &Bindings, errors: &mut Vec<Di
             check_enum_variants_bindings(variants, spec.span, bindings, errors);
         }
         SlotType::Tuple(tuple) => check_tuple_schema_bindings(tuple, bindings, errors),
+        SlotType::List { item, .. } => check_value_schema_bindings(item, bindings, errors),
     }
 }
 
@@ -576,7 +1246,7 @@ fn check_enum_variants_bindings(
 ) {
     for variant in variants {
         match variant {
-            EnumVariant::Literal(_) | EnumVariant::Type(_) => {}
+            EnumVariant::Literal(_) | EnumVariant::Type(_) | EnumVariant::Named(_) => {}
             EnumVariant::Constructor { namespace, name } => {
                 check_constructor_exists(namespace, name, span, bindings, errors);
             }
@@ -585,6 +1255,9 @@ fn check_enum_variants_bindings(
             }
             EnumVariant::Tuple(tuple) => {
                 check_tuple_schema_bindings(tuple, bindings, errors);
+            }
+            EnumVariant::List { item, .. } => {
+                check_value_schema_bindings(item, bindings, errors);
             }
         }
     }
@@ -617,12 +1290,14 @@ fn check_constructor_exists(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn validate_map(
     tuple: &Tuple,
     schema: &MapSchema,
     path: &str,
     kind: &str,
     span: Span,
+    types: &HashMap<String, MemberSchema>,
     bindings: &Bindings,
     errors: &mut Vec<Diagnostic>,
 ) {
@@ -637,21 +1312,42 @@ fn validate_map(
             });
         }
     }
-    validate_bindings(tuple.bindings(), schema, path, kind, span, bindings, errors);
+    validate_bindings(
+        tuple.bindings(),
+        schema,
+        path,
+        kind,
+        span,
+        types,
+        bindings,
+        errors,
+    );
 }
 
+#[allow(clippy::too_many_arguments)]
 fn validate_member(
     member: &Member,
     schema: &MemberSchema,
     path: &str,
     kind: &str,
     span: Span,
+    types: &HashMap<String, MemberSchema>,
     bindings: &Bindings,
     errors: &mut Vec<Diagnostic>,
 ) {
     match (member, schema) {
         (Member::Value(val), MemberSchema::Value(val_schema)) => {
-            validate_value(val, val_schema, path, kind, span, bindings, errors);
+            validate_value(
+                val,
+                val_schema,
+                path,
+                kind,
+                span,
+                types,
+                bindings,
+                &mut HashSet::new(),
+                errors,
+            );
         }
         (Member::Scope(scope), MemberSchema::Scope(map_schema)) => {
             let scope_span = scope.spans().first().copied().unwrap_or(span);
@@ -661,6 +1357,7 @@ fn validate_member(
                 path,
                 kind,
                 scope_span,
+                types,
                 bindings,
                 errors,
             );
@@ -675,6 +1372,48 @@ fn validate_member(
         }
         (Member::Scope(scope), MemberSchema::Value(val_schema)) => {
             let scope_span = scope.spans().first().copied().unwrap_or(span);
+            validate_scope_against_value_schema(
+                scope,
+                val_schema,
+                path,
+                kind,
+                scope_span,
+                types,
+                bindings,
+                &mut HashSet::new(),
+                errors,
+            );
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn validate_scope_against_value_schema(
+    scope: &Scope,
+    val_schema: &ValueSchema,
+    path: &str,
+    kind: &str,
+    scope_span: Span,
+    types: &HashMap<String, MemberSchema>,
+    bindings: &Bindings,
+    visiting: &mut HashSet<String>,
+    errors: &mut Vec<Diagnostic>,
+) {
+    let ValueSchema::Slot(spec) = val_schema else {
+        errors.push(Diagnostic::InvalidBlueprintValue {
+            path: display_path(path),
+            expected: val_schema.to_string(),
+            value: "{ ... }".to_string(),
+            span: scope_span,
+        });
+        return;
+    };
+
+    let mut scope_candidates: Vec<&MapSchema> = Vec::new();
+    collect_scope_candidates_slot(&spec.ty, types, visiting, &mut scope_candidates);
+
+    match scope_candidates.as_slice() {
+        [] => {
             errors.push(Diagnostic::InvalidBlueprintValue {
                 path: display_path(path),
                 expected: val_schema.to_string(),
@@ -682,15 +1421,115 @@ fn validate_member(
                 span: scope_span,
             });
         }
+        [only] => {
+            validate_bindings(
+                scope.bindings(),
+                only,
+                path,
+                kind,
+                scope_span,
+                types,
+                bindings,
+                errors,
+            );
+        }
+        many => {
+            let matched = many.iter().any(|candidate| {
+                let mut scratch = Vec::new();
+                validate_bindings(
+                    scope.bindings(),
+                    candidate,
+                    path,
+                    kind,
+                    scope_span,
+                    types,
+                    bindings,
+                    &mut scratch,
+                );
+                scratch.is_empty()
+            });
+            if !matched {
+                errors.push(Diagnostic::InvalidBlueprintValue {
+                    path: display_path(path),
+                    expected: val_schema.to_string(),
+                    value: "{ ... }".to_string(),
+                    span: scope_span,
+                });
+            }
+        }
     }
 }
 
+fn collect_scope_candidates_slot<'a>(
+    ty: &SlotType,
+    types: &'a HashMap<String, MemberSchema>,
+    visiting: &mut HashSet<String>,
+    out: &mut Vec<&'a MapSchema>,
+) {
+    match ty {
+        SlotType::Named(name) => collect_scope_candidates_named(name, types, visiting, out),
+        SlotType::Enum(variants) => {
+            for variant in variants {
+                collect_scope_candidates_variant(variant, types, visiting, out);
+            }
+        }
+        SlotType::Builtin(_)
+        | SlotType::Constructor { .. }
+        | SlotType::Tuple(_)
+        | SlotType::List { .. } => {}
+    }
+}
+
+fn collect_scope_candidates_variant<'a>(
+    variant: &EnumVariant,
+    types: &'a HashMap<String, MemberSchema>,
+    visiting: &mut HashSet<String>,
+    out: &mut Vec<&'a MapSchema>,
+) {
+    match variant {
+        EnumVariant::Named(name) => collect_scope_candidates_named(name, types, visiting, out),
+        EnumVariant::Enum(nested) => {
+            for v in nested {
+                collect_scope_candidates_variant(v, types, visiting, out);
+            }
+        }
+        EnumVariant::Literal(_)
+        | EnumVariant::Constructor { .. }
+        | EnumVariant::Type(_)
+        | EnumVariant::Tuple(_)
+        | EnumVariant::List { .. } => {}
+    }
+}
+
+fn collect_scope_candidates_named<'a>(
+    name: &str,
+    types: &'a HashMap<String, MemberSchema>,
+    visiting: &mut HashSet<String>,
+    out: &mut Vec<&'a MapSchema>,
+) {
+    if !visiting.insert(name.to_string()) {
+        return;
+    }
+    if let Some(member) = types.get(name) {
+        match member {
+            MemberSchema::Scope(map) => out.push(map),
+            MemberSchema::Value(ValueSchema::Slot(spec)) => {
+                collect_scope_candidates_slot(&spec.ty, types, visiting, out);
+            }
+            MemberSchema::Value(_) => {}
+        }
+    }
+    visiting.remove(name);
+}
+
+#[allow(clippy::too_many_arguments)]
 fn validate_bindings(
     doc_bindings: &tomet_ast::Bindings,
     schema: &MapSchema,
     path: &str,
     kind: &str,
     span: Span,
+    types: &HashMap<String, MemberSchema>,
     bindings: &Bindings,
     errors: &mut Vec<Diagnostic>,
 ) {
@@ -705,6 +1544,7 @@ fn validate_bindings(
                     &child_path,
                     kind,
                     span,
+                    types,
                     bindings,
                     errors,
                 );
@@ -736,7 +1576,9 @@ fn validate_bindings(
                 &format!("{child_path} (key)"),
                 kind,
                 span,
+                types,
                 bindings,
+                &mut HashSet::new(),
                 errors,
             );
             validate_member(
@@ -745,6 +1587,7 @@ fn validate_bindings(
                 &child_path,
                 kind,
                 span,
+                types,
                 bindings,
                 errors,
             );
@@ -758,12 +1601,14 @@ fn validate_bindings(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn validate_tuple_value(
     val: &Value,
     schema: &TupleSchema,
     path: &str,
     kind: &str,
     span: Span,
+    types: &HashMap<String, MemberSchema>,
     bindings: &Bindings,
     errors: &mut Vec<Diagnostic>,
 ) {
@@ -799,7 +1644,16 @@ fn validate_tuple_value(
     }
 
     if schema.is_pure_map() {
-        validate_map(tuple, &schema.named, path, kind, span, bindings, errors);
+        validate_map(
+            tuple,
+            &schema.named,
+            path,
+            kind,
+            span,
+            types,
+            bindings,
+            errors,
+        );
         return;
     }
 
@@ -821,14 +1675,16 @@ fn validate_tuple_value(
                 &item_path,
                 kind,
                 span,
+                types,
                 bindings,
+                &mut HashSet::new(),
                 errors,
             );
         }
         return;
     }
 
-    let (min_pos, max_pos) = schema.positional_arity();
+    let (min_pos, max_pos) = schema.positional_arity_in(types);
     if schema.named.is_empty() && !tuple.has_no_bindings() {
         errors.push(Diagnostic::InvalidBlueprintValue {
             path: display_path(path),
@@ -850,7 +1706,17 @@ fn validate_tuple_value(
     } else {
         for (i, (item, item_schema)) in unnamed.iter().zip(schema.positional.iter()).enumerate() {
             let item_path = format!("{}[{i}]", display_path(path));
-            validate_value(item, item_schema, &item_path, kind, span, bindings, errors);
+            validate_value(
+                item,
+                item_schema,
+                &item_path,
+                kind,
+                span,
+                types,
+                bindings,
+                &mut HashSet::new(),
+                errors,
+            );
         }
     }
 
@@ -861,6 +1727,7 @@ fn validate_tuple_value(
             path,
             kind,
             span,
+            types,
             bindings,
             errors,
         );
@@ -890,27 +1757,124 @@ pub(crate) fn value_matches_tuple(
     span: Span,
     bindings: &Bindings,
 ) -> bool {
+    value_matches_tuple_in(val, schema, path, kind, span, &HashMap::new(), bindings)
+}
+
+fn value_matches_tuple_in(
+    val: &Value,
+    schema: &TupleSchema,
+    path: &str,
+    kind: &str,
+    span: Span,
+    types: &HashMap<String, MemberSchema>,
+    bindings: &Bindings,
+) -> bool {
     let mut scratch = Vec::new();
-    validate_tuple_value(val, schema, path, kind, span, bindings, &mut scratch);
+    validate_tuple_value(val, schema, path, kind, span, types, bindings, &mut scratch);
     scratch.is_empty()
 }
 
+/// Returns `true` when `val` conforms to `spec` with local `types` and `bindings` in scope.
+pub(crate) fn value_matches_slot_in(
+    val: &Value,
+    spec: &SlotSpec,
+    types: &HashMap<String, MemberSchema>,
+    bindings: &Bindings,
+) -> bool {
+    let mut scratch = Vec::new();
+    validate_slot(
+        val,
+        spec,
+        "",
+        "",
+        Span::dummy(),
+        types,
+        bindings,
+        &mut HashSet::new(),
+        &mut scratch,
+    );
+    scratch.is_empty()
+}
+
+#[allow(clippy::too_many_arguments)]
+fn validate_list_value(
+    val: &Value,
+    item: &ValueSchema,
+    length: Option<usize>,
+    expected: String,
+    path: &str,
+    kind: &str,
+    span: Span,
+    types: &HashMap<String, MemberSchema>,
+    bindings: &Bindings,
+    errors: &mut Vec<Diagnostic>,
+) {
+    let Value::Tuple(tuple) = val else {
+        errors.push(Diagnostic::InvalidBlueprintValue {
+            path: display_path(path),
+            expected,
+            value: written_value(val),
+            span,
+        });
+        return;
+    };
+    if !tuple.has_no_bindings() {
+        errors.push(Diagnostic::InvalidBlueprintValue {
+            path: display_path(path),
+            expected,
+            value: written_value(val),
+            span,
+        });
+        return;
+    }
+    if let Some(expected_len) = length
+        && tuple.items().len() != expected_len
+    {
+        errors.push(Diagnostic::InvalidBlueprintValue {
+            path: display_path(path),
+            expected,
+            value: written_value(val),
+            span,
+        });
+        return;
+    }
+    for (i, elem) in tuple.items().iter().enumerate() {
+        let elem_path = format!("{}[{i}]", display_path(path));
+        validate_value(
+            elem,
+            item,
+            &elem_path,
+            kind,
+            span,
+            types,
+            bindings,
+            &mut HashSet::new(),
+            errors,
+        );
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
 fn validate_value(
     val: &Value,
     schema: &ValueSchema,
     path: &str,
     kind: &str,
     span: Span,
+    types: &HashMap<String, MemberSchema>,
     bindings: &Bindings,
+    visiting: &mut HashSet<String>,
     errors: &mut Vec<Diagnostic>,
 ) {
     if tomet_semantics_core::is_placeholder(val) {
         return;
     }
     match schema {
-        ValueSchema::Slot(spec) => validate_slot(val, spec, path, kind, span, bindings, errors),
+        ValueSchema::Slot(spec) => {
+            validate_slot(val, spec, path, kind, span, types, bindings, visiting, errors);
+        }
         ValueSchema::Tuple(tuple_schema) => {
-            validate_tuple_value(val, tuple_schema, path, kind, span, bindings, errors);
+            validate_tuple_value(val, tuple_schema, path, kind, span, types, bindings, errors);
         }
         ValueSchema::Literal(expected) => {
             if !matches!(val, Value::Scalar(s) if s == expected) {
@@ -935,13 +1899,16 @@ fn validate_value(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn validate_slot(
     val: &Value,
     spec: &SlotSpec,
     path: &str,
     kind: &str,
     span: Span,
+    types: &HashMap<String, MemberSchema>,
     bindings: &Bindings,
+    visiting: &mut HashSet<String>,
     errors: &mut Vec<Diagnostic>,
 ) {
     if tomet_semantics_core::is_placeholder(val) {
@@ -949,15 +1916,58 @@ fn validate_slot(
     }
     let conforms = match &spec.ty {
         SlotType::Builtin(ty) => matches_builtin_type(ty, val),
+        SlotType::Named(name) => {
+            if !visiting.insert(name.clone()) {
+                false
+            } else {
+                let res = match types.get(name) {
+                    Some(MemberSchema::Value(target_val)) => {
+                        validate_value(
+                            val, target_val, path, kind, span, types, bindings, visiting, errors,
+                        );
+                        visiting.remove(name);
+                        return;
+                    }
+                    Some(MemberSchema::Scope(_)) => {
+                        errors.push(Diagnostic::InvalidBlueprintValue {
+                            path: display_path(path),
+                            expected: format!("a scope `{{ ... }}` (`{name}`)"),
+                            value: written_value(val),
+                            span,
+                        });
+                        visiting.remove(name);
+                        return;
+                    }
+                    None => false,
+                };
+                visiting.remove(name);
+                res
+            }
+        }
         SlotType::Constructor { namespace, name } => matches!(
             val,
             Value::Constructor(head, _) if matches_constructor(head, namespace, name, bindings)
         ),
-        SlotType::Enum(variants) => variants
-            .iter()
-            .any(|variant| matches_enum_variant(val, variant, path, kind, span, bindings)),
+        SlotType::Enum(variants) => variants.iter().any(|variant| {
+            matches_enum_variant(val, variant, path, kind, span, types, bindings, visiting)
+        }),
         SlotType::Tuple(tuple_schema) => {
-            validate_tuple_value(val, tuple_schema, path, kind, span, bindings, errors);
+            validate_tuple_value(val, tuple_schema, path, kind, span, types, bindings, errors);
+            return;
+        }
+        SlotType::List { item, length } => {
+            validate_list_value(
+                val,
+                item,
+                *length,
+                spec.ty.to_string(),
+                path,
+                kind,
+                span,
+                types,
+                bindings,
+                errors,
+            );
             return;
         }
     };
@@ -971,26 +1981,70 @@ fn validate_slot(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn matches_enum_variant(
     val: &Value,
     variant: &EnumVariant,
     path: &str,
     kind: &str,
     span: Span,
+    types: &HashMap<String, MemberSchema>,
     bindings: &Bindings,
+    visiting: &mut HashSet<String>,
 ) -> bool {
     match variant {
         EnumVariant::Literal(expected) => matches!(val, Value::Scalar(s) if s == expected),
+        EnumVariant::Named(name) => {
+            if !visiting.insert(name.clone()) {
+                return false;
+            }
+            let matched = match types.get(name) {
+                Some(MemberSchema::Value(target_val)) => {
+                    let mut scratch = Vec::new();
+                    validate_value(
+                        val,
+                        target_val,
+                        path,
+                        kind,
+                        span,
+                        types,
+                        bindings,
+                        visiting,
+                        &mut scratch,
+                    );
+                    scratch.is_empty()
+                }
+                Some(MemberSchema::Scope(_)) | None => false,
+            };
+            visiting.remove(name);
+            matched
+        }
         EnumVariant::Constructor { namespace, name } => matches!(
             val,
             Value::Constructor(head, _) if matches_constructor(head, namespace, name, bindings)
         ),
         EnumVariant::Type(ty) => matches_builtin_type(ty, val),
-        EnumVariant::Enum(nested) => nested
-            .iter()
-            .any(|v| matches_enum_variant(val, v, path, kind, span, bindings)),
+        EnumVariant::Enum(nested) => nested.iter().any(|v| {
+            matches_enum_variant(val, v, path, kind, span, types, bindings, visiting)
+        }),
         EnumVariant::Tuple(tuple_schema) => {
-            value_matches_tuple(val, tuple_schema, path, kind, span, bindings)
+            value_matches_tuple_in(val, tuple_schema, path, kind, span, types, bindings)
+        }
+        EnumVariant::List { item, length } => {
+            let mut scratch = Vec::new();
+            validate_list_value(
+                val,
+                item,
+                *length,
+                variant.to_string(),
+                path,
+                kind,
+                span,
+                types,
+                bindings,
+                &mut scratch,
+            );
+            scratch.is_empty()
         }
     }
 }
@@ -2121,5 +3175,413 @@ empty_section: ("unexpected")
             &errs[3],
             Diagnostic::InvalidBlueprintValue { path, .. } if path == "empty_section"
         ));
+    }
+
+    #[test]
+    fn dynamic_scope_key_and_dotted_dynamic_key_validate_target_scopes() {
+        let bp_block = parse_ctmt(
+            r#"::kind(blueprint)
+::blueprint(plugins)
+
+<$string> {
+  enable: <$bool>
+  priority: <$int(optional: true)>
+}
+"#,
+        );
+        let bp_dotted = parse_ctmt(
+            r#"::kind(blueprint)
+::blueprint(plugins)
+
+<$string>.enable: <$bool>
+<$string>.priority: <$int(optional: true)>
+"#,
+        );
+
+        for bp in [&bp_block, &bp_dotted] {
+            let bp_errs = validate_ctmt_blueprint(bp, &Bindings::default());
+            assert!(bp_errs.is_empty(), "blueprint errors: {bp_errs:?}");
+
+            let schema = extract_ctmt_blueprint_schema(bp).expect("schema");
+            assert!(matches!(
+                &schema.body.dynamic,
+                Some((_, MemberSchema::Scope(map))) if map.fixed.len() == 2
+            ));
+
+            let valid = parse_ctmt(
+                r#"::kind(plugins)
+
+search {
+  enable: true
+  priority: 10
+}
+toc.enable: false
+"#,
+            );
+            let errs = validate_ctmt_against_blueprint(&valid, bp, &Bindings::default());
+            assert!(errs.is_empty(), "expected no errors, got: {errs:?}");
+
+            let invalid = parse_ctmt(
+                r#"::kind(plugins)
+
+search {
+  enable: "yes"
+  extra: 1
+}
+flat: "not-a-scope"
+"#,
+            );
+            let errs = validate_ctmt_against_blueprint(&invalid, bp, &Bindings::default());
+            assert_eq!(errs.len(), 3, "{errs:?}");
+            assert!(matches!(
+                &errs[0],
+                Diagnostic::InvalidBlueprintValue { path, .. } if path == "search.enable"
+            ));
+            assert!(matches!(
+                &errs[1],
+                Diagnostic::UnknownKey { key, .. } if key == "search.extra"
+            ));
+            assert!(matches!(
+                &errs[2],
+                Diagnostic::InvalidBlueprintValue { path, .. } if path == "flat"
+            ));
+        }
+    }
+
+    #[test]
+    fn validates_full_catasto_recursive_blueprint_and_rejects_bad_entries() {
+        let vocab = catasto_extended_vocab();
+        let bp = parse_ctmt(
+            r#"::kind(blueprint)
+::blueprint(catasto)
+::use(catasto)
+
+::type(
+  entry: <$enum(
+    catasto.repo,
+    catasto.git,
+    catasto.upstream,
+    catasto.local,
+    "follow",
+    "copy",
+    (enum(catasto.git, catasto.upstream, catasto.local), executable: bool(optional: true))
+  )>
+  dir {
+    <$string(optional: true)>: <$enum(entry, dir)>
+  }
+  patterns: <$list(string)>
+)
+
+::upstream(<$string(optional: true)>: <$catasto.git>)
+::ignore(<$patterns(optional: true)>)
+
+<$string>: <$enum(entry, dir)>
+"#,
+        );
+        let bp_bindings = Bindings::for_document(&bp, [vocab.clone()]);
+        let bp_errs = validate_ctmt_blueprint(&bp, &bp_bindings);
+        assert!(bp_errs.is_empty(), "blueprint errors: {bp_errs:?}");
+
+        let valid = parse_ctmt(
+            r#"::kind(catasto)
+::use(catasto)
+
+::upstream(
+  commonfiles: catasto.git("https://github.com/tomet-lang/commonfiles.git", rev: main)
+)
+
+".editorconfig": catasto.upstream(commonfiles, path: ".editorconfig")
+"LICENSE": "follow"
+bin {
+  deploy: (catasto.upstream(commonfiles, path: "bin/deploy"), executable: true)
+  nested {
+    deep {
+      script: catasto.local("scripts/run.sh")
+    }
+    empty {}
+  }
+}
+"#,
+        );
+        let valid_bindings = Bindings::for_document(&valid, [vocab.clone()]);
+        let errs = validate_ctmt_against_blueprint(&valid, &bp, &valid_bindings);
+        assert!(errs.is_empty(), "expected no errors, got: {errs:?}");
+
+        let invalid = parse_ctmt(
+            r#"::kind(catasto)
+::use(catasto)
+
+bin {
+  nested {
+    bad_entry: 12345
+  }
+}
+"#,
+        );
+        let invalid_bindings = Bindings::for_document(&invalid, [vocab]);
+        let errs = validate_ctmt_against_blueprint(&invalid, &bp, &invalid_bindings);
+        assert!(
+            matches!(
+                errs.as_slice(),
+                [Diagnostic::InvalidBlueprintValue { path, .. }] if path == "bin.nested.bad_entry"
+            ),
+            "expected pinpoint error at bin.nested.bad_entry, got: {errs:?}"
+        );
+    }
+
+    #[test]
+    fn type_decl_rejects_builtin_collisions_duplicates_and_slot_keys() {
+        let builtin_collision = parse_ctmt(
+            r#"::kind(blueprint)
+::blueprint(demo)
+
+::type(
+  string: <$int>
+  enum: <$int>
+)
+
+x: <$string>
+"#,
+        );
+        let errs = validate_ctmt_blueprint(&builtin_collision, &Bindings::default());
+        assert_eq!(errs.len(), 2, "{errs:?}");
+        assert!(matches!(
+            &errs[0],
+            Diagnostic::InvalidDefinition { attribute: "type", name, reason, .. }
+            if name == "string" && reason.contains("built-in")
+        ));
+        assert!(matches!(
+            &errs[1],
+            Diagnostic::InvalidDefinition { attribute: "type", name, reason, .. }
+            if name == "enum" && reason.contains("built-in")
+        ));
+
+        let dup = parse_ctmt(
+            r#"::kind(blueprint)
+::blueprint(demo)
+
+::type(foo: <$string>)
+::type(foo: <$int>)
+
+x: <$foo>
+"#,
+        );
+        let errs = validate_ctmt_blueprint(&dup, &Bindings::default());
+        assert!(
+            matches!(
+                errs.as_slice(),
+                [Diagnostic::InvalidDefinition { attribute: "type", name, reason, .. }]
+                if name == "foo" && reason.contains("duplicate")
+            ),
+            "{errs:?}"
+        );
+
+        let slot_key = parse_ctmt(
+            r#"::kind(blueprint)
+::blueprint(demo)
+
+::type(<$string>: <$int>)
+
+x: <$int>
+"#,
+        );
+        let errs = validate_ctmt_blueprint(&slot_key, &Bindings::default());
+        assert!(
+            matches!(
+                errs.as_slice(),
+                [Diagnostic::InvalidDefinition { attribute: "type", reason, .. }]
+                if reason.contains("plain name")
+            ),
+            "{errs:?}"
+        );
+    }
+
+    #[test]
+    fn kind_checking_rejects_scope_types_in_value_only_positions() {
+        for (label, src) in [
+            (
+                "list of scope",
+                "::kind(blueprint)\n::blueprint(demo)\n::type(dir { x: <$string> })\nitems: <$list(dir)>\n",
+            ),
+            (
+                "dynamic map key of scope",
+                "::kind(blueprint)\n::blueprint(demo)\n::type(dir { x: <$string> })\n<$dir>: <$string>\n",
+            ),
+            (
+                "positional tuple item of scope",
+                "::kind(blueprint)\n::blueprint(demo)\n::type(dir { x: <$string> })\npair: (<$dir>, <$int>)\n",
+            ),
+            (
+                "default on scope",
+                "::kind(blueprint)\n::blueprint(demo)\n::type(dir { x: <$string> })\nd: <$dir(default: \"x\")>\n",
+            ),
+            (
+                "list of member-union",
+                "::kind(blueprint)\n::blueprint(demo)\n::type(dir { x: <$string> }, node: <$enum(string, dir)>)\nitems: <$list(node)>\n",
+            ),
+        ] {
+            let bp = parse_ctmt(src);
+            let errs = validate_ctmt_blueprint(&bp, &Bindings::default());
+            assert!(
+                errs.iter().any(|e| matches!(e, Diagnostic::InvalidTypeSlot { .. })),
+                "{label}: expected InvalidTypeSlot, got {errs:?}"
+            );
+        }
+
+        // Member positions accept Scope and Member-union types cleanly.
+        let ok = parse_ctmt(
+            r#"::kind(blueprint)
+::blueprint(demo)
+::type(
+  dir { x: <$string> }
+  node: <$enum(string, dir)>
+)
+
+fixed_dir: <$dir>
+fixed_node: <$node>
+<$string>: <$enum(string, dir)>
+"#,
+        );
+        let errs = validate_ctmt_blueprint(&ok, &Bindings::default());
+        assert!(errs.is_empty(), "expected no errors, got: {errs:?}");
+    }
+
+    #[test]
+    fn inhabitedness_check_rejects_uninhabited_cycles_and_accepts_terminating_recursions() {
+        for (label, src) in [
+            (
+                "nested required scope cycle",
+                "::kind(blueprint)\n::blueprint(demo)\n::type(a { b { x: <$a> } })\nx: <$a>\n",
+            ),
+            (
+                "direct self alias",
+                "::kind(blueprint)\n::blueprint(demo)\n::type(a: <$a>)\nx: <$a>\n",
+            ),
+            (
+                "mutual alias cycle",
+                "::kind(blueprint)\n::blueprint(demo)\n::type(a: <$b>, b: <$a>)\nx: <$a>\n",
+            ),
+            (
+                "non-empty list cycle",
+                "::kind(blueprint)\n::blueprint(demo)\n::type(a: <$list(a, length: 1)>)\nx: <$a>\n",
+            ),
+            (
+                "required dynamic key cycle",
+                "::kind(blueprint)\n::blueprint(demo)\n::type(dir { <$string>: <$dir> })\nx: <$dir>\n",
+            ),
+        ] {
+            let bp = parse_ctmt(src);
+            let errs = validate_ctmt_blueprint(&bp, &Bindings::default());
+            assert!(
+                errs.iter().any(|e| matches!(
+                    e,
+                    Diagnostic::InvalidDefinition { attribute: "type", reason, .. }
+                    if reason.contains("no finite instance")
+                )),
+                "{label}: expected uninhabited error, got {errs:?}"
+            );
+        }
+
+        for (label, src) in [
+            (
+                "optional dynamic key recursive dir",
+                "::kind(blueprint)\n::blueprint(demo)\n::type(entry: <$string>, dir { <$string(optional: true)>: <$enum(entry, dir)> })\n<$string>: <$enum(entry, dir)>\n",
+            ),
+            (
+                "optional field recursive scope",
+                "::kind(blueprint)\n::blueprint(demo)\n::type(a { b: <$a(optional: true)> })\nx: <$a>\n",
+            ),
+            (
+                "enum with base case",
+                "::kind(blueprint)\n::blueprint(demo)\n::type(a: <$enum(string, a)>)\nx: <$a>\n",
+            ),
+            (
+                "unbounded list recursion",
+                "::kind(blueprint)\n::blueprint(demo)\n::type(a: <$list(a)>)\nx: <$a>\n",
+            ),
+            (
+                "zero-length list recursion",
+                "::kind(blueprint)\n::blueprint(demo)\n::type(a: <$list(a, length: 0)>)\nx: <$a>\n",
+            ),
+            (
+                "required dynamic key with base case variant",
+                "::kind(blueprint)\n::blueprint(demo)\n::type(dir { <$string>: <$enum(string, dir)> })\nx: <$dir>\n",
+            ),
+        ] {
+            let bp = parse_ctmt(src);
+            let errs = validate_ctmt_blueprint(&bp, &Bindings::default());
+            assert!(errs.is_empty(), "{label}: expected no errors, got {errs:?}");
+        }
+    }
+
+    #[test]
+    fn validates_custom_list_of_named_type_and_checks_type_def_constructors() {
+        let vocab = catasto_vocab();
+        let bp = parse_ctmt(
+            r#"::kind(blueprint)
+::blueprint(demo)
+::use(catasto)
+::type(
+  item: <$enum("a", "b", catasto.git)>
+  pair: <$list(item, length: 2)>
+)
+
+items: <$list(item)>
+pair: <$pair>
+"#,
+        );
+        let bp_bindings = Bindings::for_document(&bp, [vocab.clone()]);
+        assert!(validate_ctmt_blueprint(&bp, &bp_bindings).is_empty());
+
+        let valid = parse_ctmt(
+            r#"::kind(demo)
+::use(catasto)
+
+items: ("a", catasto.git("https://example.com/repo.git"))
+pair: ("a", "b")
+"#,
+        );
+        let doc_bindings = Bindings::for_document(&valid, [vocab.clone()]);
+        let errs = validate_ctmt_against_blueprint(&valid, &bp, &doc_bindings);
+        assert!(errs.is_empty(), "{errs:?}");
+
+        let invalid = parse_ctmt(
+            r#"::kind(demo)
+::use(catasto)
+
+items: ("a", 99)
+pair: ("a")
+"#,
+        );
+        let errs = validate_ctmt_against_blueprint(&invalid, &bp, &doc_bindings);
+        assert_eq!(errs.len(), 2, "{errs:?}");
+        assert!(matches!(
+            &errs[0],
+            Diagnostic::InvalidBlueprintValue { path, .. } if path == "items[1]"
+        ));
+        assert!(matches!(
+            &errs[1],
+            Diagnostic::InvalidBlueprintValue { path, .. } if path == "pair"
+        ));
+
+        // Unknown constructor inside `::type(...)` is caught by `validate_ctmt_blueprint`.
+        let bad_ctor_bp = parse_ctmt(
+            r#"::kind(blueprint)
+::blueprint(demo)
+::use(catasto)
+::type(entry: <$catasto.missing>)
+
+x: <$entry>
+"#,
+        );
+        let bad_bindings = Bindings::for_document(&bad_ctor_bp, [vocab]);
+        let errs = validate_ctmt_blueprint(&bad_ctor_bp, &bad_bindings);
+        assert!(
+            matches!(
+                errs.as_slice(),
+                [Diagnostic::UnknownConstructor { name, .. }] if name == "catasto.missing"
+            ),
+            "{errs:?}"
+        );
     }
 }

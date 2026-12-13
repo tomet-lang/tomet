@@ -1015,11 +1015,15 @@ module.exports = grammar({
     entries: ($) =>
       seq($._entry_item, repeat(seq($._entry_sep, $._entry_item))),
     _entry_item: ($) => choice($.pair, $.scope),
-    // `name { ... }` / `"a/b" { ... }`: a colon-less namespace scope holding
-    // `pair` entries and nested scopes inside `(...)` and `{...}` groups.
+    // `name { ... }` / `"a/b" { ... }` / `<$type> { ... }` / `a.<$type> { ... }`:
+    // a colon-less namespace scope holding `pair` entries and nested scopes inside
+    // `(...)` and `{...}` groups.
     scope: ($) =>
       seq(
-        field("name", choice($.identifier, $.string)),
+        field(
+          "name",
+          choice($.identifier, $.string, $.type_slot, $.key_path),
+        ),
         "{",
         optional($._scope_items),
         optional($._blank_gap),
@@ -1063,9 +1067,26 @@ module.exports = grammar({
     // YAML costs the entire surrounding block's highlighting.
     pair: ($) =>
       seq(
-        field("key", choice($.identifier, $.string)),
+        field(
+          "key",
+          choice($.identifier, $.string, $.type_slot, $.key_path),
+        ),
         ":",
         optional(field("value", $._entry_value)),
+      ),
+    // A dotted key or scope-head path mixing names and `<$type>` slots:
+    // `<$string>.enable`, `a.<$string>`, `a.<$string>.enable`, `<$string>.<$int>`.
+    key_path: ($) =>
+      choice(
+        seq(
+          $.type_slot,
+          repeat1(seq(".", choice($.identifier, $.type_slot))),
+        ),
+        seq(
+          $.identifier,
+          $.type_slot,
+          repeat(seq(optional("."), choice($.identifier, $.type_slot))),
+        ),
       ),
     // `name(arg, ...)`: the constructor name is the ordinary `identifier` token. It
     // is not taken for a scalar because the external `SCALAR` token
