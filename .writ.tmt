@@ -268,20 +268,26 @@ into the tree.
 }
 
 A blueprint declares what it is, what it targets, and what it says about
-itself -- in that order, in the three slots every element has.
+itself -- in that order: `::kind(blueprint)` for the document's kind, and
+`::blueprint(target, ...)` with the target as the positional argument and the
+blueprint's own metadata as named arguments inside `(...)`.
 
 ```tmt
 `` ::kind(blueprint)
-`` ::blueprint(writ){
-``   version: "1.0.0"
+`` ::blueprint(
+``   writ
+``   version:     "1.0.0"
 ``   description: "twrit"
-`` }
+`` )
 ```
 
 `::kind(blueprint)` is written, never inferred from `::blueprint` being
 present. The target is the positional argument, normalized to `target`.
-`::blueprint`'s `{...}` holds the blueprint's own metadata and never the
-target. Instantiating promotes `::blueprint(X)` to `::kind(X)`.
+Because `::` header attributes do not take `{...}` (`{...}` is sugar for a
+`::meta(...)` connect), the blueprint's own metadata (`version`, `description`,
+etc.) sits as named arguments in `::blueprint(writ, ...)` rather than in a
+trailing `{...}` group. Instantiating promotes `::blueprint(X, ...)` to
+`::kind(X)`.
 
 ---[ Why ]---
 

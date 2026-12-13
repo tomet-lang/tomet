@@ -17,9 +17,9 @@
 `` 1. sorted
 ``
 `` - outline
-`` - outline ::{}
+`` - outline ::meta(...)
 `` - (x) checked
-`` - (x) checked ::{}
+`` - (x) checked ::meta(...)
 `` -. sorted
 ```
 

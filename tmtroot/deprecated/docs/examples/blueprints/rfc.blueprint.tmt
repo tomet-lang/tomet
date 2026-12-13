@@ -5,8 +5,7 @@
   vars: (
     title:  ( type: string, prompt: "RFC Title" )
     author: ( type: string, default: "Anonymous" )
-  )
-)
+))
 ::id(${uuid()})
 ::meta(
   title:  ${vars.title}

@@ -1,7 +1,7 @@
 =[ .ctmtファイル ]
 
 `cotomet`（`.ctmt`）は、名前空間としての **Scope（`name { ... }` とファイル全体のルート Scope）** と、値表現としての **Value（`(...)` タプル・`Constructor`（コンストラクタ）・スカラー）** から成るデータ言語である。
-先頭には `::kind(...)` や `::meta(...)` などの属性（`::name(args){meta}`）を置ける。
+先頭には `::kind(...)` や `::meta(...)` などの属性（`::name(args)`）を置ける。
 
 ==[ Scope と Value の統一規則 ]
 
@@ -15,7 +15,7 @@
   - 値の開始位置（`book: { ... }`、`({ k: v })`、`ctor({ k: v })`、`::meta({ k: v })`）に無名 `{ ... }` を書くことはできない（構文エラー）。
   - 一方で **名前付き Scope（`name { ... }`）** は、名前付きエントリ（`key: value`）が書ける場所ならどこでも書ける（ルート、ネストした Scope 内、`(...)` タプル・`Constructor`・`::attribute(...)` 引数内、`.tmt` の `@elem(){ ... }` / `==[ H ]{ ... }` グループ内）。
 - **`(...)` 内の位置順序**: `(...)` では無名の位置要素がすべての名前付きエントリおよび Scope より前に来なければならない（`ctor(1, b { c: 1 })` は有効、`ctor(b { c: 1 }, 1)` はエラー）。
-- ファイル先頭の属性 `::name(args){meta}` に付く `{meta}` や `.tmt` の `{...}` は二次グループであり、その内部でも `key: value` と `name { ... }`（`.tmt` ではさらに埋め込み要素）を混在できる。
+- `.tmt` の要素・見出し・リスト項目・connect などに付く `{...}`（`::meta(...)` の糖衣構文で AST 上は `Data.meta: Option<Bindings>`）の内部でも、`key: value` と `name { ... }` を混在できる（無名の位置引数は不可）。一方、ファイル先頭の属性 `::name(args)` は `{...}` を取らず、すべての引数を `(...)` 内に書く。
 
 ==[ Scope 構文ルール ]
 
@@ -24,12 +24,12 @@
   - 通常の識別子（`book`）
   - ドット区切り名（`ui.markers`）
   - クォートされた名前（`"a/b"`。空文字列 `""` は不可）
-- **空の Scope**: `book {}` やコメントのみの `book { // ... }` は有効であり、Lowering 後は空の `Tuple`（`()`）になる。
+- **空の Scope**: `book {}` やコメントのみの `book { // ... }` は有効であり、Lowering 後も空の `Bindings` を持つ `Scope`（`Member::Scope(Scope)`）として保持される（閉じた値である `Tuple` には変換されない）。
 - **区切り**: エントリ間は改行または `,` で区切る（1 行に区切りなしで並べることはできない）。
 
 ==[ ドットキー展開とクォートキー ]
 
-- Lowering 層で、裸のドットキー（`ui.markers.enable: true` や `(...)` / `{...}` 内の裸のドットキー）と裸のドット付き Scope（`ui.markers { enable: true }`）は階層的な `Tuple` へ展開される。
+- Lowering 層で、裸のドットキー（`ui.markers.enable: true` や `(...)` / `{...}` 内の裸のドットキー）と裸のドット付き Scope（`ui.markers { enable: true }`）は、キーと `Member`（閉じた値 `Member::Value` または開いた名前空間 `Member::Scope`）から成る階層的な `Scope`（`Bindings`）へ展開される。
 - したがって次の 3 つは意味論的に等価となる：
 
 ```ctmt
@@ -51,7 +51,7 @@
 
 ==[ Scope のマージと衝突エラー ]
 
-Scope はドットパスの構文糖衣であるため、同じ親パス・同じ Scope の再オープン（分割記述）はマージを許可する。
+`Scope`（`Member::Scope`）は開いた名前空間（ドットパスの構文糖衣）であり、閉じた値（`Member::Value` の `Tuple` 等）とは区別される。同じ親パス・同じ Scope の再オープン（分割記述）はマージを許可する。
 
 - **許可される併用**:
   - `ui.markers { enable: true }` と `ui.hero_chips: (...)`
@@ -59,7 +59,7 @@ Scope はドットパスの構文糖衣であるため、同じ親パス・同�
   - `book {}`（空 Scope）と `book { title: "a" }`
 - **エラーとなる衝突**:
   -. **同じリーフキーへの重複束縛**: `book { title: "a" }` と `book.title: "b"`、または `book { title: "a" }` と `book { title: "b" }`
-  -. **値と Scope の衝突**: `book: "foo"` と `book { title: "a" }`、`a.b: 1` と `a.b.c: 2`（およびその逆順）
+  -. **値と Scope の衝突**: `book: "foo"` や `book: (title: "a")`（`Member::Value`）と `book { title: "a" }`（`Member::Scope`）、`a.b: 1` と `a.b.c: 2`（およびその逆順）
 
 ==[ 記述例（`shelf.ctmt`） ]
 

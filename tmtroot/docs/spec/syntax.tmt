@@ -121,22 +121,20 @@
 
 =[ connect ]
 
-`:` の直後のグループは、直前の要素ではなく、それを包む構造（list item
-自身や見出し自身）への接続。コロンなしなら直前の要素が消費する
-（`tomet-syntax-parser`の`parse_groups_with_pipe_stack`のコロン分岐）。
+`::name(...)` は要素・見出し・リスト項目などに接続して付帯情報（メタデータや制約）を与える構文である。無名の connect（`::{}` / `::()`）は存在せず、connect は常に名前を持つ。
+
+ノード自身の `{meta}`（AST 上は `Data.meta: Option<Bindings>`）は `::meta(...)` connect の糖衣構文であり、糖衣構文のリスト項目や見出しでも `::meta(...)` を直接書ける。
 
 ```tmt
-`` - @link(ref:x) {id:breakfast}      // {id:breakfast} は @link 自身の value
-`` - @link(ref:x) ::{id:breakfast}     // list item 自身の attrs
-`` - content ::(x:1){y:2}              // bare connect は (args)/{value} どちらも、どちらが先でもよい
+`` - @link(ref:x) {id:breakfast}       // {id:breakfast} は @link 自身の {meta}
+`` - @link(ref:x) ::meta(id:breakfast) // list item 自身の {meta}
+`` - content ::meta(y: 2)              // list item 自身の {meta}
 `` - content
-``   ::{y:2}                          // 空行1つまでなら次の行に置いてもよい
-`` - content ::rule(allow:(card)) // named connect は list item にも直接付けられる
-`` = title ::rule(allow:(card))   // 見出しの sugar form も同様
+``   ::meta(y: 2)                      // 次の行に置くこともできる
+`` - content ::rule(allow: (card))     // named connect は list item にも直接付けられる
+`` = title ::rule(allow: (card))       // 見出しの sugar form も同様
 ```
 
-`::name(...)`（named connect）の集合は閉じている。現在のメンバーは
-`rule` のみ（`connects.index.tmt`参照）。`:[...]`（content への
-bare connect）は未実装（`roadmap`参照）。
+ファイル先頭の属性宣言（`::kind(...)`、`::blueprint(...)`、`::meta(...)` など）は独立した宣言であり、他のノードへの connect ではないため、`::connect` や `{...}` は取らない。
 
 =[ hook ]
