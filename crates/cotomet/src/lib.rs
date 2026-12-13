@@ -51,7 +51,9 @@ pub mod edit {
     pub enum ApplyError {
         /// Serializing the Rust value into a cotomet [`crate::Value`] failed.
         Serde(crate::SerdeError),
-        /// Applying the serialized value onto the [`Document`] failed.
+        /// The serialized root value is not a keyed-only map [`crate::Tuple`].
+        NonMapRoot,
+        /// Applying the serialized [`crate::Scope`] onto the [`Document`] failed.
         Edit(EditError),
     }
 
@@ -60,6 +62,7 @@ pub mod edit {
         fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
             match self {
                 Self::Serde(err) => err.fmt(f),
+                Self::NonMapRoot => f.write_str("root value must be a keyed-only map tuple"),
                 Self::Edit(err) => err.fmt(f),
             }
         }
@@ -70,6 +73,7 @@ pub mod edit {
         fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
             match self {
                 Self::Serde(err) => Some(err),
+                Self::NonMapRoot => None,
                 Self::Edit(err) => Some(err),
             }
         }
@@ -89,16 +93,49 @@ pub mod edit {
         }
     }
 
-    /// Serializes `value` via [`crate::to_value`] and applies it in place onto `doc`,
-    /// preserving leading declarations, comments, and formatting on untouched entries.
+    /// Serializes `value` via [`crate::to_value`], projects the root map and its
+    /// non-empty nested maps into a [`crate::Scope`] (matching [`crate::to_string`]),
+    /// and applies it in place onto `doc`, preserving leading declarations, comments,
+    /// and formatting on untouched entries.
+    ///
+    /// Returns [`ApplyError::NonMapRoot`] if `value` does not serialize to a keyed-only
+    /// map [`crate::Tuple`].
     #[cfg(feature = "serde")]
     pub fn apply<T: serde::Serialize + ?Sized>(
         doc: &mut Document,
         value: &T,
     ) -> std::result::Result<(), ApplyError> {
         let target = crate::to_value(value)?;
-        doc.apply_value(&target)?;
+        let crate::Value::Tuple(tuple) = target else {
+            return Err(ApplyError::NonMapRoot);
+        };
+        if !tuple.has_no_items() {
+            return Err(ApplyError::NonMapRoot);
+        }
+        let scope = tuple_to_scope(tuple);
+        doc.apply_scope(&scope)?;
         Ok(())
+    }
+
+    #[cfg(feature = "serde")]
+    fn tuple_to_scope(tuple: crate::Tuple) -> crate::Scope {
+        let entries = tuple
+            .into_parts()
+            .1
+            .into_entries()
+            .map(|(k, m)| {
+                let member = match m {
+                    crate::Member::Scope(s) => crate::Member::Scope(s),
+                    crate::Member::Value(crate::Value::Tuple(t))
+                        if !t.is_empty() && t.has_no_items() =>
+                    {
+                        crate::Member::Scope(tuple_to_scope(t))
+                    }
+                    crate::Member::Value(v) => crate::Member::Value(v),
+                };
+                (k, member)
+            });
+        crate::Scope::from_entries(entries)
     }
 }
 
@@ -640,7 +677,7 @@ empty {}
             printed,
             "book {\n  title: Guide\n  lang: en\n}\ntags: (a, b)"
         );
-        assert_eq!(print::print_inline_value(&text("hi")), "hi");
+        assert_eq!(print::print_value(&text("hi")), "hi");
         assert_eq!(parse_document(&printed).unwrap().body, doc);
     }
 
@@ -675,7 +712,8 @@ lang:  en
     fn edit_feature_updates_document_without_serde() {
         let src = "// header comment\nbook {\n  title: \"Old\" // keep comment\n  lang:  en\n}\n";
         let mut doc = edit::Document::parse(src).unwrap();
-        doc.set(&["book", "title"], text("New")).unwrap();
+        doc.set(&["book", "title"], Member::Value(text("New")))
+            .unwrap();
         assert_eq!(
             doc.as_str(),
             "// header comment\nbook {\n  title: New // keep comment\n  lang:  en\n}\n"
@@ -757,9 +795,9 @@ refresh_ms:        500
 
         assert_eq!(from_str::<Settings>(edited).unwrap(), settings);
 
-        // Non-map root values fail cleanly via ApplyError::Edit(EditError::NonMapRoot).
+        // Non-map root values fail cleanly via ApplyError::NonMapRoot.
         let err = edit::apply(&mut doc, &42_i32).unwrap_err();
-        assert_eq!(err, edit::ApplyError::Edit(edit::EditError::NonMapRoot));
+        assert_eq!(err, edit::ApplyError::NonMapRoot);
         assert!(!err.to_string().is_empty());
     }
 }

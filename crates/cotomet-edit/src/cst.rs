@@ -288,11 +288,51 @@ pub(crate) fn has_direct_comment(node: &SyntaxNode) -> bool {
     })
 }
 
+/// Returns all direct header `::name(...)` declarations (`K::BLOCK_NEXUS`) in `root`.
+pub(crate) fn header_declarations(root: &SyntaxNode) -> Vec<SyntaxNode> {
+    root.children().filter(is_header_declaration).collect()
+}
+
+/// Returns `true` if `node` is a `::name(...)` header declaration (`K::BLOCK_NEXUS`).
+pub(crate) fn is_header_declaration(node: &SyntaxNode) -> bool {
+    node.kind() == K::BLOCK_NEXUS
+        && node
+            .children()
+            .find(|c| c.kind() == K::SIGIL)
+            .and_then(|s| s.first_token())
+            .is_some_and(|t| t.kind() == K::COLON)
+}
+
+/// Returns the written attribute name of a header `::name(...)` declaration (e.g. `"upstream"`
+/// or `"ns.attr"`).
+pub(crate) fn declaration_name(decl: &SyntaxNode) -> Option<String> {
+    if !is_header_declaration(decl) {
+        return None;
+    }
+    decl.children()
+        .find(|c| c.kind() == K::SIGIL)?
+        .children()
+        .find(|c| c.kind() == K::NAME)
+        .map(|n| n.text().to_string())
+}
+
+/// Finds the first header `::name(...)` declaration in `root` matching written attribute `name`.
+pub(crate) fn find_header_declaration(root: &SyntaxNode, name: &str) -> Option<SyntaxNode> {
+    header_declarations(root)
+        .into_iter()
+        .find(|decl| declaration_name(decl).as_deref() == Some(name))
+}
+
+/// Returns the `K::ARGS` child of a header `::name(...)` declaration.
+pub(crate) fn declaration_args(decl: &SyntaxNode) -> Option<SyntaxNode> {
+    decl.children().find(|c| c.kind() == K::ARGS)
+}
+
 /// Collects all CST nodes matching `path` (exact nodes or deeper dotted sub-entries)
 /// in ascending source order.
-pub(crate) fn collect_matches(root: &SyntaxNode, path: &[&str]) -> Vec<MatchedTarget> {
+pub(crate) fn collect_matches(container: &SyntaxNode, path: &[&str]) -> Vec<MatchedTarget> {
     let mut out = Vec::new();
-    collect_matches_in(root, path, &mut out);
+    collect_matches_in(container, path, &mut out);
     out
 }
 
@@ -334,8 +374,12 @@ fn collect_matches_in(container: &SyntaxNode, rem: &[&str], out: &mut Vec<Matche
 /// Finds the deepest existing container (`ROOT`, `SCOPE`, or `ARGS`) along a strict prefix of `path`.
 ///
 /// Ties at equal depth prefer the later container in source order.
-pub(crate) fn find_deepest_container(root: &SyntaxNode, path: &[&str]) -> ContainerLocation {
-    find_deepest_in(root, ContainerKind::Root, path, 0)
+pub(crate) fn find_deepest_container(
+    container: &SyntaxNode,
+    kind: ContainerKind,
+    path: &[&str],
+) -> ContainerLocation {
+    find_deepest_in(container, kind, path, 0)
 }
 
 fn find_deepest_in(

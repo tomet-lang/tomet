@@ -25,7 +25,6 @@
 //! - [`print_scope_entry`]: Render a single `(key, Member)` entry in scope syntax with leading indentation.
 //! - [`print_scope_block`]: Render a `name { ... }` scope block relative to its opening line.
 //! - [`print_value`]: Render a closed [`Value`] in inline form (`(...)`, scalar, call, element).
-//! - [`print_inline_value`]: Alias for [`print_value`].
 
 use std::fmt::Write as _;
 
@@ -84,11 +83,6 @@ pub fn print_value(value: &Value) -> String {
     let mut out = String::new();
     write_inline_value(value, &mut out);
     out
-}
-
-/// Render any [`Value`] in inline form (`(...)`, scalar, constructor, element).
-pub fn print_inline_value(value: &Value) -> String {
-    print_value(value)
 }
 
 fn push_indent(indent: usize, out: &mut String) {
@@ -404,12 +398,12 @@ true: scalar-kw-key"
     }
 
     #[test]
-    fn print_inline_value_preserves_nested_scopes_and_tuples() {
+    fn print_value_preserves_nested_scopes_and_tuples() {
         let nested = tuple_map(&[("a.tmt", int(1)), ("sub", tuple_map(&[("x", int(2))]))]);
-        assert_eq!(print_inline_value(&nested), "(\"a.tmt\": 1, sub: (x: 2))");
-        assert_eq!(print_inline_value(&Value::Tuple(Tuple::new())), "()");
+        assert_eq!(print_value(&nested), "(\"a.tmt\": 1, sub: (x: 2))");
+        assert_eq!(print_value(&Value::Tuple(Tuple::new())), "()");
 
-        let printed = print_inline_value(&nested);
+        let printed = print_value(&nested);
         assert_eq!(parse_cotomet_value(&printed).unwrap(), nested);
 
         let with_scope = Value::Tuple(
@@ -422,7 +416,7 @@ true: scalar-kw-key"
             )
             .unwrap(),
         );
-        let printed_with_scope = print_inline_value(&with_scope);
+        let printed_with_scope = print_value(&with_scope);
         assert_eq!(printed_with_scope, "(1, b { c: 2 })");
         assert_eq!(parse_cotomet_value(&printed_with_scope).unwrap(), with_scope);
     }

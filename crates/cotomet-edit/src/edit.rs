@@ -1,4 +1,4 @@
-//! CST-based mutation planning and recursive value diffing for [`crate::Document`].
+//! CST-based mutation planning and recursive scope diffing for [`crate::Document`].
 
 use std::collections::HashSet;
 
@@ -10,9 +10,10 @@ use tomet_spelling::{is_bare_scope_head, key_text, scope_head_text};
 use crate::EditError;
 use crate::cst::{
     ContainerKind, args_parens, collect_matches, common_prefix_len, container_kind,
-    detect_child_indent, entry_children, entry_segments, find_deepest_container,
-    has_direct_comment, is_at_line_start, line_end_before_eol, line_indent, line_start_of,
-    map_entry_value_span, scope_braces, scope_has_comment, scope_head_token_text,
+    declaration_args, detect_child_indent, entry_children, entry_segments, find_deepest_container,
+    find_header_declaration, has_direct_comment, header_declarations, is_at_line_start,
+    line_end_before_eol, line_indent, line_start_of, map_entry_value_span, scope_braces,
+    scope_has_comment, scope_head_token_text,
 };
 
 #[derive(Debug, Clone)]
@@ -41,8 +42,8 @@ fn apply_edits(src: &str, mut edits: Vec<TextEdit>) -> String {
 }
 
 /// Validates that no key segment is empty and no strict prefix of `path` is bound
-/// to a non-map value.
-fn check_set_conflicts(body: &Scope, path: &[&str]) -> Result<(), EditError> {
+/// to a non-container value.
+fn check_set_conflicts(bindings: &Bindings, path: &[&str]) -> Result<(), EditError> {
     for (i, &seg) in path.iter().enumerate() {
         if seg.is_empty() {
             return Err(EditError::Conflict {
@@ -52,7 +53,7 @@ fn check_set_conflicts(body: &Scope, path: &[&str]) -> Result<(), EditError> {
         }
     }
 
-    let mut cur: &Bindings = body.bindings();
+    let mut cur: &Bindings = bindings;
     for i in 0..path.len() - 1 {
         let seg = path[i];
         let Some(next) = cur.get(seg) else {
@@ -64,7 +65,7 @@ fn check_set_conflicts(body: &Scope, path: &[&str]) -> Result<(), EditError> {
             Member::Value(other) => {
                 let kind = match other {
                     Value::Scalar(_) => "scalar",
-                    Value::Constructor(..) => "call",
+                    Value::Constructor(..) => "constructor",
                     Value::Element(_) => "element",
                     Value::Tuple(_) => "unnamed or mixed tuple",
                 };
@@ -79,33 +80,84 @@ fn check_set_conflicts(body: &Scope, path: &[&str]) -> Result<(), EditError> {
     Ok(())
 }
 
-/// Computes the edited source text for `Document::set(path, value)`.
-pub(crate) fn set_value(
+/// Computes the edited source text for `Document::set(path, member)`.
+pub(crate) fn set_member(
     src: &str,
     body: &Scope,
     path: &[&str],
-    value: &Value,
+    member: &Member,
 ) -> Result<String, EditError> {
     if path.is_empty() {
         return Err(EditError::EmptyPath);
     }
-    check_set_conflicts(body, path)?;
+    check_set_conflicts(body.bindings(), path)?;
 
     let root = tomet_cst_parser::parse_cst_data_file(src);
-    let matches = collect_matches(&root, path);
+    Ok(set_in_container(
+        src,
+        &root,
+        ContainerKind::Root,
+        path,
+        member,
+    ))
+}
+
+/// Computes the edited source text for `Document::set_attribute_arg(attr, path, member)`.
+pub(crate) fn set_attribute_arg(
+    src: &str,
+    attr: &str,
+    existing_args: Option<&Tuple>,
+    path: &[&str],
+    member: &Member,
+) -> Result<String, EditError> {
+    if attr.is_empty() {
+        return Err(EditError::Conflict {
+            path: Vec::new(),
+            message: "attribute name must not be empty".to_string(),
+        });
+    }
+    if path.is_empty() {
+        return Err(EditError::EmptyPath);
+    }
+
+    let empty_bindings = Bindings::new();
+    let bindings = existing_args
+        .map(Tuple::bindings)
+        .unwrap_or(&empty_bindings);
+    check_set_conflicts(bindings, path)?;
+
+    let root = tomet_cst_parser::parse_cst_data_file(src);
+    if let Some(decl) = find_header_declaration(&root, attr)
+        && let Some(args) = declaration_args(&decl)
+    {
+        return Ok(set_in_container(
+            src,
+            &args,
+            ContainerKind::Args,
+            path,
+            member,
+        ));
+    }
+
+    Ok(insert_new_attribute(src, &root, attr, path, member))
+}
+
+fn set_in_container(
+    src: &str,
+    container: &SyntaxNode,
+    kind: ContainerKind,
+    path: &[&str],
+    member: &Member,
+) -> String {
+    let matches = collect_matches(container, path);
 
     if matches.is_empty() {
-        return Ok(insert_new_key(src, &root, path, value));
+        return insert_new_key(src, container, kind, path, member);
     }
 
     let first = &matches[0];
     if matches.len() == 1 && first.is_exact {
-        return Ok(update_exact_match(
-            src,
-            &first.node,
-            &first.rel_target_path,
-            value,
-        ));
+        return update_exact_match(src, &first.node, &first.rel_target_path, member);
     }
 
     // Multiple matches (reopened scopes or split dotted siblings) or a `TargetIsPrefix`
@@ -122,59 +174,108 @@ pub(crate) fn set_value(
     let p_kind = container_kind(&parent).expect("parent of matched entry is a container");
     let (rep_start, rep_end) = replacement_span(&first.node);
     let indent = entry_indent(src, &parent, rep_start);
-    let replacement =
-        render_replacement_entry(&first.node, p_kind, &first.rel_target_path, value, &indent);
+    let inline_args = p_kind == ContainerKind::Args && !node_has_newline(src, &parent);
+    let replacement = render_replacement_entry(
+        &first.node,
+        &first.rel_target_path,
+        member,
+        &indent,
+        inline_args,
+    );
     edits.push(TextEdit {
         start: rep_start,
         end: rep_end,
         replacement,
     });
 
-    Ok(apply_edits(src, edits))
+    apply_edits(src, edits)
 }
 
 fn update_exact_match(
     src: &str,
     node: &SyntaxNode,
     rel_target_path: &[String],
-    value: &Value,
+    member: &Member,
 ) -> String {
-    if node.kind() == K::NAMED_ENTRY {
-        let (start, end) =
-            map_entry_value_span(node).expect("valid cotomet NAMED_ENTRY has a value span");
-        let replacement = cotomet_print::print_inline_value(value);
-        return apply_edits(
-            src,
-            vec![TextEdit {
-                start,
-                end,
-                replacement,
-            }],
-        );
+    let parent = node.parent().expect("matched entry has a container parent");
+    let p_kind = container_kind(&parent).expect("parent of matched entry is a container");
+    let inline_args = p_kind == ContainerKind::Args && !node_has_newline(src, &parent);
+
+    match (node.kind(), member) {
+        (K::NAMED_ENTRY, Member::Value(value)) => {
+            let (start, end) =
+                map_entry_value_span(node).expect("valid cotomet NAMED_ENTRY has a value span");
+            let replacement = cotomet_print::print_value(value);
+            apply_edits(
+                src,
+                vec![TextEdit {
+                    start,
+                    end,
+                    replacement,
+                }],
+            )
+        }
+        (K::NAMED_ENTRY, Member::Scope(scope)) => {
+            let (start, end) = replacement_span(node);
+            let indent = entry_indent(src, &parent, start);
+            let head = if rel_target_path.len() == 1 {
+                scope_head_text(&rel_target_path[0])
+            } else {
+                rel_target_path.join(".")
+            };
+            let replacement = if inline_args {
+                render_inline_scope_with_head(&head, scope)
+            } else {
+                render_scope_block_with_head(&head, scope, &indent)
+            };
+            apply_edits(
+                src,
+                vec![TextEdit {
+                    start,
+                    end,
+                    replacement,
+                }],
+            )
+        }
+        (K::SCOPE, Member::Scope(scope)) => {
+            let range = node.text_range();
+            let start = usize::from(range.start());
+            let end = usize::from(range.end());
+            let indent = entry_indent(src, &parent, start);
+            let raw_head = scope_head_token_text(node)
+                .unwrap_or_else(|| scope_head_text(rel_target_path.last().unwrap()));
+            let replacement = if inline_args {
+                render_inline_scope_with_head(&raw_head, scope)
+            } else {
+                render_scope_block_with_head(&raw_head, scope, &indent)
+            };
+            apply_edits(
+                src,
+                vec![TextEdit {
+                    start,
+                    end,
+                    replacement,
+                }],
+            )
+        }
+        (K::SCOPE, Member::Value(value)) => {
+            let range = node.text_range();
+            let start = usize::from(range.start());
+            let end = usize::from(range.end());
+            let raw_head = scope_head_token_text(node)
+                .unwrap_or_else(|| key_text(rel_target_path.last().unwrap()));
+            let replacement = format!("{raw_head}: {}", cotomet_print::print_value(value));
+            apply_edits(
+                src,
+                vec![TextEdit {
+                    start,
+                    end,
+                    replacement,
+                }],
+            )
+        }
+        _ => unreachable!("exact match is always NAMED_ENTRY or SCOPE"),
     }
-
-    // Exact SCOPE node.
-    let range = node.text_range();
-    let start = usize::from(range.start());
-    let end = usize::from(range.end());
-    let parent = node.parent().expect("SCOPE always has a container parent");
-    let indent = entry_indent(src, &parent, start);
-    let raw_head = scope_head_token_text(node)
-        .unwrap_or_else(|| scope_head_text(rel_target_path.last().unwrap()));
-
-    let replacement = match as_non_empty_map(value) {
-        Some(tuple) => render_scope_block_with_head(&raw_head, rel_target_path, tuple, &indent),
-        None => format!("{raw_head}: {}", cotomet_print::print_inline_value(value)),
-    };
-
-    apply_edits(
-        src,
-        vec![TextEdit {
-            start,
-            end,
-            replacement,
-        }],
-    )
 }
 
 fn replacement_span(node: &SyntaxNode) -> (usize, usize) {
@@ -189,49 +290,42 @@ fn replacement_span(node: &SyntaxNode) -> (usize, usize) {
 
 fn render_replacement_entry(
     node: &SyntaxNode,
-    parent_kind: ContainerKind,
     rel_target_path: &[String],
-    value: &Value,
+    member: &Member,
     indent: &str,
+    inline_args: bool,
 ) -> String {
-    if parent_kind == ContainerKind::Args {
-        return if rel_target_path.len() == 1 {
-            format!(
-                "{}: {}",
-                key_text(&rel_target_path[0]),
-                cotomet_print::print_inline_value(value)
-            )
-        } else {
-            format!(
-                "{}: {}",
-                rel_target_path.join("."),
-                cotomet_print::print_inline_value(value)
-            )
-        };
-    }
-
-    if rel_target_path.len() == 1 {
-        let key = &rel_target_path[0];
-        if node.kind() == K::SCOPE {
-            let raw_head = scope_head_token_text(node).unwrap_or_else(|| scope_head_text(key));
-            return match as_non_empty_map(value) {
-                Some(tuple) => {
-                    render_scope_block_with_head(&raw_head, rel_target_path, tuple, indent)
+    match member {
+        Member::Value(value) => {
+            let key = if rel_target_path.len() == 1 {
+                if node.kind() == K::SCOPE {
+                    scope_head_token_text(node)
+                        .unwrap_or_else(|| key_text(&rel_target_path[0]))
+                } else {
+                    key_text(&rel_target_path[0])
                 }
-                None => format!("{raw_head}: {}", cotomet_print::print_inline_value(value)),
+            } else {
+                rel_target_path.join(".")
             };
+            format!("{key}: {}", cotomet_print::print_value(value))
         }
-        let member = value_to_member(value);
-        let unindented = cotomet_print::print_scope_entry(key, &member, 0);
-        return indent_continuation_lines(&unindented, indent);
-    }
-
-    // `rel_target_path.len() > 1` inside ROOT or SCOPE (only reachable when `node` was a
-    // bare dotted entry/scope sharing this prefix).
-    let head = rel_target_path.join(".");
-    match as_non_empty_map(value) {
-        Some(tuple) => render_scope_block_with_head(&head, rel_target_path, tuple, indent),
-        None => format!("{head}: {}", cotomet_print::print_inline_value(value)),
+        Member::Scope(scope) => {
+            let head = if rel_target_path.len() == 1 {
+                if node.kind() == K::SCOPE {
+                    scope_head_token_text(node)
+                        .unwrap_or_else(|| scope_head_text(&rel_target_path[0]))
+                } else {
+                    scope_head_text(&rel_target_path[0])
+                }
+            } else {
+                rel_target_path.join(".")
+            };
+            if inline_args {
+                render_inline_scope_with_head(&head, scope)
+            } else {
+                render_scope_block_with_head(&head, scope, indent)
+            }
+        }
     }
 }
 
@@ -253,58 +347,187 @@ pub(crate) fn remove_key(src: &str, path: &[&str]) -> Result<Option<String>, Edi
     Ok(Some(apply_edits(src, edits)))
 }
 
-/// Applies recursive named-map diffing from `target` onto `doc`.
-pub(crate) fn apply_target_value(
-    src: &mut String,
-    body: &mut Scope,
-    target: &Value,
-) -> Result<(), EditError> {
-    let Value::Tuple(target_tuple) = target else {
-        return Err(EditError::NonMapRoot);
-    };
-    if !target_tuple.has_no_items() {
-        return Err(EditError::NonMapRoot);
+/// Computes the edited source text for `Document::remove_attribute_arg(attr, path)`.
+/// Returns `Ok(None)` when the attribute or `path` does not exist.
+pub(crate) fn remove_attribute_arg(
+    src: &str,
+    attr: &str,
+    path: &[&str],
+) -> Result<Option<String>, EditError> {
+    if path.is_empty() {
+        return Err(EditError::EmptyPath);
     }
 
-    let mut path = Vec::new();
-    diff_maps(src, body, &mut path, target_tuple.bindings())
+    let root = tomet_cst_parser::parse_cst_data_file(src);
+    let Some(decl) = find_header_declaration(&root, attr) else {
+        return Ok(None);
+    };
+    let Some(args) = declaration_args(&decl) else {
+        return Ok(None);
+    };
+    let matches = collect_matches(&args, path);
+    if matches.is_empty() {
+        return Ok(None);
+    }
+
+    let target_nodes: Vec<SyntaxNode> = matches.into_iter().map(|m| m.node).collect();
+    let removed_ranges = compute_removed_ranges(&target_nodes, &HashSet::new());
+    let all_args_removed = entry_children(&args)
+        .iter()
+        .all(|child| removed_ranges.contains(&child.text_range()));
+
+    if all_args_removed && !has_direct_comment(&args) {
+        return Ok(Some(delete_declaration_line(src, &decl)));
+    }
+
+    let edits = plan_removals_from_ranges(src, &target_nodes, &removed_ranges);
+    Ok(Some(apply_edits(src, edits)))
 }
 
-fn diff_maps(
+/// Computes the edited source text for `Document::remove_attribute(attr)`.
+/// Returns `Ok(None)` when no matching header declaration exists.
+pub(crate) fn remove_attribute(src: &str, attr: &str) -> Result<Option<String>, EditError> {
+    let root = tomet_cst_parser::parse_cst_data_file(src);
+    let Some(decl) = find_header_declaration(&root, attr) else {
+        return Ok(None);
+    };
+    Ok(Some(delete_declaration_line(src, &decl)))
+}
+
+fn delete_declaration_line(src: &str, decl: &SyntaxNode) -> String {
+    let start = line_start_of(src, usize::from(decl.text_range().start()));
+    let end = after_line_eol(src, usize::from(decl.text_range().end()));
+    apply_edits(
+        src,
+        vec![TextEdit {
+            start,
+            end,
+            replacement: String::new(),
+        }],
+    )
+}
+
+fn insert_new_attribute(
+    src: &str,
+    root: &SyntaxNode,
+    attr: &str,
+    path: &[&str],
+    member: &Member,
+) -> String {
+    let entry = render_inline_nested_entry(path, member);
+    let decl = format!("::{attr}({entry})");
+
+    let decls = header_declarations(root);
+    if let Some(last) = decls.last() {
+        let last_end = usize::from(last.text_range().end());
+        let edit = if src[last_end..].contains('\n') {
+            let pos = after_line_eol(src, last_end);
+            TextEdit {
+                start: pos,
+                end: pos,
+                replacement: format!("{decl}\n"),
+            }
+        } else {
+            TextEdit {
+                start: src.len(),
+                end: src.len(),
+                replacement: format!("\n{decl}"),
+            }
+        };
+        return apply_edits(src, vec![edit]);
+    }
+
+    if src.is_empty() {
+        return decl;
+    }
+
+    let first_body = entry_children(root).into_iter().next();
+    if let Some(body_node) = first_body {
+        let body_start = body_node.text_range().start();
+        let last_leading_comment_end = root
+            .children_with_tokens()
+            .take_while(|elem| elem.text_range().start() < body_start)
+            .filter(|elem| elem.kind() == K::COMMENT)
+            .map(|elem| usize::from(elem.text_range().end()))
+            .last();
+
+        let (pos, replacement) = if let Some(comment_end) = last_leading_comment_end {
+            let pos = after_line_eol(src, comment_end);
+            if starts_with_blank_line(&src[pos..]) {
+                (pos, format!("{decl}\n"))
+            } else {
+                (pos, format!("{decl}\n\n"))
+            }
+        } else if starts_with_blank_line(src) {
+            (0, format!("{decl}\n"))
+        } else {
+            (0, format!("{decl}\n\n"))
+        };
+        return apply_edits(
+            src,
+            vec![TextEdit {
+                start: pos,
+                end: pos,
+                replacement,
+            }],
+        );
+    }
+
+    // No body entries (only comments or whitespace).
+    let replacement = if src.ends_with('\n') {
+        format!("{decl}\n")
+    } else {
+        format!("\n{decl}")
+    };
+    apply_edits(
+        src,
+        vec![TextEdit {
+            start: src.len(),
+            end: src.len(),
+            replacement,
+        }],
+    )
+}
+
+fn starts_with_blank_line(s: &str) -> bool {
+    s.starts_with('\n') || s.starts_with("\r\n")
+}
+
+/// Applies recursive scope diffing from `target` onto `doc`.
+pub(crate) fn apply_target_scope(
+    src: &mut String,
+    body: &mut Scope,
+    target: &Scope,
+) -> Result<(), EditError> {
+    let mut path = Vec::new();
+    diff_bindings(src, body, &mut path, target.bindings())
+}
+
+fn diff_bindings(
     src: &mut String,
     body: &mut Scope,
     prefix: &mut Vec<String>,
     target: &Bindings,
 ) -> Result<(), EditError> {
-    // 1. Update changed values and insert added keys first so replacing all keys inside a
+    // 1. Update changed members and insert added keys first so replacing all keys inside a
     //    `SCOPE` does not prematurely prune the `SCOPE` before inserting its new keys.
     for (key, target_member) in target.entries() {
-        let Some(target_val) = target_member.as_value() else {
-            continue;
-        };
         prefix.push(key.to_string());
         let existing = lookup_path(body, prefix).cloned();
-        match existing {
-            Some(cur_member) => {
-                if member_and_value_equivalent(&cur_member, target_val) {
-                    prefix.pop();
-                    continue;
-                }
-                if let (Some(_), Some(target_sub)) =
-                    (member_bindings(&cur_member), as_non_empty_map(target_val))
-                {
-                    diff_maps(src, body, prefix, target_sub.bindings())?;
-                } else {
-                    let path_refs: Vec<&str> = prefix.iter().map(String::as_str).collect();
-                    let next_src = set_value(src, body, &path_refs, target_val)?;
-                    let parsed = tomet_ast_parser::parse_cotomet_document(&next_src)?;
-                    *src = next_src;
-                    *body = parsed.body;
-                }
+        match (existing, target_member) {
+            (Some(cur_member), target_member) if members_equal(&cur_member, target_member) => {}
+            (Some(Member::Scope(_)), Member::Scope(target_sub)) if !target_sub.is_empty() => {
+                diff_bindings(src, body, prefix, target_sub.bindings())?;
             }
-            None => {
+            (
+                Some(Member::Value(Value::Tuple(cur_t))),
+                Member::Value(Value::Tuple(target_t)),
+            ) if cur_t.has_no_items() && target_t.has_no_items() && !target_t.is_empty() => {
+                diff_bindings(src, body, prefix, target_t.bindings())?;
+            }
+            (_, target_member) => {
                 let path_refs: Vec<&str> = prefix.iter().map(String::as_str).collect();
-                let next_src = set_value(src, body, &path_refs, target_val)?;
+                let next_src = set_member(src, body, &path_refs, target_member)?;
                 let parsed = tomet_ast_parser::parse_cotomet_document(&next_src)?;
                 *src = next_src;
                 *body = parsed.body;
@@ -314,12 +537,9 @@ fn diff_maps(
     }
 
     // 2. Remove keys absent from `target`.
-    let current_keys: Vec<String> = {
-        let cur_bindings = lookup_bindings(body, prefix);
-        match cur_bindings {
-            Some(b) => b.entries().map(|(k, _)| k.clone()).collect(),
-            None => Vec::new(),
-        }
+    let current_keys: Vec<String> = match lookup_bindings(body, prefix) {
+        Some(b) => b.entries().map(|(k, _)| k.clone()).collect(),
+        None => Vec::new(),
     };
 
     for key in current_keys {
@@ -355,63 +575,44 @@ fn lookup_path<'a>(body: &'a Scope, path: &[String]) -> Option<&'a Member> {
     lookup_bindings(body, parent)?.get(last)
 }
 
-fn member_bindings(member: &Member) -> Option<&Bindings> {
-    match member {
-        Member::Scope(s) => Some(s.bindings()),
-        Member::Value(Value::Tuple(t)) if t.has_no_items() => Some(t.bindings()),
-        _ => None,
-    }
-}
-
-fn member_and_value_equivalent(a: &Member, b: &Value) -> bool {
+fn members_equal(a: &Member, b: &Member) -> bool {
     match (a, b) {
-        (Member::Value(va), vb) => values_equivalent(va, vb),
-        (Member::Scope(sa), Value::Tuple(tb)) => {
-            tb.has_no_items() && bindings_equivalent(sa.bindings(), tb.bindings())
-        }
+        (Member::Value(va), Member::Value(vb)) => values_equal(va, vb),
+        (Member::Scope(sa), Member::Scope(sb)) => bindings_equal(sa.bindings(), sb.bindings()),
         _ => false,
     }
 }
 
-fn members_equivalent(a: &Member, b: &Member) -> bool {
-    match (a, b) {
-        (Member::Value(va), Member::Value(vb)) => values_equivalent(va, vb),
-        (Member::Scope(sa), Member::Scope(sb)) => bindings_equivalent(sa.bindings(), sb.bindings()),
-        (Member::Scope(sa), Member::Value(vb)) => member_and_value_equivalent(&Member::Scope(sa.clone()), vb),
-        (Member::Value(va), Member::Scope(sb)) => member_and_value_equivalent(&Member::Scope(sb.clone()), va),
-    }
-}
-
-fn bindings_equivalent(a: &Bindings, b: &Bindings) -> bool {
+fn bindings_equal(a: &Bindings, b: &Bindings) -> bool {
     a.len() == b.len()
         && a.entries()
             .zip(b.entries())
-            .all(|((ka, ma), (kb, mb))| ka == kb && members_equivalent(ma, mb))
+            .all(|((ka, ma), (kb, mb))| ka == kb && members_equal(ma, mb))
 }
 
-fn tuples_equivalent(ta: &Tuple, tb: &Tuple) -> bool {
+fn tuples_equal(ta: &Tuple, tb: &Tuple) -> bool {
     ta.items().len() == tb.items().len()
         && ta
             .items()
             .iter()
             .zip(tb.items().iter())
-            .all(|(va, vb)| values_equivalent(va, vb))
-        && bindings_equivalent(ta.bindings(), tb.bindings())
+            .all(|(va, vb)| values_equal(va, vb))
+        && bindings_equal(ta.bindings(), tb.bindings())
 }
 
-fn values_equivalent(a: &Value, b: &Value) -> bool {
+fn values_equal(a: &Value, b: &Value) -> bool {
     match (a, b) {
-        (Value::Scalar(sa), Value::Scalar(sb)) => scalars_equivalent(sa, sb),
-        (Value::Tuple(ta), Value::Tuple(tb)) => tuples_equivalent(ta, tb),
+        (Value::Scalar(sa), Value::Scalar(sb)) => scalars_equal(sa, sb),
+        (Value::Tuple(ta), Value::Tuple(tb)) => tuples_equal(ta, tb),
         (Value::Constructor(na, aa), Value::Constructor(nb, ab)) => {
-            na == nb && tuples_equivalent(aa, ab)
+            na == nb && tuples_equal(aa, ab)
         }
         (Value::Element(ea), Value::Element(eb)) => ea == eb,
         _ => false,
     }
 }
 
-fn scalars_equivalent(a: &Scalar, b: &Scalar) -> bool {
+fn scalars_equal(a: &Scalar, b: &Scalar) -> bool {
     match (a, b) {
         (Scalar::Float(fa), Scalar::Float(fb)) => {
             (fa.is_nan() && fb.is_nan()) || fa.to_bits() == fb.to_bits()
@@ -424,14 +625,20 @@ fn scalars_equivalent(a: &Scalar, b: &Scalar) -> bool {
 // Insertion
 // ---------------------------------------------------------------------------
 
-fn insert_new_key(src: &str, root: &SyntaxNode, path: &[&str], value: &Value) -> String {
-    let loc = find_deepest_container(root, path);
+fn insert_new_key(
+    src: &str,
+    container: &SyntaxNode,
+    kind: ContainerKind,
+    path: &[&str],
+    member: &Member,
+) -> String {
+    let loc = find_deepest_container(container, kind, path);
     let rem = &path[loc.depth..];
 
     let edit = match loc.kind {
-        ContainerKind::Args => insert_into_args(src, &loc.node, rem, value),
+        ContainerKind::Args => insert_into_args(src, &loc.node, rem, member),
         ContainerKind::Scope | ContainerKind::Root => {
-            insert_into_scope_or_root(src, &loc.node, loc.kind, rem, value)
+            insert_into_scope_or_root(src, &loc.node, loc.kind, rem, member)
         }
     };
 
@@ -465,15 +672,15 @@ fn insert_into_scope_or_root(
     container: &SyntaxNode,
     kind: ContainerKind,
     rem: &[&str],
-    value: &Value,
+    member: &Member,
 ) -> TextEdit {
     if let Some(sibling) = best_dotted_sibling(container, rem) {
         let sib_start = usize::from(sibling.text_range().start());
         let sib_indent = entry_indent(src, container, sib_start);
         let entry_inline = if all_bare_identifiers(rem) {
-            render_bare_dotted_entry_unindented(rem, value)
+            render_bare_dotted_entry_unindented(rem, member)
         } else {
-            render_nested_scope_entry_unindented(rem, value)
+            render_nested_scope_entry_unindented(rem, member)
         };
         return insert_after_sibling_in_container(
             src,
@@ -486,15 +693,15 @@ fn insert_into_scope_or_root(
 
     match kind {
         ContainerKind::Root => {
-            let block = render_nested_scope_entry_unindented(rem, value);
+            let block = render_nested_scope_entry_unindented(rem, member);
             append_at_eof(src, &block)
         }
-        ContainerKind::Scope => insert_at_scope_end(src, container, rem, value),
+        ContainerKind::Scope => insert_at_scope_end(src, container, rem, member),
         ContainerKind::Args => unreachable!(),
     }
 }
 
-fn insert_at_scope_end(src: &str, scope: &SyntaxNode, rem: &[&str], value: &Value) -> TextEdit {
+fn insert_at_scope_end(src: &str, scope: &SyntaxNode, rem: &[&str], member: &Member) -> TextEdit {
     let scope_start = usize::from(scope.text_range().start());
     let scope_indent = if is_at_line_start(src, scope_start) {
         line_indent(src, scope_start).to_string()
@@ -515,7 +722,7 @@ fn insert_at_scope_end(src: &str, scope: &SyntaxNode, rem: &[&str], value: &Valu
 
     // Single-line empty scope without comments: `book {}` or `book { }` -> multiline block.
     if !has_newline && children.is_empty() && !scope_has_comment(scope) {
-        let rendered = render_nested_scope_entry_indented(rem, value, &child_indent);
+        let rendered = render_nested_scope_entry_indented(rem, member, &child_indent);
         return TextEdit {
             start: open_end,
             end: close_end,
@@ -525,7 +732,7 @@ fn insert_at_scope_end(src: &str, scope: &SyntaxNode, rem: &[&str], value: &Valu
 
     // Single-line non-empty scope without comments: `book { a: 1 }` -> `book { a: 1, b: 2 }`
     // when the new entry itself is single-line.
-    let unindented = render_nested_scope_entry_unindented(rem, value);
+    let unindented = render_nested_scope_entry_unindented(rem, member);
     if !has_newline && !children.is_empty() && !unindented.contains('\n') {
         let last = children.last().unwrap();
         let last_end = usize::from(last.text_range().end());
@@ -549,7 +756,7 @@ fn insert_at_scope_end(src: &str, scope: &SyntaxNode, rem: &[&str], value: &Valu
     }
 }
 
-fn insert_into_args(src: &str, args: &SyntaxNode, rem: &[&str], value: &Value) -> TextEdit {
+fn insert_into_args(src: &str, args: &SyntaxNode, rem: &[&str], member: &Member) -> TextEdit {
     let sibling = best_dotted_sibling(args, rem);
     let (open, close) = args_parens(args).expect("valid ARGS has parentheses");
     let open_end = usize::from(open.text_range().end());
@@ -560,17 +767,20 @@ fn insert_into_args(src: &str, args: &SyntaxNode, rem: &[&str], value: &Value) -
 
     let entry_unindented = if sibling.is_some() {
         if all_bare_identifiers(rem) {
-            format!(
-                "{}: {}",
-                rem.join("."),
-                cotomet_print::print_inline_value(value)
-            )
+            if !has_newline {
+                render_inline_bare_dotted_entry(rem, member)
+            } else {
+                render_bare_dotted_entry_unindented(rem, member)
+            }
+        } else if !has_newline {
+            render_inline_nested_entry(rem, member)
         } else {
-            // Prefix already opened as a scope in this `ARGS`; must use `SCOPE` syntax to merge.
-            render_nested_scope_entry_unindented(rem, value)
+            render_nested_scope_entry_unindented(rem, member)
         }
+    } else if !has_newline {
+        render_inline_nested_entry(rem, member)
     } else {
-        render_inline_map_entry(rem, value)
+        render_nested_scope_entry_unindented(rem, member)
     };
 
     if let Some(sib) = sibling {
@@ -611,7 +821,7 @@ fn insert_into_args(src: &str, args: &SyntaxNode, rem: &[&str], value: &Value) -
         .last()
         .is_some_and(|last| entry_has_trailing_comma_on_line(src, args, last));
     let mut rendered = indent_all_lines(&entry_unindented, &child_indent);
-    if has_trailing_comma {
+    if has_trailing_comma && !rendered.ends_with('}') {
         rendered.push(',');
     }
 
@@ -686,8 +896,7 @@ fn insert_after_sibling_in_container(
     if same_line_tail_has_other {
         let limit = eol.min(container_end);
         // Check if container is single-line without newlines and entry is single-line.
-        let inner_has_newline =
-            src[usize::from(container.text_range().start())..container_end].contains('\n');
+        let inner_has_newline = node_has_newline(src, container);
         if !inner_has_newline && !entry_unindented.contains('\n') {
             return insert_inline_after_entry(src, sib_end, limit, entry_unindented);
         }
@@ -738,6 +947,11 @@ fn append_at_eof(src: &str, block: &str) -> TextEdit {
     }
 }
 
+fn node_has_newline(src: &str, node: &SyntaxNode) -> bool {
+    let range = node.text_range();
+    src[usize::from(range.start())..usize::from(range.end())].contains('\n')
+}
+
 // ---------------------------------------------------------------------------
 // Rendering helpers
 // ---------------------------------------------------------------------------
@@ -746,118 +960,83 @@ fn all_bare_identifiers(segments: &[&str]) -> bool {
     segments.iter().all(|s| is_bare_scope_head(s))
 }
 
-fn as_non_empty_map(value: &Value) -> Option<&Tuple> {
-    match value {
-        Value::Tuple(t) if !t.is_empty() && t.has_no_items() => Some(t),
-        _ => None,
+fn render_inline_scope_with_head(raw_head: &str, scope: &Scope) -> String {
+    if scope.is_empty() {
+        return format!("{raw_head} {{}}");
     }
-}
-
-fn value_to_member(value: &Value) -> Member {
-    match as_non_empty_map(value) {
-        Some(tuple) => Member::Scope(tuple_to_scope(tuple)),
-        None => Member::Value(value.clone()),
-    }
-}
-
-fn tuple_to_scope(tuple: &Tuple) -> Scope {
-    let entries = tuple.bindings().entries().map(|(k, m)| {
-        let member = match m {
-            Member::Scope(s) => Member::Scope(s.clone()),
-            Member::Value(v) => value_to_member(v),
-        };
-        (k.clone(), member)
-    });
-    Scope::from_entries(entries)
-}
-
-fn render_inline_map_entry(rem: &[&str], value: &Value) -> String {
-    debug_assert!(!rem.is_empty());
-    if rem.len() == 1 {
-        return format!(
-            "{}: {}",
-            key_text(rem[0]),
-            cotomet_print::print_inline_value(value)
-        );
-    }
-    // If any inner segment is `"0"`, format manually so `Tuple` positional normalization
-    // does not collapse `"0"` into an unnamed entry.
-    if rem[1..].contains(&"0") {
-        let mut inner = cotomet_print::print_inline_value(value);
-        for &seg in rem[1..].iter().rev() {
-            inner = format!("({}: {inner})", key_text(seg));
+    let mut out = format!("{raw_head} {{ ");
+    for (i, (k, m)) in scope.entries().enumerate() {
+        if i > 0 {
+            out.push_str(", ");
         }
-        return format!("{}: {inner}", key_text(rem[0]));
+        write_inline_member(k, m, &mut out);
     }
-    let wrapped = wrap_tail_value(&rem[1..], value);
-    format!(
-        "{}: {}",
-        key_text(rem[0]),
-        cotomet_print::print_inline_value(&wrapped)
-    )
+    out.push_str(" }");
+    out
 }
 
-fn render_bare_dotted_entry_unindented(rem: &[&str], value: &Value) -> String {
+fn write_inline_member(key: &str, member: &Member, out: &mut String) {
+    match member {
+        Member::Value(value) => {
+            out.push_str(&key_text(key));
+            out.push_str(": ");
+            out.push_str(&cotomet_print::print_value(value));
+        }
+        Member::Scope(scope) => {
+            let head = scope_head_text(key);
+            out.push_str(&render_inline_scope_with_head(&head, scope));
+        }
+    }
+}
+
+fn render_inline_nested_entry(rem: &[&str], member: &Member) -> String {
+    debug_assert!(!rem.is_empty());
+    let mut out = String::new();
+    if rem.len() == 1 {
+        write_inline_member(rem[0], member, &mut out);
+        return out;
+    }
+    let inner = render_inline_nested_entry(&rem[1..], member);
+    format!("{} {{ {inner} }}", scope_head_text(rem[0]))
+}
+
+fn render_inline_bare_dotted_entry(rem: &[&str], member: &Member) -> String {
     let dotted = rem.join(".");
-    match as_non_empty_map(value) {
-        Some(tuple) => {
-            let scope = tuple_to_scope(tuple);
-            let dummy = cotomet_print::print_scope_block("_", &scope, 0);
-            format!("{dotted}{}", &dummy[1..])
-        }
-        None => format!("{dotted}: {}", cotomet_print::print_inline_value(value)),
+    match member {
+        Member::Scope(scope) => render_inline_scope_with_head(&dotted, scope),
+        Member::Value(value) => format!("{dotted}: {}", cotomet_print::print_value(value)),
     }
 }
 
-fn render_nested_scope_entry_unindented(rem: &[&str], value: &Value) -> String {
+fn render_bare_dotted_entry_unindented(rem: &[&str], member: &Member) -> String {
+    let dotted = rem.join(".");
+    match member {
+        Member::Scope(scope) => render_scope_block_with_head(&dotted, scope, ""),
+        Member::Value(value) => format!("{dotted}: {}", cotomet_print::print_value(value)),
+    }
+}
+
+fn render_nested_scope_entry_unindented(rem: &[&str], member: &Member) -> String {
     debug_assert!(!rem.is_empty());
     if rem.len() == 1 {
-        let member = value_to_member(value);
-        return cotomet_print::print_scope_entry(rem[0], &member, 0);
+        return cotomet_print::print_scope_entry(rem[0], member, 0);
     }
-    if rem[1..].contains(&"0") {
-        let leaf = render_nested_scope_entry_unindented(&rem[rem.len() - 1..], value);
-        let mut block = indent_all_lines(&leaf, "  ");
-        for &seg in rem[..rem.len() - 1].iter().rev() {
-            let head = scope_head_text(seg);
-            block = format!("{head} {{\n{block}\n}}");
-            block = indent_all_lines(&block, "  ");
-        }
-        // Strip the outermost `"  "` added by the final iteration.
-        return unindent_two_spaces(&block);
+    let mut acc = member.clone();
+    for &seg in rem[1..].iter().rev() {
+        acc = Member::Scope(Scope::from_entries([(seg.to_string(), acc)]));
     }
-    let wrapped = wrap_tail_value(&rem[1..], value);
-    let member = value_to_member(&wrapped);
-    cotomet_print::print_scope_entry(rem[0], &member, 0)
+    cotomet_print::print_scope_entry(rem[0], &acc, 0)
 }
 
-fn render_nested_scope_entry_indented(rem: &[&str], value: &Value, indent: &str) -> String {
-    let unindented = render_nested_scope_entry_unindented(rem, value);
+fn render_nested_scope_entry_indented(rem: &[&str], member: &Member, indent: &str) -> String {
+    let unindented = render_nested_scope_entry_unindented(rem, member);
     indent_all_lines(&unindented, indent)
 }
 
-fn render_scope_block_with_head(
-    raw_head: &str,
-    rel_path: &[String],
-    tuple: &Tuple,
-    indent: &str,
-) -> String {
-    let scope = tuple_to_scope(tuple);
-    let unindented = if rel_path.len() == 1 && raw_head == scope_head_text(&rel_path[0]) {
-        cotomet_print::print_scope_block(&rel_path[0], &scope, 0)
-    } else {
-        let dummy = cotomet_print::print_scope_block("_", &scope, 0);
-        format!("{raw_head}{}", &dummy[1..])
-    };
+fn render_scope_block_with_head(raw_head: &str, scope: &Scope, indent: &str) -> String {
+    let dummy = cotomet_print::print_scope_block("_", scope, 0);
+    let unindented = format!("{raw_head}{}", &dummy[1..]);
     indent_continuation_lines(&unindented, indent)
-}
-
-fn wrap_tail_value(tail: &[&str], value: &Value) -> Value {
-    let mut acc = value.clone();
-    for &seg in tail.iter().rev() {
-        acc = Value::Tuple(Tuple::from_named([(seg.to_string(), acc)]));
-    }
-    acc
 }
 
 fn indent_all_lines(text: &str, indent: &str) -> String {
@@ -890,17 +1069,6 @@ fn indent_continuation_lines(text: &str, indent: &str) -> String {
     out
 }
 
-fn unindent_two_spaces(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    for (i, line) in text.split('\n').enumerate() {
-        if i > 0 {
-            out.push('\n');
-        }
-        out.push_str(line.strip_prefix("  ").unwrap_or(line));
-    }
-    out
-}
-
 fn entry_indent(src: &str, container: &SyntaxNode, entry_start: usize) -> String {
     if is_at_line_start(src, entry_start) {
         return line_indent(src, entry_start).to_string();
@@ -916,11 +1084,10 @@ fn entry_indent(src: &str, container: &SyntaxNode, entry_start: usize) -> String
 // Deletion & bottom-up empty scope pruning
 // ---------------------------------------------------------------------------
 
-fn plan_removals(
-    src: &str,
+fn compute_removed_ranges(
     initial_nodes: &[SyntaxNode],
     surviving_ranges: &HashSet<TextRange>,
-) -> Vec<TextEdit> {
+) -> HashSet<TextRange> {
     let mut removed_ranges: HashSet<TextRange> =
         initial_nodes.iter().map(|n| n.text_range()).collect();
 
@@ -951,6 +1118,23 @@ fn plan_removals(
         }
     }
 
+    removed_ranges
+}
+
+fn plan_removals(
+    src: &str,
+    initial_nodes: &[SyntaxNode],
+    surviving_ranges: &HashSet<TextRange>,
+) -> Vec<TextEdit> {
+    let removed_ranges = compute_removed_ranges(initial_nodes, surviving_ranges);
+    plan_removals_from_ranges(src, initial_nodes, &removed_ranges)
+}
+
+fn plan_removals_from_ranges(
+    src: &str,
+    initial_nodes: &[SyntaxNode],
+    removed_ranges: &HashSet<TextRange>,
+) -> Vec<TextEdit> {
     // Collect top-level removed nodes (excluding nodes subsumed by a pruned ancestor scope),
     // grouped by parent container.
     let mut top_removed: Vec<SyntaxNode> = Vec::new();
@@ -981,7 +1165,7 @@ fn plan_removals(
 
     let mut edits = Vec::new();
     for parent in parents {
-        plan_container_deletions(src, &parent, &removed_ranges, &mut edits);
+        plan_container_deletions(src, &parent, removed_ranges, &mut edits);
     }
     edits
 }
