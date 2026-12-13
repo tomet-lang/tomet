@@ -1074,18 +1074,18 @@ module.exports = grammar({
         ":",
         optional(field("value", $._entry_value)),
       ),
-    // A dotted key or scope-head path mixing names and `<$type>` slots:
-    // `<$string>.enable`, `a.<$string>`, `a.<$string>.enable`, `<$string>.<$int>`.
+    // A dotted key or scope-head path mixing names, quoted strings, and `<$type>` slots:
+    // `"a"."b"`, `a."b.c".d`, `"a/".<$string>.x`, `<$string>.enable`, `a.<$string>`.
     key_path: ($) =>
       choice(
         seq(
-          $.type_slot,
-          repeat1(seq(".", choice($.identifier, $.type_slot))),
+          choice($.type_slot, $.string),
+          repeat1(seq(".", choice($.identifier, $.string, $.type_slot))),
         ),
         seq(
           $.identifier,
-          $.type_slot,
-          repeat(seq(optional("."), choice($.identifier, $.type_slot))),
+          choice($.type_slot, $.string),
+          repeat(seq(optional("."), choice($.identifier, $.string, $.type_slot))),
         ),
       ),
     // `name(arg, ...)`: the constructor name is the ordinary `identifier` token. It

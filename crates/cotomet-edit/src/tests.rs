@@ -978,3 +978,47 @@ book {
         "::kind(shelf)\n\nbook {\n  title: \"Docs\"\n}\n"
     );
 }
+
+#[test]
+fn quoted_segments_in_dotted_paths_and_scope_heads_edit_cleanly() {
+    let src = r#""path/"."path/"."file.ext": value
+"a"."b" {
+  "c": 1
+}
+a."b.c".d: 2
+"#;
+
+    let mut doc = Document::parse(src).expect("valid quoted dotted paths");
+    assert_eq!(
+        doc.get(&["path/", "path/", "file.ext"]),
+        Some(&val_text("value"))
+    );
+    assert_eq!(doc.get(&["a", "b", "c"]), Some(&val_int(1)));
+    assert_eq!(doc.get(&["a", "b.c", "d"]), Some(&val_int(2)));
+
+    // Updating a leaf value in a quoted dotted path preserves the key spelling.
+    doc.set(&["path/", "path/", "file.ext"], val_text("updated"))
+        .unwrap();
+    assert!(
+        doc.as_str()
+            .contains("\"path/\".\"path/\".\"file.ext\": updated\n")
+    );
+    assert_eq!(
+        doc.get(&["path/", "path/", "file.ext"]),
+        Some(&val_text("updated"))
+    );
+
+    // Updating inside a quoted dotted scope preserves its head.
+    doc.set(&["a", "b", "c"], val_int(99)).unwrap();
+    assert!(doc.as_str().contains("\"a\".\"b\" {\n  \"c\": 99\n}"));
+    assert_eq!(doc.get(&["a", "b", "c"]), Some(&val_int(99)));
+
+    // Switching a quoted dotted scope to a value preserves the full head.
+    doc.set(&["a", "b"], val_int(7)).unwrap();
+    assert!(doc.as_str().contains("\"a\".\"b\": 7\n"));
+    assert_eq!(doc.get(&["a", "b"]), Some(&val_int(7)));
+
+    // Removing a mixed dotted entry works cleanly.
+    assert!(doc.remove(&["a", "b.c", "d"]).unwrap());
+    assert_eq!(doc.get(&["a", "b.c", "d"]), None);
+}

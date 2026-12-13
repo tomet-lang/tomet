@@ -61,25 +61,27 @@ pub(crate) fn entry_segments(node: &SyntaxNode) -> Option<Vec<String>> {
     }
 }
 
-/// Returns the raw source token text of a `SCOPE`'s head (preserving quotes or bare dotted spelling).
+/// Returns the raw source text of a `SCOPE`'s head (preserving quotes or dotted path spelling).
 pub(crate) fn scope_head_token_text(scope: &SyntaxNode) -> Option<String> {
-    scope
-        .children_with_tokens()
-        .filter_map(|e| e.into_token())
-        .find(|t| !t.kind().is_trivia())
-        .map(|t| t.text().to_string())
+    let mut out = String::new();
+    for elem in scope.children_with_tokens() {
+        if elem.kind() == K::L_BRACE {
+            break;
+        }
+        if !elem.kind().is_trivia() {
+            out.push_str(&elem.to_string());
+        }
+    }
+    (!out.is_empty()).then_some(out)
 }
 
 fn scope_head_segments(scope: &SyntaxNode) -> Option<Vec<String>> {
-    let head = scope
+    let head_elems: Vec<SyntaxElement> = scope
         .children_with_tokens()
-        .filter_map(|e| e.into_token())
-        .find(|t| !t.kind().is_trivia())?;
-    if head.kind() == K::STRING_LITERAL {
-        unescape_quoted_string(head.text()).map(|s| vec![s])
-    } else {
-        Some(split_bare_segments(head.text()))
-    }
+        .take_while(|e| e.kind() != K::L_BRACE)
+        .filter(|e| !e.kind().is_trivia())
+        .collect();
+    key_path_segments(&head_elems)
 }
 
 fn map_entry_segments(entry: &SyntaxNode) -> Option<Vec<String>> {
@@ -88,39 +90,68 @@ fn map_entry_segments(entry: &SyntaxNode) -> Option<Vec<String>> {
         return None;
     }
 
-    let mut key_tokens = Vec::new();
-    for elem in entry.children_with_tokens() {
-        if elem.kind() == K::COLON {
-            break;
-        }
-        match elem {
-            SyntaxElement::Token(t) if !t.kind().is_trivia() => key_tokens.push(t),
-            SyntaxElement::Node(n) => {
-                for t in n.descendants_with_tokens().filter_map(|e| e.into_token()) {
-                    if !t.kind().is_trivia() {
-                        key_tokens.push(t);
-                    }
-                }
-            }
-            SyntaxElement::Token(_) => {}
-        }
-    }
+    let key_elems: Vec<SyntaxElement> = entry
+        .children_with_tokens()
+        .take_while(|e| e.kind() != K::COLON)
+        .filter(|e| !e.kind().is_trivia())
+        .collect();
+    key_path_segments(&key_elems)
+}
 
-    if key_tokens.is_empty() {
+fn key_path_segments(elems: &[SyntaxElement]) -> Option<Vec<String>> {
+    if elems.is_empty() {
         return None;
     }
-    if key_tokens[0].kind() == K::STRING_LITERAL {
-        return unescape_quoted_string(key_tokens[0].text()).map(|s| vec![s]);
+    if elems.len() == 1 {
+        return match &elems[0] {
+            SyntaxElement::Token(t) if t.kind() == K::STRING_LITERAL => {
+                unescape_quoted_string(t.text()).map(|s| vec![s])
+            }
+            SyntaxElement::Token(t) if t.kind() == K::IDENT => Some(split_bare_segments(t.text())),
+            SyntaxElement::Token(t) => {
+                let trimmed = t.text().trim();
+                (!trimmed.is_empty()).then(|| vec![trimmed.to_string()])
+            }
+            SyntaxElement::Node(n) => {
+                let text = n.text().to_string();
+                let trimmed = text.trim();
+                (!trimmed.is_empty()).then(|| vec![trimmed.to_string()])
+            }
+        };
     }
-    if key_tokens.len() == 1 && key_tokens[0].kind() == K::IDENT {
-        return Some(split_bare_segments(key_tokens[0].text()));
+
+    let mut segs = Vec::new();
+    let mut expect_dot = false;
+    for elem in elems {
+        if expect_dot {
+            if elem.kind() != K::DOT {
+                return None;
+            }
+            expect_dot = false;
+            continue;
+        }
+        match elem {
+            SyntaxElement::Token(t) if t.kind() == K::STRING_LITERAL => {
+                segs.push(unescape_quoted_string(t.text())?);
+                expect_dot = true;
+            }
+            SyntaxElement::Token(t) if t.kind() == K::IDENT => {
+                segs.extend(split_bare_segments(t.text()));
+                expect_dot = true;
+            }
+            SyntaxElement::Token(t)
+                if matches!(
+                    t.kind(),
+                    K::TRUE_KW | K::FALSE_KW | K::NONE_KW | K::AUTO_KW
+                ) =>
+            {
+                segs.push(t.text().to_string());
+                expect_dot = true;
+            }
+            _ => return None,
+        }
     }
-    let mut raw = String::new();
-    for t in &key_tokens {
-        raw.push_str(t.text());
-    }
-    let trimmed = raw.trim();
-    (!trimmed.is_empty()).then(|| vec![trimmed.to_string()])
+    (expect_dot && !segs.is_empty()).then_some(segs)
 }
 
 fn split_bare_segments(raw: &str) -> Vec<String> {

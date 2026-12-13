@@ -221,7 +221,7 @@ fn update_exact_match(
             let head = if rel_target_path.len() == 1 {
                 scope_head_text(&rel_target_path[0])
             } else {
-                rel_target_path.join(".")
+                format_dotted_path(rel_target_path)
             };
             let replacement = if inline_args {
                 render_inline_scope_with_head(&head, scope)
@@ -288,6 +288,13 @@ fn replacement_span(node: &SyntaxNode) -> (usize, usize) {
     (start, usize::from(node.text_range().end()))
 }
 
+fn format_dotted_path(segs: &[String]) -> String {
+    segs.iter()
+        .map(|s| scope_head_text(s))
+        .collect::<Vec<_>>()
+        .join(".")
+}
+
 fn render_replacement_entry(
     node: &SyntaxNode,
     rel_target_path: &[String],
@@ -305,7 +312,7 @@ fn render_replacement_entry(
                     key_text(&rel_target_path[0])
                 }
             } else {
-                rel_target_path.join(".")
+                format_dotted_path(rel_target_path)
             };
             format!("{key}: {}", cotomet_print::print_value(value))
         }
@@ -318,7 +325,7 @@ fn render_replacement_entry(
                     scope_head_text(&rel_target_path[0])
                 }
             } else {
-                rel_target_path.join(".")
+                format_dotted_path(rel_target_path)
             };
             if inline_args {
                 render_inline_scope_with_head(&head, scope)

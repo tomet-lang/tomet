@@ -361,3 +361,75 @@ fn data_meta_is_bindings_with_nested_reopened_scopes() {
         Some(&Value::Scalar(Scalar::Text("compact".into())))
     );
 }
+
+#[test]
+fn quoted_segments_in_dotted_key_paths_and_scope_heads() {
+    // `"path/"."path/"."file.ext": value` desugars identically to nested scopes.
+    let dotted = parse_data_document("\"path/\".\"path/\".\"file.ext\": value\n").unwrap();
+    let nested = parse_data_document("\"path/\" { \"path/\" { \"file.ext\": value } }\n").unwrap();
+    assert_eq!(dotted.body.bindings(), nested.body.bindings());
+
+    // 3 distinct segments with dots inside quotes kept literal.
+    let doc = parse_data_document(
+        "\"path1\".\"path2/\".\"file.ext\": value\n\
+         \"a\".\"b\" { \"c\": 1 }\n\
+         a.\"b.c\".d: 2\n",
+    )
+    .unwrap();
+    assert_eq!(
+        doc.body
+            .get_scope("path1")
+            .and_then(|s| s.get_scope("path2/"))
+            .and_then(|s| s.get_value("file.ext")),
+        Some(&Value::Scalar(Scalar::Text("value".into())))
+    );
+    let ab_dotted = parse_data_document("\"a\".\"b\" { \"c\": 1 }\n").unwrap();
+    let ab_nested = parse_data_document("\"a\" { \"b\" { \"c\": 1 } }\n").unwrap();
+    assert_eq!(ab_dotted.body.bindings(), ab_nested.body.bindings());
+    assert_eq!(
+        doc.body
+            .get_scope("a")
+            .and_then(|s| s.get_scope("b.c"))
+            .and_then(|s| s.get_value("d")),
+        Some(&Value::Scalar(Scalar::Int(2)))
+    );
+
+    // Mixed quoted segment + `<$type>` slot + bare segment.
+    let slot_doc = parse_data_document("\"a/\".<$string>.x: <$bool>\n").unwrap();
+    let a_scope = slot_doc.body.get_scope("a/").expect("scope `a/`");
+    let (slot_key, slot_member) = a_scope.bindings().nth(0).expect("type slot key under `a/`");
+    assert_eq!(
+        slot_key.as_type_slot().map(|s| s.to_string()).as_deref(),
+        Some("<$string>")
+    );
+    let tomet_ast::Member::Scope(slot_scope) = slot_member else {
+        panic!("expected nested scope under type slot");
+    };
+    assert!(matches!(
+        slot_scope.get_value("x"),
+        Some(Value::TypeSlot(_))
+    ));
+
+    // Type slot inside a quoted dotted path is rejected in pure cotomet data and `{...}` meta groups.
+    assert!(crate::parse_cotomet_document("\"a/\".<$string>.x: 1\n").is_err());
+    let err = parse_document("@card(){ \"a/\".<$string>.x: 1 }\n").unwrap_err();
+    assert!(
+        err.message.contains("type slot"),
+        "expected type-slot-in-meta error, got: {}",
+        err.message
+    );
+
+    // Empty quoted segment or whitespace around `.` is rejected.
+    for invalid in [
+        "\"\".a: 1\n",
+        "a.\"\": 1\n",
+        "\"a\" . \"b\": 1\n",
+        "\"a\". \"b\": 1\n",
+        "\"a\" .\"b\": 1\n",
+    ] {
+        assert!(
+            parse_data_document(invalid).is_err(),
+            "expected error for {invalid:?}"
+        );
+    }
+}

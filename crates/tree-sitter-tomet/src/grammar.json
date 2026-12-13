@@ -3351,8 +3351,17 @@
           "type": "SEQ",
           "members": [
             {
-              "type": "SYMBOL",
-              "name": "type_slot"
+              "type": "CHOICE",
+              "members": [
+                {
+                  "type": "SYMBOL",
+                  "name": "type_slot"
+                },
+                {
+                  "type": "SYMBOL",
+                  "name": "string"
+                }
+              ]
             },
             {
               "type": "REPEAT1",
@@ -3369,6 +3378,10 @@
                       {
                         "type": "SYMBOL",
                         "name": "identifier"
+                      },
+                      {
+                        "type": "SYMBOL",
+                        "name": "string"
                       },
                       {
                         "type": "SYMBOL",
@@ -3389,8 +3402,17 @@
               "name": "identifier"
             },
             {
-              "type": "SYMBOL",
-              "name": "type_slot"
+              "type": "CHOICE",
+              "members": [
+                {
+                  "type": "SYMBOL",
+                  "name": "type_slot"
+                },
+                {
+                  "type": "SYMBOL",
+                  "name": "string"
+                }
+              ]
             },
             {
               "type": "REPEAT",
@@ -3415,6 +3437,10 @@
                       {
                         "type": "SYMBOL",
                         "name": "identifier"
+                      },
+                      {
+                        "type": "SYMBOL",
+                        "name": "string"
                       },
                       {
                         "type": "SYMBOL",

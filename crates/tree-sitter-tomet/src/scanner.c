@@ -335,11 +335,11 @@ bool tree_sitter_tomet_external_scanner_scan(void *payload, TSLexer *lexer,
       last = lexer->lookahead;
       lexer->advance(lexer, false);
     }
-    // `name(` is a constructor, `name:` is a pair key, `name.<$type>` is a dotted key/scope
-    // path, and `name {` (except `name {$ ... }`) is a scope head: decline so the grammar's
-    // internal `identifier` wins instead of `scalar`.
+    // `name(` is a constructor, `name:` is a pair key, `name.<$type>` / `name."seg"` is a dotted
+    // key/scope path, and `name {` (except `name {$ ... }`) is a scope head: decline so the
+    // grammar's internal `identifier` wins instead of `scalar`.
     if (lexer->lookahead == '(' || lexer->lookahead == ':' ||
-        (last == '.' && lexer->lookahead == '<')) {
+        (last == '.' && (lexer->lookahead == '<' || lexer->lookahead == '"'))) {
       return false;
     }
     lexer->mark_end(lexer);
@@ -378,6 +378,9 @@ bool tree_sitter_tomet_external_scanner_scan(void *payload, TSLexer *lexer,
     if (lexer->lookahead == '"') {
       lexer->advance(lexer, false);
       lexer->mark_end(lexer);
+      if (lexer->lookahead == '.') {
+        return false;
+      }
       while (lexer->lookahead == ' ' || lexer->lookahead == '\t') {
         lexer->advance(lexer, false);
       }

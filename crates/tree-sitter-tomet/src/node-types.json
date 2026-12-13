@@ -1395,6 +1395,10 @@
           "named": true
         },
         {
+          "type": "string",
+          "named": true
+        },
+        {
           "type": "type_slot",
           "named": true
         }

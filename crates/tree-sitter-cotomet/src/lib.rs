@@ -499,6 +499,11 @@ ui.markers {
             "<$string>.sub { y: 2 }\n",
             "<$ns.type> { a: 1 }\n",
             "a.<$string>.enable: <$bool>\n",
+            "\"path/\".\"path/\".\"file.ext\": value\n",
+            "\"path1\".\"path2/\".\"file.ext\": value\n",
+            "\"a\".\"b\" { \"c\": 1 }\n",
+            "a.\"b.c\".d: 1\n",
+            "\"a/\".<$string>.x: <$bool>\n",
         ] {
             let tree = parse(src);
             assert!(

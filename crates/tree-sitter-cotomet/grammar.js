@@ -109,21 +109,27 @@ module.exports = grammar({
         field("value", $._value),
       ),
 
-    // A dotted key or scope-head path mixing names and `<$type>` slots:
-    // `<$string>.enable`, `a.<$string>`, `a.<$string>.enable`, `<$string>.<$int>`.
+    // A dotted key or scope-head path mixing names, quoted strings, and `<$type>` slots:
+    // `"a"."b"`, `a."b.c".d`, `"a/".<$string>.x`, `<$string>.enable`, `a.<$string>`.
     key_path: ($) =>
       choice(
         seq(
-          $.type_slot,
+          choice($.type_slot, alias($.string, $.quoted_key)),
           repeat1(
-            seq(alias($._dot_tail, $.key), optional($.type_slot)),
+            seq(
+              alias($._dot_tail, $.key),
+              optional(choice($.type_slot, alias($.string, $.quoted_key))),
+            ),
           ),
         ),
         seq(
           alias($.word, $.key),
-          $.type_slot,
+          choice($.type_slot, alias($.string, $.quoted_key)),
           repeat(
-            seq(alias($._dot_tail, $.key), optional($.type_slot)),
+            seq(
+              alias($._dot_tail, $.key),
+              optional(choice($.type_slot, alias($.string, $.quoted_key))),
+            ),
           ),
         ),
       ),

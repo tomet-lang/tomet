@@ -262,8 +262,22 @@
           "type": "SEQ",
           "members": [
             {
-              "type": "SYMBOL",
-              "name": "type_slot"
+              "type": "CHOICE",
+              "members": [
+                {
+                  "type": "SYMBOL",
+                  "name": "type_slot"
+                },
+                {
+                  "type": "ALIAS",
+                  "content": {
+                    "type": "SYMBOL",
+                    "name": "string"
+                  },
+                  "named": true,
+                  "value": "quoted_key"
+                }
+              ]
             },
             {
               "type": "REPEAT1",
@@ -283,8 +297,22 @@
                     "type": "CHOICE",
                     "members": [
                       {
-                        "type": "SYMBOL",
-                        "name": "type_slot"
+                        "type": "CHOICE",
+                        "members": [
+                          {
+                            "type": "SYMBOL",
+                            "name": "type_slot"
+                          },
+                          {
+                            "type": "ALIAS",
+                            "content": {
+                              "type": "SYMBOL",
+                              "name": "string"
+                            },
+                            "named": true,
+                            "value": "quoted_key"
+                          }
+                        ]
                       },
                       {
                         "type": "BLANK"
@@ -309,8 +337,22 @@
               "value": "key"
             },
             {
-              "type": "SYMBOL",
-              "name": "type_slot"
+              "type": "CHOICE",
+              "members": [
+                {
+                  "type": "SYMBOL",
+                  "name": "type_slot"
+                },
+                {
+                  "type": "ALIAS",
+                  "content": {
+                    "type": "SYMBOL",
+                    "name": "string"
+                  },
+                  "named": true,
+                  "value": "quoted_key"
+                }
+              ]
             },
             {
               "type": "REPEAT",
@@ -330,8 +372,22 @@
                     "type": "CHOICE",
                     "members": [
                       {
-                        "type": "SYMBOL",
-                        "name": "type_slot"
+                        "type": "CHOICE",
+                        "members": [
+                          {
+                            "type": "SYMBOL",
+                            "name": "type_slot"
+                          },
+                          {
+                            "type": "ALIAS",
+                            "content": {
+                              "type": "SYMBOL",
+                              "name": "string"
+                            },
+                            "named": true,
+                            "value": "quoted_key"
+                          }
+                        ]
                       },
                       {
                         "type": "BLANK"

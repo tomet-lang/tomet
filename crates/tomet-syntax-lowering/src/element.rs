@@ -939,15 +939,23 @@ pub(crate) fn scope_head_segments(node: &SyntaxNode) -> Result<Vec<String>> {
     })
 }
 
-/// Lowers non-trivia key-path elements containing at least one `K::SLOT` node
-/// (e.g. `<$string>`, `<$string>.enable`, `a.<$string>`, `a.b.<$ns.type>.c`) into an [`EntryPath`].
-fn lower_slot_key_path(
+/// Lowers non-trivia key-path elements (bare identifiers, quoted strings, `<$type>` slots,
+/// and `.` separators) into an [`EntryPath`].
+fn lower_key_path(
     elems: &[SyntaxElement],
     policy: DataPolicy,
     start: usize,
 ) -> Result<EntryPath> {
     let mut segs = Vec::new();
+    let mut expect_dot = false;
     for elem in elems {
+        if expect_dot {
+            if elem.kind() != K::DOT {
+                return Err(err(start, "invalid key path"));
+            }
+            expect_dot = false;
+            continue;
+        }
         match elem {
             SyntaxElement::Node(n) if n.kind() == K::SLOT => {
                 if !CstSlot::cast(n.clone()).is_some_and(|s| s.mark() == CstSlotMark::TypeSlot) {
@@ -963,14 +971,25 @@ fn lower_slot_key_path(
                     ));
                 }
                 segs.push(EntryKey::TypeSlot(crate::expr::lower_type_slot(n)?));
+                expect_dot = true;
             }
-            SyntaxElement::Token(t) if t.kind() == K::DOT => {}
+            SyntaxElement::Token(t) if t.kind() == K::STRING_LITERAL => {
+                let offset = usize::from(t.text_range().start());
+                let unescaped = unescape_quoted_string(t.text(), offset)?;
+                if unescaped.is_empty() {
+                    return Err(err(offset, "a quoted key must not be empty"));
+                }
+                segs.push(EntryKey::Name(unescaped));
+                expect_dot = true;
+            }
             SyntaxElement::Token(t) if t.kind() == K::IDENT => {
                 for part in t.text().split('.') {
-                    if !part.is_empty() {
-                        segs.push(EntryKey::Name(part.to_string()));
+                    if part.is_empty() {
+                        return Err(err(start, "invalid key path"));
                     }
+                    segs.push(EntryKey::Name(part.to_string()));
                 }
+                expect_dot = true;
             }
             SyntaxElement::Token(t)
                 if matches!(
@@ -979,16 +998,18 @@ fn lower_slot_key_path(
                 ) =>
             {
                 segs.push(EntryKey::Name(t.text().to_string()));
+                expect_dot = true;
             }
             _ => return Err(err(start, "invalid key path")),
         }
     }
+    if !expect_dot || segs.is_empty() {
+        return Err(err(start, "invalid key path"));
+    }
     if segs.len() == 1 {
         Ok(EntryPath::Single(segs.pop().unwrap()))
-    } else if !segs.is_empty() {
-        Ok(EntryPath::Segments(segs))
     } else {
-        Err(err(start, "invalid key path"))
+        Ok(EntryPath::Segments(segs))
     }
 }
 
@@ -1002,34 +1023,8 @@ fn lower_scope_head(node: &SyntaxNode, policy: DataPolicy) -> Result<(EntryPath,
     if head_elems.is_empty() {
         return Err(crate::lower::unsupported("a scope without a name"));
     }
-    if head_elems.iter().any(|e| e.kind() == K::SLOT) {
-        let path = lower_slot_key_path(&head_elems, policy, start)?;
-        return Ok((path, start));
-    }
-    let head = head_elems
-        .into_iter()
-        .find_map(|e| e.into_token())
-        .ok_or_else(|| crate::lower::unsupported("a scope without a name"))?;
-    if head.kind() == K::STRING_LITERAL {
-        let offset = usize::from(head.text_range().start());
-        let unescaped = unescape_quoted_string(head.text(), offset)?;
-        if unescaped.is_empty() {
-            return Err(err(offset, "a quoted key must not be empty"));
-        }
-        Ok((EntryPath::Single(EntryKey::Name(unescaped)), start))
-    } else {
-        let raw = head.text();
-        let path = if raw.contains('.') {
-            EntryPath::Segments(
-                raw.split('.')
-                    .map(|s| EntryKey::Name(s.to_string()))
-                    .collect(),
-            )
-        } else {
-            EntryPath::Single(EntryKey::Name(raw.to_string()))
-        };
-        Ok((path, start))
-    }
+    let path = lower_key_path(&head_elems, policy, start)?;
+    Ok((path, start))
 }
 
 /// Lowers one `NAMED_ENTRY` node into `(path, value, offset)`.
@@ -1100,8 +1095,11 @@ pub(crate) fn lower_map_entry_path(
         .filter(|e| !e.kind().is_trivia())
         .collect();
 
-    let key = if key_elems.iter().any(|e| e.kind() == K::SLOT) {
-        Some(lower_slot_key_path(&key_elems, policy, start)?)
+    let key = if key_elems
+        .iter()
+        .any(|e| matches!(e.kind(), K::SLOT | K::DOT | K::STRING_LITERAL))
+    {
+        Some(lower_key_path(&key_elems, policy, start)?)
     } else {
         if key_tokens.iter().any(|t| t.kind() == K::DOLLAR) {
             return Err(err(start, "an expression cannot be a key"));
@@ -1109,14 +1107,6 @@ pub(crate) fn lower_map_entry_path(
 
         if key_tokens.is_empty() {
             None
-        } else if key_tokens[0].kind() == K::STRING_LITERAL {
-            let token = &key_tokens[0];
-            let offset = usize::from(token.text_range().start());
-            let unescaped = unescape_quoted_string(token.text(), offset)?;
-            if unescaped.is_empty() {
-                return Err(err(offset, "a quoted key must not be empty"));
-            }
-            Some(EntryPath::Single(EntryKey::Name(unescaped)))
         } else if key_tokens.len() == 1 && key_tokens[0].kind() == K::IDENT {
             let raw = key_tokens[0].text();
             if raw.contains('.') {

@@ -1,9 +1,9 @@
 //! Cotomet blueprint (`.blueprint.ctmt`) schema builders, AST conversion, and rendering.
 //!
-//! Provides span-free schema types ([`CtmtBlueprintSpec`], [`HeaderAttrSpec`], [`TupleSpec`],
-//! [`ValueSpec`], [`SeatExpr`], [`EnumVariantExpr`]) so Rust tools can declare target `.ctmt`
-//! schemas ergonomically in code and emit deterministically formatted `.blueprint.ctmt` files
-//! via [`render`] or [`to_ast`].
+//! Provides span-free schema types ([`CtmtBlueprintSpec`], [`TypeDefSpec`], [`HeaderAttrSpec`],
+//! [`ScopeSpec`], [`MemberSpec`], [`TupleSpec`], [`ValueSpec`], [`SeatExpr`], [`EnumVariantExpr`])
+//! so Rust tools can declare target `.ctmt` schemas ergonomically in code and emit deterministically
+//! formatted `.blueprint.ctmt` files via [`render`] or [`to_ast`].
 
 use tomet_ast::{Attribute, Document, EntryKey, Expr, ExprKind, Member, Scope, Tuple, TypeSlot, Value};
 use tomet_config::PrinterConfig;
@@ -22,8 +22,9 @@ const INLINE_TUPLE_MAX_WIDTH: usize = 80;
 pub struct CtmtBlueprintSpec {
     pub target_kind: String,
     pub uses: Vec<String>,
+    pub type_defs: Vec<TypeDefSpec>,
     pub header_attrs: Vec<HeaderAttrSpec>,
-    pub body: TupleSpec,
+    pub body: ScopeSpec,
 }
 
 impl CtmtBlueprintSpec {
@@ -32,8 +33,9 @@ impl CtmtBlueprintSpec {
         Self {
             target_kind: target_kind.into(),
             uses: Vec::new(),
+            type_defs: Vec::new(),
             header_attrs: Vec::new(),
-            body: TupleSpec::map(),
+            body: ScopeSpec::new(),
         }
     }
 
@@ -43,15 +45,62 @@ impl CtmtBlueprintSpec {
         self
     }
 
+    /// Appends a local `::type(...)` definition to the blueprint header.
+    pub fn type_def(mut self, type_def: TypeDefSpec) -> Self {
+        self.type_defs.push(type_def);
+        self
+    }
+
     /// Appends a custom `::<name>(...)` header attribute schema.
     pub fn header_attr(mut self, attr: HeaderAttrSpec) -> Self {
         self.header_attrs.push(attr);
         self
     }
 
-    /// Sets the top-level body map schema of the blueprint.
-    pub fn body(mut self, body: TupleSpec) -> Self {
+    /// Sets the top-level body scope schema of the blueprint.
+    pub fn body(mut self, body: ScopeSpec) -> Self {
         self.body = body;
+        self
+    }
+}
+
+/// Local type definition (`::type(name: ...)` or `::type(name { ... })`) in a `.blueprint.ctmt` header.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TypeDefSpec {
+    pub name: String,
+    pub body: MemberSpec,
+    pub comments: Vec<String>,
+}
+
+impl TypeDefSpec {
+    /// Creates a local type definition from any [`MemberSpec`].
+    pub fn new(name: impl Into<String>, body: impl Into<MemberSpec>) -> Self {
+        Self {
+            name: name.into(),
+            body: body.into(),
+            comments: Vec::new(),
+        }
+    }
+
+    /// Creates a value type definition (`::type(name: <value>)`).
+    pub fn value(name: impl Into<String>, value: impl Into<ValueSpec>) -> Self {
+        Self::new(name, MemberSpec::value(value))
+    }
+
+    /// Creates a scope type definition (`::type(name { ... })`).
+    pub fn scope(name: impl Into<String>, scope: ScopeSpec) -> Self {
+        Self::new(name, MemberSpec::scope(scope))
+    }
+
+    /// Appends a single `//` doc comment line emitted immediately above this declaration.
+    pub fn comment(mut self, comment: impl Into<String>) -> Self {
+        self.comments.push(comment.into());
+        self
+    }
+
+    /// Appends multiple `//` doc comment lines emitted immediately above this declaration.
+    pub fn comments(mut self, comments: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        self.comments.extend(comments.into_iter().map(Into::into));
         self
     }
 }
@@ -87,6 +136,109 @@ impl HeaderAttrSpec {
     }
 }
 
+/// Schema for a keyed cotomet scope (`{ ... }` or the top-level document body).
+///
+/// Entries may be fixed named bindings (`key: value` or `key { ... }`) and/or a dynamic
+/// type-slot binding (`<$key>: value` or `<$key> { ... }`).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ScopeSpec {
+    pub fixed: Vec<(String, MemberSpec)>,
+    pub dynamic: Option<(SeatExpr, MemberSpec)>,
+}
+
+impl ScopeSpec {
+    /// Creates an empty scope schema `{}`.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Alias for [`ScopeSpec::new`] representing the empty scope `{}`.
+    pub fn empty() -> Self {
+        Self::default()
+    }
+
+    /// Appends a fixed named member (`key: value` or `key { ... }`) to this scope.
+    pub fn fixed(mut self, key: impl Into<String>, member: impl Into<MemberSpec>) -> Self {
+        self.fixed.push((key.into(), member.into()));
+        self
+    }
+
+    /// Appends a fixed named nested scope (`key { ... }`) to this scope.
+    pub fn fixed_scope(mut self, key: impl Into<String>, scope: ScopeSpec) -> Self {
+        self.fixed.push((key.into(), MemberSpec::scope(scope)));
+        self
+    }
+
+    /// Sets the dynamic key member (`<$key>: value` or `<$key> { ... }`) for this scope.
+    pub fn dynamic(mut self, key: SeatExpr, member: impl Into<MemberSpec>) -> Self {
+        self.dynamic = Some((key, member.into()));
+        self
+    }
+
+    /// Sets a dynamic nested scope member (`<$key> { ... }`) for this scope.
+    pub fn dynamic_scope(mut self, key: SeatExpr, scope: ScopeSpec) -> Self {
+        self.dynamic = Some((key, MemberSpec::scope(scope)));
+        self
+    }
+
+    /// Returns `true` when there are neither fixed nor dynamic entries.
+    pub fn is_empty(&self) -> bool {
+        self.fixed.is_empty() && self.dynamic.is_none()
+    }
+}
+
+/// A keyed binding inside a [`ScopeSpec`], [`TupleSpec`], or [`TypeDefSpec`]:
+/// either a closed value (`key: ...`) or an open scope (`key { ... }`).
+#[derive(Debug, Clone, PartialEq)]
+pub enum MemberSpec {
+    /// A closed value bound with `key: value` or `<$key>: value`.
+    Value(ValueSpec),
+    /// An open scope opened with `key { ... }` or `<$key> { ... }`.
+    Scope(Box<ScopeSpec>),
+}
+
+impl MemberSpec {
+    /// Wraps a [`ValueSpec`] as a [`MemberSpec::Value`].
+    pub fn value(value: impl Into<ValueSpec>) -> Self {
+        Self::Value(value.into())
+    }
+
+    /// Wraps a [`ScopeSpec`] as a [`MemberSpec::Scope`].
+    pub fn scope(scope: ScopeSpec) -> Self {
+        Self::Scope(Box::new(scope))
+    }
+}
+
+impl From<ValueSpec> for MemberSpec {
+    fn from(value: ValueSpec) -> Self {
+        Self::Value(value)
+    }
+}
+
+impl From<SeatExpr> for MemberSpec {
+    fn from(seat: SeatExpr) -> Self {
+        Self::Value(ValueSpec::Seat(seat))
+    }
+}
+
+impl From<TupleSpec> for MemberSpec {
+    fn from(tuple: TupleSpec) -> Self {
+        Self::Value(ValueSpec::Tuple(Box::new(tuple)))
+    }
+}
+
+impl From<Scalar> for MemberSpec {
+    fn from(scalar: Scalar) -> Self {
+        Self::Value(ValueSpec::Literal(scalar))
+    }
+}
+
+impl From<ScopeSpec> for MemberSpec {
+    fn from(scope: ScopeSpec) -> Self {
+        Self::Scope(Box::new(scope))
+    }
+}
+
 /// Schema for a cotomet tuple `(...)` — maps, lists, positional tuples, or mixed tuples.
 ///
 /// - Empty `()`: `positional` empty, `fixed` empty, `dynamic` is `None`.
@@ -96,8 +248,8 @@ impl HeaderAttrSpec {
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct TupleSpec {
     pub positional: Vec<ValueSpec>,
-    pub fixed: Vec<(String, ValueSpec)>,
-    pub dynamic: Option<(SeatExpr, ValueSpec)>,
+    pub fixed: Vec<(String, MemberSpec)>,
+    pub dynamic: Option<(SeatExpr, MemberSpec)>,
 }
 
 impl TupleSpec {
@@ -140,15 +292,27 @@ impl TupleSpec {
         self
     }
 
-    /// Appends a fixed named entry `key: value` to this tuple or map.
-    pub fn fixed(mut self, key: impl Into<String>, value: impl Into<ValueSpec>) -> Self {
-        self.fixed.push((key.into(), value.into()));
+    /// Appends a fixed named member (`key: value` or `key { ... }`) to this tuple or map.
+    pub fn fixed(mut self, key: impl Into<String>, member: impl Into<MemberSpec>) -> Self {
+        self.fixed.push((key.into(), member.into()));
         self
     }
 
-    /// Sets the dynamic key entry `<$key>: value` for this map.
-    pub fn dynamic(mut self, key: SeatExpr, value: impl Into<ValueSpec>) -> Self {
-        self.dynamic = Some((key, value.into()));
+    /// Appends a fixed named scope (`key { ... }`) to this tuple or map.
+    pub fn fixed_scope(mut self, key: impl Into<String>, scope: ScopeSpec) -> Self {
+        self.fixed.push((key.into(), MemberSpec::scope(scope)));
+        self
+    }
+
+    /// Sets the dynamic key member (`<$key>: value` or `<$key> { ... }`) for this map.
+    pub fn dynamic(mut self, key: SeatExpr, member: impl Into<MemberSpec>) -> Self {
+        self.dynamic = Some((key, member.into()));
+        self
+    }
+
+    /// Sets a dynamic scope member (`<$key> { ... }`) for this map.
+    pub fn dynamic_scope(mut self, key: SeatExpr, scope: ScopeSpec) -> Self {
+        self.dynamic = Some((key, MemberSpec::scope(scope)));
         self
     }
 
@@ -299,6 +463,12 @@ impl From<Scalar> for TypeArgValue {
 pub enum SeatExpr {
     /// A built-in Tomet type (`string`, `bool(optional: true)`, `list(string, length: 6)`).
     Builtin { name: String, args: Vec<TypeArg> },
+    /// A reference to a locally declared `::type(...)` name (`entry`, `dir(optional: true)`).
+    Named {
+        name: String,
+        optional: bool,
+        default: Option<Scalar>,
+    },
     /// A namespaced vocabulary constructor (`catasto.git`, `catasto.git(optional: true)`).
     Constructor {
         namespace: String,
@@ -312,10 +482,17 @@ pub enum SeatExpr {
         optional: bool,
         default: Option<Scalar>,
     },
+    /// A homogeneous list constraint (`list(string)`, `list(entry)`, `list(catasto.git, length: 2)`).
+    List {
+        item: Box<SeatExpr>,
+        length: Option<usize>,
+        optional: bool,
+        default: Option<TypeArgValue>,
+    },
     /// A positional and/or named tuple schema (`(catasto.git, executable: bool(optional: true))`).
     ///
-    /// Note: dynamic (`<$type>: ...`) map keys cannot appear inside a `<$...>` seat tuple; use
-    /// [`ValueSpec::Tuple`] for maps with dynamic keys.
+    /// Note: dynamic (`<$type>: ...`) map keys and scope entries cannot appear inside a `<$...>`
+    /// seat tuple; use [`ValueSpec::Tuple`] or [`ScopeSpec`] instead.
     Tuple(Box<TupleSpec>),
 }
 
@@ -333,6 +510,15 @@ impl SeatExpr {
         Self::Builtin {
             name: name.into(),
             args: args.into_iter().collect(),
+        }
+    }
+
+    /// Creates a reference to a locally declared `::type(...)` name (`<$name>`).
+    pub fn named(name: impl Into<String>) -> Self {
+        Self::Named {
+            name: name.into(),
+            optional: false,
+            default: None,
         }
     }
 
@@ -371,9 +557,30 @@ impl SeatExpr {
         Self::builtin("uuid")
     }
 
-    /// Shorthand for `<$list(<item>)>`.
+    /// Shorthand for `<$list(<item>)>` with a [`TypeArgValue`] item type.
     pub fn list(item: impl Into<TypeArgValue>) -> Self {
         Self::builtin_with("list", [TypeArg::positional(item)])
+    }
+
+    /// Creates a homogeneous list seat (`<$list(<item>)>`) for any item [`SeatExpr`]
+    /// (built-in type, local `::type` name, constructor, enum, tuple, or nested list).
+    pub fn list_of(item: SeatExpr) -> Self {
+        Self::List {
+            item: Box::new(item),
+            length: None,
+            optional: false,
+            default: None,
+        }
+    }
+
+    /// Creates a fixed-length homogeneous list seat (`<$list(<item>, length: <length>)>`).
+    pub fn list_of_len(item: SeatExpr, length: usize) -> Self {
+        Self::List {
+            item: Box::new(item),
+            length: Some(length),
+            optional: false,
+            default: None,
+        }
     }
 
     /// Creates a namespaced constructor seat (`<$namespace.name>`).
@@ -417,7 +624,10 @@ impl SeatExpr {
                     remove_named_arg(args, "optional");
                 }
             }
-            Self::Constructor { optional, .. } | Self::Enum { optional, .. } => {
+            Self::Named { optional, .. }
+            | Self::Constructor { optional, .. }
+            | Self::Enum { optional, .. }
+            | Self::List { optional, .. } => {
                 *optional = is_optional;
             }
             Self::Tuple(_) => {}
@@ -431,8 +641,13 @@ impl SeatExpr {
             Self::Builtin { args, .. } => {
                 upsert_named_arg(args, "default", TypeArgValue::Literal(value));
             }
-            Self::Constructor { default, .. } | Self::Enum { default, .. } => {
+            Self::Named { default, .. }
+            | Self::Constructor { default, .. }
+            | Self::Enum { default, .. } => {
                 *default = Some(value);
+            }
+            Self::List { default, .. } => {
+                *default = Some(TypeArgValue::Literal(value));
             }
             Self::Tuple(_) => {}
         }
@@ -445,6 +660,8 @@ impl SeatExpr {
 pub enum EnumVariantExpr {
     /// A literal scalar value (`"follow"`, `42`, `true`, `none`, `auto`).
     Literal(Scalar),
+    /// A reference to a locally declared `::type(...)` name (`entry`, `dir`).
+    Named(String),
     /// A namespaced constructor (`catasto.git`).
     Constructor { namespace: String, name: String },
     /// A built-in type (`string`, `list(string)`).
@@ -453,6 +670,11 @@ pub enum EnumVariantExpr {
     Enum(Vec<EnumVariantExpr>),
     /// A positional and/or named tuple (`(catasto.local, executable: bool(optional: true))`).
     Tuple(Box<TupleSpec>),
+    /// A homogeneous list (`list(string)`, `list(entry)`, `list(catasto.git)`).
+    List {
+        item: Box<SeatExpr>,
+        length: Option<usize>,
+    },
 }
 
 impl EnumVariantExpr {
@@ -464,6 +686,11 @@ impl EnumVariantExpr {
     /// Creates a quoted string literal variant.
     pub fn text(s: impl Into<String>) -> Self {
         Self::Literal(Scalar::Text(s.into()))
+    }
+
+    /// Creates a reference to a locally declared `::type(...)` name (`entry`, `dir`).
+    pub fn named(name: impl Into<String>) -> Self {
+        Self::Named(name.into())
     }
 
     /// Creates a namespaced constructor variant (`namespace.name`).
@@ -499,6 +726,22 @@ impl EnumVariantExpr {
     pub fn tuple(tuple: TupleSpec) -> Self {
         Self::Tuple(Box::new(tuple))
     }
+
+    /// Creates a homogeneous list variant (`list(string)`, `list(entry)`, etc.).
+    pub fn list_of(item: SeatExpr) -> Self {
+        Self::List {
+            item: Box::new(item),
+            length: None,
+        }
+    }
+
+    /// Creates a fixed-length homogeneous list variant (`list(<item>, length: <length>)`).
+    pub fn list_of_len(item: SeatExpr, length: usize) -> Self {
+        Self::List {
+            item: Box::new(item),
+            length: Some(length),
+        }
+    }
 }
 
 impl From<Scalar> for EnumVariantExpr {
@@ -525,13 +768,29 @@ fn remove_named_arg(args: &mut Vec<TypeArg>, key: &str) {
 
 /// Converts a [`CtmtBlueprintSpec`] into a cotomet [`Document<Scope>`] AST with dummy spans.
 pub fn to_ast(spec: &CtmtBlueprintSpec) -> Document<Scope> {
-    let mut header = Vec::with_capacity(2 + spec.uses.len() + spec.header_attrs.len());
+    let mut header =
+        Vec::with_capacity(2 + spec.uses.len() + spec.type_defs.len() + spec.header_attrs.len());
 
     header.push(simple_decl("kind", "blueprint"));
     header.push(simple_decl("blueprint", &spec.target_kind));
 
     for ns in &spec.uses {
         header.push(simple_decl("use", ns));
+    }
+
+    for ty in &spec.type_defs {
+        let mut decl = attribute_new("type");
+        decl.args = Some(
+            Tuple::try_from_parts(
+                Vec::new(),
+                vec![(
+                    EntryKey::Name(ty.name.clone()),
+                    member_spec_to_ast(&ty.body),
+                )],
+            )
+            .expect("single TypeDefSpec key is unique"),
+        );
+        header.push(decl);
     }
 
     for attr in &spec.header_attrs {
@@ -556,23 +815,23 @@ fn simple_decl(name: &str, arg: &str) -> Attribute {
     decl
 }
 
-fn member_spec_to_ast(spec: &ValueSpec) -> Member {
-    if let Some(nested) = as_scope_tuple(spec) {
-        Member::Scope(scope_spec_to_ast(nested))
-    } else {
-        Member::Value(value_spec_to_ast(spec))
+fn member_spec_to_ast(spec: &MemberSpec) -> Member {
+    match spec {
+        MemberSpec::Value(val) => Member::Value(value_spec_to_ast(val)),
+        MemberSpec::Scope(scope) => Member::Scope(scope_spec_to_ast(scope)),
     }
 }
 
-fn scope_spec_to_ast(tuple: &TupleSpec) -> Scope {
-    let mut entries = Vec::with_capacity(tuple.fixed.len() + usize::from(tuple.dynamic.is_some()));
-    for (key, val) in &tuple.fixed {
-        entries.push((EntryKey::Name(key.clone()), member_spec_to_ast(val)));
+fn scope_spec_to_ast(scope: &ScopeSpec) -> Scope {
+    let mut entries =
+        Vec::with_capacity(scope.fixed.len() + usize::from(scope.dynamic.is_some()));
+    for (key, member) in &scope.fixed {
+        entries.push((EntryKey::Name(key.clone()), member_spec_to_ast(member)));
     }
-    if let Some((key_seat, val)) = &tuple.dynamic {
+    if let Some((key_seat, member)) = &scope.dynamic {
         entries.push((
             EntryKey::TypeSlot(seat_to_type_seat(key_seat)),
-            member_spec_to_ast(val),
+            member_spec_to_ast(member),
         ));
     }
     Scope::from_entries(entries)
@@ -581,13 +840,13 @@ fn scope_spec_to_ast(tuple: &TupleSpec) -> Scope {
 fn tuple_spec_to_ast(tuple: &TupleSpec) -> Tuple {
     let items: Vec<Value> = tuple.positional.iter().map(value_spec_to_ast).collect();
     let mut bindings = Vec::with_capacity(tuple.fixed.len() + usize::from(tuple.dynamic.is_some()));
-    for (key, val) in &tuple.fixed {
-        bindings.push((EntryKey::Name(key.clone()), member_spec_to_ast(val)));
+    for (key, member) in &tuple.fixed {
+        bindings.push((EntryKey::Name(key.clone()), member_spec_to_ast(member)));
     }
-    if let Some((key_seat, val)) = &tuple.dynamic {
+    if let Some((key_seat, member)) = &tuple.dynamic {
         bindings.push((
             EntryKey::TypeSlot(seat_to_type_seat(key_seat)),
-            member_spec_to_ast(val),
+            member_spec_to_ast(member),
         ));
     }
     Tuple::try_from_parts(items, bindings).expect("TupleSpec keys are unique")
@@ -617,6 +876,31 @@ fn seat_to_type_seat(seat: &SeatExpr) -> TypeSlot {
 fn seat_expr_to_interp(seat: &SeatExpr) -> Expr {
     match seat {
         SeatExpr::Builtin { name, args } => call_or_ident(name, args),
+        SeatExpr::Named {
+            name,
+            optional,
+            default,
+        } => {
+            let callee = ident_expr(name);
+            let mut args = Vec::new();
+            if *optional {
+                args.push(named_interp("optional", literal_interp(Scalar::Bool(true))));
+            }
+            if let Some(d) = default {
+                args.push(named_interp("default", literal_interp(d.clone())));
+            }
+            if args.is_empty() {
+                callee
+            } else {
+                Expr {
+                    kind: ExprKind::Call {
+                        callee: Box::new(callee),
+                        args,
+                    },
+                    span: dummy(),
+                }
+            }
+        }
         SeatExpr::Constructor {
             namespace,
             name,
@@ -663,6 +947,31 @@ fn seat_expr_to_interp(seat: &SeatExpr) -> Expr {
                 span: dummy(),
             }
         }
+        SeatExpr::List {
+            item,
+            length,
+            optional,
+            default,
+        } => {
+            let mut args = vec![seat_expr_to_interp(item)];
+            if let Some(len) = length {
+                let len_i64 = i64::try_from(*len).expect("list length fits in i64");
+                args.push(named_interp("length", literal_interp(Scalar::Int(len_i64))));
+            }
+            if *optional {
+                args.push(named_interp("optional", literal_interp(Scalar::Bool(true))));
+            }
+            if let Some(d) = default {
+                args.push(named_interp("default", type_arg_value_to_interp(d)));
+            }
+            Expr {
+                kind: ExprKind::Call {
+                    callee: Box::new(ident_expr("list")),
+                    args,
+                },
+                span: dummy(),
+            }
+        }
         SeatExpr::Tuple(tuple) => interp_tuple(tuple),
     }
 }
@@ -670,6 +979,7 @@ fn seat_expr_to_interp(seat: &SeatExpr) -> Expr {
 fn enum_variant_to_interp(variant: &EnumVariantExpr) -> Expr {
     match variant {
         EnumVariantExpr::Literal(scalar) => literal_interp(scalar.clone()),
+        EnumVariantExpr::Named(name) => ident_expr(name),
         EnumVariantExpr::Constructor { namespace, name } => member_expr(namespace, name),
         EnumVariantExpr::Type { name, args } => call_or_ident(name, args),
         EnumVariantExpr::Enum(variants) => Expr {
@@ -680,6 +990,20 @@ fn enum_variant_to_interp(variant: &EnumVariantExpr) -> Expr {
             span: dummy(),
         },
         EnumVariantExpr::Tuple(tuple) => interp_tuple(tuple),
+        EnumVariantExpr::List { item, length } => {
+            let mut args = vec![seat_expr_to_interp(item)];
+            if let Some(len) = length {
+                let len_i64 = i64::try_from(*len).expect("list length fits in i64");
+                args.push(named_interp("length", literal_interp(Scalar::Int(len_i64))));
+            }
+            Expr {
+                kind: ExprKind::Call {
+                    callee: Box::new(ident_expr("list")),
+                    args,
+                },
+                span: dummy(),
+            }
+        }
     }
 }
 
@@ -692,7 +1016,10 @@ fn interp_tuple(tuple: &TupleSpec) -> Expr {
     for item in &tuple.positional {
         items.push(value_spec_to_interp(item));
     }
-    for (key, val) in &tuple.fixed {
+    for (key, member) in &tuple.fixed {
+        let MemberSpec::Value(val) = member else {
+            panic!("scope entries (`{key} {{ ... }}`) are not supported inside a `<$...>` seat tuple");
+        };
         items.push(named_interp(key, value_spec_to_interp(val)));
     }
     if items.len() == 1 && matches!(&items[0].kind, ExprKind::NamedArg { .. }) {
@@ -803,6 +1130,9 @@ pub fn render(spec: &CtmtBlueprintSpec, config: &PrinterConfig) -> String {
     for ns in &spec.uses {
         header_lines.push(format!("::use({})", render_decl_arg(ns)));
     }
+    for ty in &spec.type_defs {
+        header_lines.push(render_type_def(ty));
+    }
     for attr in &spec.header_attrs {
         header_lines.push(render_header_attr(attr));
     }
@@ -833,9 +1163,8 @@ fn render_decl_arg(text: &str) -> String {
     }
 }
 
-fn render_header_attr(attr: &HeaderAttrSpec) -> String {
-    let mut out = String::new();
-    for comment in &attr.comments {
+fn render_doc_comments(comments: &[String], out: &mut String) {
+    for comment in comments {
         for line in comment.lines() {
             let trimmed = line.trim_end();
             if trimmed.is_empty() {
@@ -847,6 +1176,20 @@ fn render_header_attr(attr: &HeaderAttrSpec) -> String {
             }
         }
     }
+}
+
+fn render_type_def(ty: &TypeDefSpec) -> String {
+    let mut out = String::new();
+    render_doc_comments(&ty.comments, &mut out);
+    out.push_str("::type(");
+    out.push_str(&render_fixed_entry(&ty.name, &ty.body, 0));
+    out.push(')');
+    out
+}
+
+fn render_header_attr(attr: &HeaderAttrSpec) -> String {
+    let mut out = String::new();
+    render_doc_comments(&attr.comments, &mut out);
     out.push_str("::");
     out.push_str(&attr.name);
     out.push('(');
@@ -862,20 +1205,8 @@ fn tuple_len(tuple: &TupleSpec) -> usize {
     tuple.positional.len() + tuple.fixed.len() + usize::from(tuple.dynamic.is_some())
 }
 
-fn as_scope_tuple(spec: &ValueSpec) -> Option<&TupleSpec> {
-    match spec {
-        ValueSpec::Tuple(tuple) | ValueSpec::Seat(SeatExpr::Tuple(tuple))
-            if tuple.positional.is_empty() =>
-        {
-            Some(tuple)
-        }
-        _ => None,
-    }
-}
-
-fn render_top_level_body(body: &TupleSpec, out: &mut String) {
-    let entries = render_tuple_entries(body, 0);
-    for entry in entries {
+fn render_top_level_body(body: &ScopeSpec, out: &mut String) {
+    for entry in render_scope_entries(body, 0) {
         out.push_str(&entry);
         out.push('\n');
     }
@@ -913,11 +1244,11 @@ fn render_value_spec(spec: &ValueSpec, indent: usize) -> String {
     }
 }
 
-fn render_scope_block(tuple: &TupleSpec, indent: usize) -> String {
-    if tuple.is_empty() {
+fn render_scope_block(scope: &ScopeSpec, indent: usize) -> String {
+    if scope.is_empty() {
         return "{}".to_string();
     }
-    let entries = render_tuple_entries(tuple, indent + 1);
+    let entries = render_scope_entries(scope, indent + 1);
     wrap_multiline_block("{", "}", &entries, indent)
 }
 
@@ -947,32 +1278,55 @@ fn wrap_multiline_block(open: &str, close: &str, entries: &[String], indent: usi
     out
 }
 
+fn render_fixed_entry(key: &str, member: &MemberSpec, entry_indent: usize) -> String {
+    match member {
+        MemberSpec::Scope(scope) => format!(
+            "{} {}",
+            scope_head_text(key),
+            render_scope_block(scope, entry_indent)
+        ),
+        MemberSpec::Value(val) => format!(
+            "{}: {}",
+            key_text(key),
+            render_value_spec(val, entry_indent)
+        ),
+    }
+}
+
+fn render_dynamic_entry(key_seat: &SeatExpr, member: &MemberSpec, entry_indent: usize) -> String {
+    let rendered_key = seat_to_type_seat(key_seat).to_string();
+    match member {
+        MemberSpec::Scope(scope) => {
+            format!("{rendered_key} {}", render_scope_block(scope, entry_indent))
+        }
+        MemberSpec::Value(val) => {
+            format!("{rendered_key}: {}", render_value_spec(val, entry_indent))
+        }
+    }
+}
+
+fn render_scope_entries(scope: &ScopeSpec, entry_indent: usize) -> Vec<String> {
+    let mut entries =
+        Vec::with_capacity(scope.fixed.len() + usize::from(scope.dynamic.is_some()));
+    for (key, member) in &scope.fixed {
+        entries.push(render_fixed_entry(key, member, entry_indent));
+    }
+    if let Some((key_seat, member)) = &scope.dynamic {
+        entries.push(render_dynamic_entry(key_seat, member, entry_indent));
+    }
+    entries
+}
+
 fn render_tuple_entries(tuple: &TupleSpec, entry_indent: usize) -> Vec<String> {
     let mut entries = Vec::with_capacity(tuple_len(tuple));
     for item in &tuple.positional {
         entries.push(render_value_spec(item, entry_indent));
     }
-    for (key, val) in &tuple.fixed {
-        if let Some(scope_tuple) = as_scope_tuple(val) {
-            entries.push(format!(
-                "{} {}",
-                scope_head_text(key),
-                render_scope_block(scope_tuple, entry_indent)
-            ));
-        } else {
-            entries.push(format!(
-                "{}: {}",
-                key_text(key),
-                render_value_spec(val, entry_indent)
-            ));
-        }
+    for (key, member) in &tuple.fixed {
+        entries.push(render_fixed_entry(key, member, entry_indent));
     }
-    if let Some((key_seat, val)) = &tuple.dynamic {
-        let rendered_key = seat_to_type_seat(key_seat).to_string();
-        entries.push(format!(
-            "{rendered_key}: {}",
-            render_value_spec(val, entry_indent)
-        ));
+    if let Some((key_seat, member)) = &tuple.dynamic {
+        entries.push(render_dynamic_entry(key_seat, member, entry_indent));
     }
     entries
 }
@@ -1091,7 +1445,7 @@ mod tests {
                 )
                 .comment("Zone access and path matching rules."),
             )
-            .body(TupleSpec::map().dynamic(SeatExpr::string(), top_level_entry))
+            .body(ScopeSpec::new().dynamic(SeatExpr::string(), top_level_entry))
     }
 
     #[test]
@@ -1211,7 +1565,7 @@ mod tests {
     #[test]
     fn renders_single_positional_seat_tuples_and_literals() {
         let spec = CtmtBlueprintSpec::new("demo").use_vocab("catasto").body(
-            TupleSpec::map()
+            ScopeSpec::new()
                 .fixed("tags", TupleSpec::list(SeatExpr::string()))
                 .fixed(
                     "items",
@@ -1288,7 +1642,7 @@ kind_tag: "v1"
     #[test]
     fn quotes_non_bare_keys_and_target_kinds() {
         let spec = CtmtBlueprintSpec::new("my kind").body(
-            TupleSpec::map()
+            ScopeSpec::new()
                 .fixed("a/b", SeatExpr::string())
                 .fixed("a.tmt", SeatExpr::int())
                 .fixed("true", SeatExpr::bool()),
@@ -1308,7 +1662,7 @@ kind_tag: "v1"
     #[test]
     fn seat_tuple_in_value_position_renders_as_valid_cotomet_tuple() {
         let spec = CtmtBlueprintSpec::new("demo").body(
-            TupleSpec::map().fixed(
+            ScopeSpec::new().fixed(
                 "opt",
                 ValueSpec::Seat(SeatExpr::tuple(
                     TupleSpec::new()
@@ -1327,22 +1681,22 @@ kind_tag: "v1"
     #[test]
     fn renders_nested_maps_as_two_space_scope_blocks_and_keeps_positional_tuples() {
         let spec = CtmtBlueprintSpec::new("shelf").use_vocab("shelf").body(
-            TupleSpec::map()
-                .fixed(
+            ScopeSpec::new()
+                .fixed_scope(
                     "book",
-                    TupleSpec::map()
+                    ScopeSpec::new()
                         .fixed("title", SeatExpr::string().optional())
                         .fixed("lang", SeatExpr::string().optional()),
                 )
-                .fixed(
+                .fixed_scope(
                     "ui",
-                    TupleSpec::map().fixed(
+                    ScopeSpec::new().fixed_scope(
                         "markers",
-                        TupleSpec::map()
+                        ScopeSpec::new()
                             .fixed("enable", SeatExpr::bool().optional())
-                            .fixed(
+                            .fixed_scope(
                                 "custom",
-                                TupleSpec::map().dynamic(
+                                ScopeSpec::new().dynamic(
                                     SeatExpr::string().optional(),
                                     SeatExpr::enum_of([
                                         EnumVariantExpr::ty("string"),
@@ -1353,10 +1707,14 @@ kind_tag: "v1"
                             ),
                     ),
                 )
-                .fixed("empty_section", TupleSpec::empty())
-                .fixed(
+                .fixed_scope("empty_section", ScopeSpec::empty())
+                .fixed_scope(
                     "a.tmt",
-                    TupleSpec::map().fixed("ok", SeatExpr::bool().optional()),
+                    ScopeSpec::new().fixed("ok", SeatExpr::bool().optional()),
+                )
+                .fixed(
+                    "value_map",
+                    TupleSpec::map().fixed("k", SeatExpr::int()),
                 )
                 .fixed(
                     "pair",
@@ -1392,6 +1750,7 @@ empty_section {}
 \"a.tmt\" {
   ok: <$bool(optional: true)>
 }
+value_map: (k: <$int>)
 pair: (<$int>, <$string>)
 mixed: (<$string>, flag: <$bool(optional: true)>)
 ";
@@ -1399,9 +1758,27 @@ mixed: (<$string>, flag: <$bool(optional: true)>)
 
         let parsed = tomet_ast_parser::parse_data_document(&rendered).expect("parses");
         let schema = extract_ctmt_blueprint_schema(&parsed).expect("extracts");
-        assert_eq!(schema.body.fixed.len(), 6);
+        let ast_schema = extract_ctmt_blueprint_schema(&to_ast(&spec)).expect("ast extracts");
+        assert_eq!(schema.body.fixed.len(), 7);
+        assert_eq!(ast_schema.body.fixed.len(), 7);
         assert_eq!(schema.body.fixed[2].0, "empty_section");
         assert_eq!(schema.body.fixed[3].0, "a.tmt");
+        assert!(matches!(
+            schema.body.fixed[0].1.schema,
+            tomet_validator_blueprint::MemberSchema::Scope(_)
+        ));
+        assert!(matches!(
+            schema.body.fixed[4].1.schema,
+            tomet_validator_blueprint::MemberSchema::Value(
+                tomet_validator_blueprint::ValueSchema::Tuple(_)
+            )
+        ));
+        assert!(matches!(
+            ast_schema.body.fixed[4].1.schema,
+            tomet_validator_blueprint::MemberSchema::Value(
+                tomet_validator_blueprint::ValueSchema::Tuple(_)
+            )
+        ));
     }
 
     #[test]
@@ -1409,9 +1786,9 @@ mixed: (<$string>, flag: <$bool(optional: true)>)
         let spec = CtmtBlueprintSpec::new("demo")
             .header_attr(HeaderAttrSpec::new(
                 "single",
-                TupleSpec::map().fixed(
+                TupleSpec::map().fixed_scope(
                     "nested",
-                    TupleSpec::map()
+                    ScopeSpec::new()
                         .fixed("a", SeatExpr::int())
                         .fixed("b", SeatExpr::string()),
                 ),
@@ -1419,9 +1796,9 @@ mixed: (<$string>, flag: <$bool(optional: true)>)
             .header_attr(HeaderAttrSpec::new(
                 "multi",
                 TupleSpec::map()
-                    .fixed(
+                    .fixed_scope(
                         "first",
-                        TupleSpec::map().fixed("x", SeatExpr::bool().optional()),
+                        ScopeSpec::new().fixed("x", SeatExpr::bool().optional()),
                     )
                     .fixed("second", SeatExpr::string()),
             ));
@@ -1447,5 +1824,247 @@ mixed: (<$string>, flag: <$bool(optional: true)>)
         let parsed = tomet_ast_parser::parse_data_document(&rendered).expect("parses");
         let errs = validate_ctmt_blueprint(&parsed, &Bindings::default());
         assert!(errs.is_empty(), "errors: {errs:?}");
+    }
+
+    #[test]
+    fn renders_and_roundtrips_recursive_type_defs_and_dynamic_scopes() {
+        let zone_pattern_list = SeatExpr::enum_of([
+            EnumVariantExpr::ty("string"),
+            EnumVariantExpr::list_of(SeatExpr::string()),
+        ])
+        .optional();
+
+        let source_seat = SeatExpr::enum_of([
+            EnumVariantExpr::constructor("catasto", "git"),
+            EnumVariantExpr::constructor("catasto", "upstream"),
+            EnumVariantExpr::constructor("catasto", "local"),
+        ]);
+
+        let spec = CtmtBlueprintSpec::new("catasto")
+            .use_vocab("catasto")
+            .type_def(
+                TypeDefSpec::value(
+                    "entry",
+                    SeatExpr::enum_of([
+                        EnumVariantExpr::constructor("catasto", "repo"),
+                        EnumVariantExpr::constructor("catasto", "git"),
+                        EnumVariantExpr::constructor("catasto", "upstream"),
+                        EnumVariantExpr::constructor("catasto", "local"),
+                        EnumVariantExpr::tuple(
+                            TupleSpec::new()
+                                .positional(source_seat)
+                                .fixed("executable", SeatExpr::bool().optional()),
+                        ),
+                    ]),
+                )
+                .comment("Single file or repository entry."),
+            )
+            .type_def(
+                TypeDefSpec::scope(
+                    "dir",
+                    ScopeSpec::new().dynamic(
+                        SeatExpr::string().optional(),
+                        SeatExpr::enum_of([
+                            EnumVariantExpr::named("entry"),
+                            EnumVariantExpr::named("dir"),
+                        ]),
+                    ),
+                )
+                .comment("Recursive directory scope."),
+            )
+            .type_def(TypeDefSpec::value(
+                "patterns",
+                SeatExpr::list_of(SeatExpr::string()),
+            ))
+            .header_attr(
+                HeaderAttrSpec::new(
+                    "upstream",
+                    TupleSpec::map().dynamic(
+                        SeatExpr::string().optional(),
+                        SeatExpr::constructor("catasto", "git"),
+                    ),
+                )
+                .comment("Named upstream git repositories."),
+            )
+            .header_attr(
+                HeaderAttrSpec::new(
+                    "zone",
+                    TupleSpec::map().dynamic(
+                        SeatExpr::string().optional(),
+                        TupleSpec::map()
+                            .fixed("require", zone_pattern_list.clone())
+                            .fixed("allow", zone_pattern_list),
+                    ),
+                )
+                .comment("Zone path matching rules."),
+            )
+            .header_attr(HeaderAttrSpec::new(
+                "ignore",
+                SeatExpr::named("patterns").optional(),
+            ))
+            .body(ScopeSpec::new().dynamic(
+                SeatExpr::string(),
+                SeatExpr::enum_of([
+                    EnumVariantExpr::named("entry"),
+                    EnumVariantExpr::named("dir"),
+                ]),
+            ));
+
+        let cfg = PrinterConfig::default();
+        let rendered_a = render(&spec, &cfg);
+        let rendered_b = render(&spec, &cfg);
+        assert_eq!(rendered_a, rendered_b, "rendering must be deterministic");
+
+        assert!(rendered_a.contains("// Single file or repository entry.\n::type(entry: <$enum("));
+        assert!(rendered_a.contains(
+            "// Recursive directory scope.\n::type(dir {\n  <$string(optional: true)>: <$enum(entry, dir)>\n})"
+        ));
+        assert!(rendered_a.contains("::type(patterns: <$list(string)>)"));
+        assert!(rendered_a.contains("::ignore(<$patterns(optional: true)>)"));
+        assert!(rendered_a.contains("<$string>: <$enum(entry, dir)>"));
+
+        // Parse rendered blueprint and verify 1-to-1 schema parity with `to_ast`.
+        let parsed_bp =
+            tomet_ast_parser::parse_data_document(&rendered_a).expect("generated blueprint parses");
+        let ast_bp = to_ast(&spec);
+
+        let schema_rendered =
+            extract_ctmt_blueprint_schema(&parsed_bp).expect("extract from rendered");
+        let schema_ast = extract_ctmt_blueprint_schema(&ast_bp).expect("extract from to_ast");
+        assert_eq!(schema_rendered.target_kind, schema_ast.target_kind);
+        assert_eq!(schema_rendered.types.len(), 3);
+        assert_eq!(schema_rendered.types.len(), schema_ast.types.len());
+        assert!(matches!(
+            schema_rendered.types.get("dir"),
+            Some(tomet_validator_blueprint::MemberSchema::Scope(_))
+        ));
+        assert!(matches!(
+            schema_ast.types.get("dir"),
+            Some(tomet_validator_blueprint::MemberSchema::Scope(_))
+        ));
+        assert_eq!(
+            schema_rendered.header_attrs.len(),
+            schema_ast.header_attrs.len()
+        );
+
+        // Self-check against catasto vocabulary.
+        let vocab = catasto_vocab();
+        let bp_bindings = Bindings::for_document(&parsed_bp, [vocab.clone()]);
+        let bp_errs = validate_ctmt_blueprint(&parsed_bp, &bp_bindings);
+        assert!(bp_errs.is_empty(), "blueprint errors: {bp_errs:?}\n{rendered_a}");
+
+        // Validate nested recursive manifest against both rendered and AST blueprints.
+        let valid_manifest = tomet_ast_parser::parse_data_document(
+            r#"::kind(catasto)
+::use(catasto)
+::upstream(
+  commonfiles: catasto.git("https://github.com/tomet-lang/commonfiles.git", rev: main)
+)
+::zone(
+  core: (require: "crates/*", allow: ("crates/*", "tests/*"))
+)
+::ignore(("target/*", "*.tmp"))
+
+".editorconfig": catasto.upstream(commonfiles, path: ".editorconfig")
+bin {
+  deploy: (catasto.upstream(commonfiles, path: "bin/deploy"), executable: true)
+  nested {
+    deep {
+      script: catasto.local("scripts/run.sh")
+    }
+    empty {}
+  }
+}
+"#,
+        )
+        .expect("valid manifest parses");
+        let valid_bindings = Bindings::for_document(&valid_manifest, [vocab.clone()]);
+        assert!(
+            validate_ctmt_against_blueprint(&valid_manifest, &parsed_bp, &valid_bindings)
+                .is_empty()
+        );
+        assert!(
+            validate_ctmt_against_blueprint(&valid_manifest, &ast_bp, &valid_bindings).is_empty()
+        );
+
+        let invalid_manifest = tomet_ast_parser::parse_data_document(
+            r#"::kind(catasto)
+::use(catasto)
+
+bin {
+  nested {
+    bad: 12345
+  }
+}
+"#,
+        )
+        .expect("invalid manifest parses");
+        let invalid_bindings = Bindings::for_document(&invalid_manifest, [vocab]);
+        let errs = validate_ctmt_against_blueprint(&invalid_manifest, &parsed_bp, &invalid_bindings);
+        assert_eq!(errs.len(), 1, "expected 1 error, got: {errs:?}");
+    }
+
+    #[test]
+    fn renders_and_roundtrips_dynamic_scope_blocks() {
+        let spec = CtmtBlueprintSpec::new("plugins")
+            .type_def(TypeDefSpec::value(
+                "item",
+                SeatExpr::list_of(SeatExpr::string()),
+            ))
+            .body(
+                ScopeSpec::new().dynamic_scope(
+                    SeatExpr::string(),
+                    ScopeSpec::new()
+                        .fixed("enable", SeatExpr::bool())
+                        .fixed("tags", SeatExpr::named("item").optional()),
+                ),
+            );
+
+        let rendered = render(&spec, &PrinterConfig::default());
+        assert_eq!(
+            rendered,
+            "\
+::kind(blueprint)
+::blueprint(plugins)
+::type(item: <$list(string)>)
+
+<$string> {
+  enable: <$bool>
+  tags: <$item(optional: true)>
+}
+"
+        );
+
+        let parsed = tomet_ast_parser::parse_data_document(&rendered).expect("parses");
+        let ast = to_ast(&spec);
+
+        assert!(validate_ctmt_blueprint(&parsed, &Bindings::default()).is_empty());
+        assert!(validate_ctmt_blueprint(&ast, &Bindings::default()).is_empty());
+
+        let schema_rendered = extract_ctmt_blueprint_schema(&parsed).expect("extracts");
+        let schema_ast = extract_ctmt_blueprint_schema(&ast).expect("ast extracts");
+        assert!(matches!(
+            schema_rendered.body.dynamic,
+            Some((_, tomet_validator_blueprint::MemberSchema::Scope(_)))
+        ));
+        assert!(matches!(
+            schema_ast.body.dynamic,
+            Some((_, tomet_validator_blueprint::MemberSchema::Scope(_)))
+        ));
+
+        let valid = tomet_ast_parser::parse_data_document(
+            r#"::kind(plugins)
+
+search {
+  enable: true
+  tags: ("fulltext", "index")
+}
+"#,
+        )
+        .expect("valid parses");
+        assert!(
+            validate_ctmt_against_blueprint(&valid, &parsed, &Bindings::default()).is_empty()
+        );
+        assert!(validate_ctmt_against_blueprint(&valid, &ast, &Bindings::default()).is_empty());
     }
 }

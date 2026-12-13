@@ -47,13 +47,17 @@ fn key_path_segments(elems: &[tomet_cst::SyntaxElement]) -> Option<Vec<String>> 
                 | K::AUTO_KW => return Some(vec![t.text().to_string()]),
                 _ => {}
             },
-            tomet_cst::SyntaxElement::Node(n) => {
+            tomet_cst::SyntaxElement::Node(n) if n.kind() == K::SLOT => {
                 let text = n.text().to_string();
                 return (!text.is_empty()).then(|| vec![text]);
             }
+            _ => {}
         }
     }
-    if elems.iter().any(|e| e.kind() == K::SLOT) {
+    if elems
+        .iter()
+        .any(|e| matches!(e.kind(), K::SLOT | K::DOT | K::STRING_LITERAL))
+    {
         let mut segs = Vec::new();
         let mut expect_dot = false;
         for elem in elems {
@@ -71,6 +75,10 @@ fn key_path_segments(elems: &[tomet_cst::SyntaxElement]) -> Option<Vec<String>> 
                         return None;
                     }
                     segs.push(text);
+                    expect_dot = true;
+                }
+                tomet_cst::SyntaxElement::Token(t) if t.kind() == K::STRING_LITERAL => {
+                    segs.push(unquote_key(t.text())?);
                     expect_dot = true;
                 }
                 tomet_cst::SyntaxElement::Token(t) if t.kind() == K::IDENT => {
@@ -507,6 +515,9 @@ mod tests {
             "= H { true.a: 1, true: 2 }\n",
             "= H ::meta(a.b: 1, a: 2)\n",
             "= H ::meta(a: 1, a.b: 2)\n",
+            "= H { \"a\".\"b\": 1, \"a\": 2 }\n",
+            "= H { \"a\".\"b\": 1, a { b: 2 } }\n",
+            "= H { \"a/\" { \"b.c\": 1 }, \"a/\".\"b.c\": 2 }\n",
         ] {
             let groups = parse_heading_groups(rejected);
             assert!(
@@ -528,6 +539,9 @@ mod tests {
             "= H ::meta(\"a.b\": 1, a: 2)\n",
             "= H ::meta(1.0: 1, a: 2)\n",
             "= H ::meta(<$ns.type> { a: 1 }, <$float(1.5)>.b: 2)\n",
+            "= H { \"path/\".\"path/\".\"file.ext\": 1, \"path/\".\"other\": 2 }\n",
+            "= H { \"a.b\".\"c\": 1, a.b: 2 }\n",
+            "= H { \"a\".\"b\" { c: 1 }, a.b.d: 2 }\n",
         ] {
             let groups = parse_heading_groups(valid);
             assert!(

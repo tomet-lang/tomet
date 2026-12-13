@@ -171,6 +171,10 @@
           "named": true
         },
         {
+          "type": "quoted_key",
+          "named": true
+        },
+        {
           "type": "type_slot",
           "named": true
         }

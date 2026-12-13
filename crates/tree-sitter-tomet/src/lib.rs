@@ -1706,6 +1706,11 @@ mod tests {
             "::type(<$string>.sub { y: 2 })\n",
             "::type(<$ns.type> { a: 1 })\n",
             "::type(a.<$string>.enable: <$bool>)\n",
+            "::type(\"path/\".\"path/\".\"file.ext\": value)\n",
+            "::type(\"a\".\"b\" { \"c\": 1 })\n",
+            "::type(a.\"b.c\".d: 1)\n",
+            "::type(\"a/\".<$string>.x: <$bool>)\n",
+            "@card(){ \"a\".\"b\": 1, a.\"b.c\" { d: 2 } }\n",
         ] {
             let tree = parse(src);
             assert!(
