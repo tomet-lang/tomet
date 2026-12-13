@@ -51,7 +51,10 @@ pub mod de;
 pub mod error;
 pub mod ser;
 
-pub use cotomet_print::{print_scope, print_value};
+pub use cotomet_print::{
+    MultilineComma, PrintOptions, TupleLayout, TupleLayoutMode, print_scope,
+    print_scope_with_options, print_value, print_value_with_options,
+};
 pub use de::{from_member, from_scope, from_value};
 pub use error::{Error, Result, Segment};
 pub use ser::to_value;
@@ -84,12 +87,23 @@ pub fn from_str_with_header<T: for<'de> serde::Deserialize<'de>>(
 /// a root keyed-only map (and its non-empty nested maps) is projected into [`Scope`] blocks
 /// for idiomatic `.ctmt` output, while empty maps stay `key: ()` and sequences/scalars stay inline.
 pub fn to_string<T: serde::Serialize + ?Sized>(value: &T) -> Result<String> {
+    to_string_with_options(value, &PrintOptions::default())
+}
+
+/// Render `T` into cotomet data text via Serde using `options`.
+pub fn to_string_with_options<T: serde::Serialize + ?Sized>(
+    value: &T,
+    options: &PrintOptions,
+) -> Result<String> {
     let v = ser::to_value(value)?;
     match v {
         Value::Tuple(tuple) if tuple.has_no_items() => {
-            Ok(cotomet_print::print_scope(&tuple_to_scope(tuple)))
+            Ok(cotomet_print::print_scope_with_options(
+                &tuple_to_scope(tuple),
+                options,
+            ))
         }
-        other => Ok(cotomet_print::print_value(&other)),
+        other => Ok(cotomet_print::print_value_with_options(&other, 0, options)),
     }
 }
 
@@ -709,9 +723,15 @@ ui.hero_chips: (status, updated)
         let in_list = vec![map];
         let list_text = to_string(&in_list).unwrap();
         assert!(list_text.contains("\"a.tmt\": one"), "{list_text}");
-        assert!(list_text.starts_with("(("), "{list_text}");
+        assert!(list_text.starts_with("(\n  ("), "{list_text}");
         assert_eq!(
             from_str::<Vec<BTreeMap<String, String>>>(&list_text).unwrap(),
+            in_list
+        );
+        let compact_list = to_string_with_options(&in_list, &PrintOptions::compact()).unwrap();
+        assert!(compact_list.starts_with("(("), "{compact_list}");
+        assert_eq!(
+            from_str::<Vec<BTreeMap<String, String>>>(&compact_list).unwrap(),
             in_list
         );
     }
@@ -870,7 +890,11 @@ ui {
       }
     }
   }
-  hero_chips: ((field: status, label: Status, format: none), (field: updated, label: none, format: YYYY-MM-DD), (field: author, label: Author, format: none))
+  hero_chips: (
+    (field: status, label: Status, format: none)
+    (field: updated, label: none, format: YYYY-MM-DD)
+    (field: author, label: Author, format: none)
+  )
 }"
         );
         let round_tripped: ShelfConfig = from_str(&printed).unwrap();
@@ -1429,7 +1453,11 @@ ui {
       star: Emoji(★)
     }
   }
-  hero_chips: ((field: status, label: Status, format: none), (field: updated, label: none, format: YYYY-MM-DD), (field: author, label: Author, format: none))
+  hero_chips: (
+    (field: status, label: Status, format: none)
+    (field: updated, label: none, format: YYYY-MM-DD)
+    (field: author, label: Author, format: none)
+  )
 }"
         );
         let round_tripped: ShelfConfig = from_str(&printed).unwrap();

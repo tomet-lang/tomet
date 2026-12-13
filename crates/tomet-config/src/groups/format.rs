@@ -7,7 +7,7 @@ use tomet_scalar::Scalar;
 use tomet_spec_derive::Config;
 use tomet_style::{
     BracketSpacing, ClosingParens, ColonSpacing, ContentLayout, FenceLines, GroupOrder,
-    MultilineComma, ParagraphSeparator, SectionTitleStyle,
+    MultilineComma, ParagraphSeparator, SectionTitleStyle, TupleLayout, TupleLayoutMode,
 };
 use tomet_tree::ValueExt;
 
@@ -61,6 +61,13 @@ fn parse_fence_lines(value: &Value) -> Option<FenceLines> {
 
 fn parse_multiline_comma(value: &Value) -> Option<MultilineComma> {
     MultilineComma::from_name(value.as_str()?)
+}
+
+fn parse_tuple_layout(value: &Value) -> Option<TupleLayoutMode> {
+    match value {
+        Value::Scalar(Scalar::Auto) => Some(TupleLayoutMode::Auto),
+        _ => TupleLayoutMode::from_name(value.as_str()?),
+    }
 }
 
 fn parse_closing_parens(value: &Value) -> Option<ClosingParens> {
@@ -208,6 +215,31 @@ pub struct FormatConfig {
     )]
     pub tuple_multiline_comma: Option<MultilineComma>,
 
+    /// How `(...)` tuples are laid out across lines: `inline`, `always`, or `auto`
+    /// ([`TupleLayoutMode`]). Unset, the formatter leaves single-line tuples as written and
+    /// `cotomet-print` uses [`TupleLayout::auto()`].
+    #[config(
+        key = "tuple.layout",
+        type = "string",
+        parse_with = "parse_tuple_layout"
+    )]
+    pub tuple_layout: Option<TupleLayoutMode>,
+
+    /// Maximum display column width before `tuple.layout: auto` expands a tuple onto multiple
+    /// lines (default `80`).
+    #[config(key = "tuple.max_width", default = 80)]
+    pub tuple_max_width: Option<usize>,
+
+    /// Whether `tuple.layout: auto` expands a tuple containing nested tuples or scopes
+    /// regardless of line width (default `true`).
+    #[config(key = "tuple.expand_nested", type = "bool", default = true)]
+    pub tuple_expand_nested: Option<bool>,
+
+    /// Whether `Constructor(...)` and `@elem(...)` arguments also follow `tuple.layout`
+    /// (default `false`).
+    #[config(key = "tuple.expand_calls", type = "bool", default = false)]
+    pub tuple_expand_calls: Option<bool>,
+
     /// How the title of a section is written: `bracketed` (`===[ title ]`) or `bare` (`=== title`) ([`SectionTitleStyle`]).
     /// Unset, the formatter leaves each section as written, and the printer writes `bracketed`.
     #[config(
@@ -327,6 +359,14 @@ impl FormatConfig {
         self.tuple_max_key_width.unwrap_or(20)
     }
 
+    /// Resolved [`TupleLayout`] combining `tuple.layout`, `tuple.max_width`, and
+    /// `tuple.expand_nested`. Returns `None` when `tuple.layout` is unset.
+    pub fn resolved_tuple_layout(&self) -> Option<TupleLayout> {
+        self.tuple_layout.map(|mode| {
+            TupleLayout::from_mode(mode, self.tuple_max_width, self.tuple_expand_nested)
+        })
+    }
+
     /// Configuration for a specific element name (e.g. "link", "table", "callout", or custom).
     pub fn element(&self, name: &str) -> Option<&ElementConfig> {
         self.elements.get(name)
@@ -405,5 +445,52 @@ impl FormatConfig {
             return Some(a);
         }
         self.table_align.as_deref()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::load_config_from_str;
+
+    #[test]
+    fn parses_tuple_layout_settings_and_resolves_auto_fields() {
+        let cfg = load_config_from_str(
+            "::format(\n  tuple {\n    layout: auto\n    max_width: 60\n    expand_nested: false\n    expand_calls: true\n  }\n)\n",
+        )
+        .unwrap();
+        assert_eq!(cfg.format.tuple_layout, Some(TupleLayoutMode::Auto));
+        assert_eq!(cfg.format.tuple_expand_calls, Some(true));
+        assert_eq!(
+            cfg.format.resolved_tuple_layout(),
+            Some(TupleLayout::Auto {
+                max_width: 60,
+                expand_nested: false,
+            })
+        );
+
+        let default_auto = load_config_from_str("::format(tuple.layout: auto)\n").unwrap();
+        assert_eq!(
+            default_auto.format.resolved_tuple_layout(),
+            Some(TupleLayout::Auto {
+                max_width: TupleLayout::DEFAULT_MAX_WIDTH,
+                expand_nested: true,
+            })
+        );
+
+        let always = load_config_from_str("::format(tuple.layout: always)\n").unwrap();
+        assert_eq!(
+            always.format.resolved_tuple_layout(),
+            Some(TupleLayout::Always)
+        );
+
+        let inline = load_config_from_str("::format(tuple.layout: inline)\n").unwrap();
+        assert_eq!(
+            inline.format.resolved_tuple_layout(),
+            Some(TupleLayout::Inline)
+        );
+
+        let unset = load_config_from_str("").unwrap();
+        assert_eq!(unset.format.resolved_tuple_layout(), None);
     }
 }

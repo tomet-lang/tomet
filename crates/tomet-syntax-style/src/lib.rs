@@ -13,6 +13,7 @@
 //! - [`BracketSpacing`] and [`ColonSpacing`]: the spaces inside a section heading's brackets and after the
 //!   colon of an element's lone `target` argument.
 //! - [`GroupLayout`]: how the entries of a `(...)` group are laid out over lines.
+//! - [`TupleLayout`]: whether a `(...)` tuple is kept inline or expanded onto multiple lines.
 //! - [`MultilineComma`]: how commas are written on the entries of a multi-line `(...)` group.
 //! - [`ClosingParens`]: how consecutive standalone closing `)` lines of nested `(...)` groups are collapsed.
 //! - [`ContentLayout`]: how content that runs over several lines is laid out between its brackets.
@@ -28,6 +29,7 @@ mod group_order;
 mod section;
 mod separator;
 mod spacing;
+mod tuple_layout;
 
 pub use align::ValueAlignment;
 pub use closing_parens::ClosingParens;
@@ -39,3 +41,4 @@ pub use group_order::GroupOrder;
 pub use section::SectionTitleStyle;
 pub use separator::{ParagraphSeparator, stands_like_a_paragraph};
 pub use spacing::{BracketSpacing, ColonSpacing};
+pub use tuple_layout::{TupleLayout, TupleLayoutMode};

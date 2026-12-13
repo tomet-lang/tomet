@@ -27,11 +27,14 @@
 //!   `{$ var... }` expressions in `.ctmt` files.
 
 pub use cotomet_print as print;
-pub use cotomet_print::{print_scope, print_value};
+pub use cotomet_print::{
+    MultilineComma, PrintOptions, TupleLayout, TupleLayoutMode, print_scope,
+    print_scope_with_options, print_value, print_value_with_options,
+};
 #[cfg(feature = "serde")]
 pub use serde_cotomet::{
     Error as SerdeError, Value as SerdeValue, from_member, from_scope, from_str,
-    from_str_with_header, from_value, to_string, to_value,
+    from_str_with_header, from_value, to_string, to_string_with_options, to_value,
 };
 pub use tomet_ast::cotomet::{
     Bindings, Document, Member, NotData, NotDataReason, Scope, Tuple, Value,

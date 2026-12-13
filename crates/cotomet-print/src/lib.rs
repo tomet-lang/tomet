@@ -20,108 +20,232 @@
 //!
 //! =[ Key Functions ]
 //!
-//! - [`print_scope`]: Render a root [`Scope`] as top-level cotomet document lines.
-//! - [`print_bindings`]: Render [`Bindings`] as indented scope lines.
-//! - [`print_scope_entry`]: Render a single `(key, Member)` entry in scope syntax with leading indentation.
-//! - [`print_scope_block`]: Render a `name { ... }` scope block relative to its opening line.
-//! - [`print_value`]: Render a closed [`Value`] in inline form (`(...)`, scalar, call, element).
+//! - [`print_scope`] / [`print_scope_with_options`]: Render a root [`Scope`] as top-level cotomet document lines.
+//! - [`print_bindings`] / [`print_bindings_with_options`]: Render [`Bindings`] as indented scope lines.
+//! - [`print_scope_entry`] / [`print_scope_entry_with_options`]: Render a single `(key, Member)` entry in scope syntax with leading indentation.
+//! - [`print_scope_block`] / [`print_scope_block_with_options`]: Render a `name { ... }` scope block relative to its opening line.
+//! - [`print_value`] / [`print_value_with_options`]: Render a closed [`Value`] (`(...)`, scalar, call, element).
 
 use std::fmt::Write as _;
 
 use tomet_ast::cotomet::{Bindings, Member, Scope, Tuple, Value};
 use tomet_spelling::{write_key, write_scalar, write_scope_head};
+pub use tomet_style::{MultilineComma, TupleLayout, TupleLayoutMode};
 
-/// Render a root [`Scope`] into top-level cotomet document text (no enclosing braces).
+/// Configuration options controlling how `cotomet-print` renders scopes and values.
+///
+/// [`PrintOptions::default()`] uses [`TupleLayout::auto()`] (`max_width = 80`,
+/// `expand_nested = true`), `MultilineComma::Never`, `indent_width = 2`, and
+/// `expand_calls = false` so flat short tuples stay inline while nested or wide
+/// tuples expand cleanly onto multiple lines. Use [`PrintOptions::compact()`] to force
+/// single-line inline tuples everywhere.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PrintOptions {
+    /// How `(...)` tuples are laid out across lines.
+    pub tuple_layout: TupleLayout,
+    /// Comma style for entries inside a multi-line `(...)` tuple.
+    pub multiline_comma: MultilineComma,
+    /// Number of spaces per indentation level.
+    pub indent_width: usize,
+    /// Whether `Constructor(...)` and `@elem(...)` arguments also follow `tuple_layout`.
+    pub expand_calls: bool,
+}
+
+impl Default for PrintOptions {
+    fn default() -> Self {
+        Self {
+            tuple_layout: TupleLayout::auto(),
+            multiline_comma: MultilineComma::Never,
+            indent_width: 2,
+            expand_calls: false,
+        }
+    }
+}
+
+impl PrintOptions {
+    /// Compact preset that keeps all tuples on a single line ([`TupleLayout::Inline`]).
+    pub const fn compact() -> Self {
+        Self {
+            tuple_layout: TupleLayout::Inline,
+            multiline_comma: MultilineComma::Never,
+            indent_width: 2,
+            expand_calls: false,
+        }
+    }
+
+    /// Set the tuple layout policy.
+    pub const fn with_tuple_layout(mut self, tuple_layout: TupleLayout) -> Self {
+        self.tuple_layout = tuple_layout;
+        self
+    }
+
+    /// Set the comma style for multi-line tuples.
+    pub const fn with_multiline_comma(mut self, multiline_comma: MultilineComma) -> Self {
+        self.multiline_comma = multiline_comma;
+        self
+    }
+
+    /// Set the number of spaces per indentation level.
+    pub const fn with_indent_width(mut self, indent_width: usize) -> Self {
+        self.indent_width = indent_width;
+        self
+    }
+
+    /// Set whether `Constructor(...)` and `@elem(...)` arguments follow `tuple_layout`.
+    pub const fn with_expand_calls(mut self, expand_calls: bool) -> Self {
+        self.expand_calls = expand_calls;
+        self
+    }
+}
+
+/// Render a root [`Scope`] into top-level cotomet document text (no enclosing braces)
+/// using [`PrintOptions::default()`].
 ///
 /// An empty [`Scope`] produces `""`. Each binding is emitted on its own line:
 /// [`Member::Scope`] as a 2-space indented `name { ... }` block (or `name {}`),
 /// and [`Member::Value`] as `key: <value>`.
 pub fn print_scope(scope: &Scope) -> String {
+    print_scope_with_options(scope, &PrintOptions::default())
+}
+
+/// Render a root [`Scope`] into top-level cotomet document text using `options`.
+pub fn print_scope_with_options(scope: &Scope, options: &PrintOptions) -> String {
     let mut out = String::new();
-    write_bindings(scope.bindings(), 0, &mut out);
+    write_bindings(scope.bindings(), 0, options, &mut out);
     out
 }
 
-/// Render [`Bindings`] as scope lines at indentation depth `indent` (2 spaces per level).
+/// Render [`Bindings`] as scope lines at indentation depth `indent` (2 spaces per level)
+/// using [`PrintOptions::default()`].
 ///
 /// [`Member::Scope`] entries render as `name { ... }` blocks recursively;
-/// [`Member::Value`] entries render inline as `key: <value>`.
+/// [`Member::Value`] entries render as `key: <value>`.
 pub fn print_bindings(bindings: &Bindings, indent: usize) -> String {
+    print_bindings_with_options(bindings, indent, &PrintOptions::default())
+}
+
+/// Render [`Bindings`] as scope lines at indentation depth `indent` using `options`.
+pub fn print_bindings_with_options(
+    bindings: &Bindings,
+    indent: usize,
+    options: &PrintOptions,
+) -> String {
     let mut out = String::new();
-    write_bindings(bindings, indent, &mut out);
+    write_bindings(bindings, indent, options, &mut out);
     out
 }
 
 /// Render a single `(key, member)` entry in a scope context at indentation depth `indent`
-/// (including `2 * indent` leading spaces on the first line).
+/// (including leading indentation on the first line) using [`PrintOptions::default()`].
 ///
 /// [`Member::Scope`] renders as `<indent>name { ... }` (or `<indent>name {}`);
-/// [`Member::Value`] renders as `<indent>key: <inline_value>`.
+/// [`Member::Value`] renders as `<indent>key: <value>`.
 pub fn print_scope_entry(key: &str, member: &Member, indent: usize) -> String {
+    print_scope_entry_with_options(key, member, indent, &PrintOptions::default())
+}
+
+/// Render a single `(key, member)` entry in a scope context at indentation depth `indent`
+/// using `options`.
+pub fn print_scope_entry_with_options(
+    key: &str,
+    member: &Member,
+    indent: usize,
+    options: &PrintOptions,
+) -> String {
     let mut out = String::new();
-    write_scope_entry(key, member, indent, &mut out);
+    write_scope_entry(key, member, indent, options, &mut out);
     out
 }
 
-/// Render a `name { ... }` scope block at `indent` relative to the enclosing line.
+/// Render a `name { ... }` scope block at `indent` relative to the enclosing line
+/// using [`PrintOptions::default()`].
 ///
 /// The opening `name {` has no leading indentation, interior entries are indented
 /// by `indent + 1`, and the closing `}` is indented by `indent`. An empty `scope`
 /// renders as `name {}`.
 pub fn print_scope_block(name: &str, scope: &Scope, indent: usize) -> String {
+    print_scope_block_with_options(name, scope, indent, &PrintOptions::default())
+}
+
+/// Render a `name { ... }` scope block at `indent` relative to the enclosing line
+/// using `options`.
+pub fn print_scope_block_with_options(
+    name: &str,
+    scope: &Scope,
+    indent: usize,
+    options: &PrintOptions,
+) -> String {
     let mut out = String::new();
-    write_scope_block(name, scope, indent, &mut out);
+    write_scope_block(name, scope, indent, options, &mut out);
     out
 }
 
-/// Render a closed [`Value`] into cotomet data text.
+/// Render a closed [`Value`] into cotomet data text using [`PrintOptions::default()`].
 ///
 /// Tuples render as `( ... )` (with `()` for an empty tuple), scalars via
 /// [`tomet_spelling::write_scalar`], constructors as `name( ... )`, and embedded elements
 /// as `@name` or `@name( ... )`.
 pub fn print_value(value: &Value) -> String {
+    print_value_with_options(value, 0, &PrintOptions::default())
+}
+
+/// Render a closed [`Value`] into cotomet data text at indentation depth `indent`
+/// using `options`.
+pub fn print_value_with_options(value: &Value, indent: usize, options: &PrintOptions) -> String {
     let mut out = String::new();
-    write_inline_value(value, &mut out);
+    write_value(value, indent, options, &mut out);
     out
 }
 
-fn push_indent(indent: usize, out: &mut String) {
-    for _ in 0..indent {
-        out.push_str("  ");
+fn push_indent(indent: usize, indent_width: usize, out: &mut String) {
+    for _ in 0..(indent * indent_width) {
+        out.push(' ');
     }
 }
 
-fn write_bindings(bindings: &Bindings, indent: usize, out: &mut String) {
+fn write_bindings(bindings: &Bindings, indent: usize, options: &PrintOptions, out: &mut String) {
     for (i, (name, member)) in bindings.entries().enumerate() {
         if i > 0 {
             out.push('\n');
         }
-        write_scope_entry(name, member, indent, out);
+        write_scope_entry(name, member, indent, options, out);
     }
 }
 
-fn write_scope_entry(key: &str, member: &Member, indent: usize, out: &mut String) {
-    push_indent(indent, out);
+fn write_scope_entry(
+    key: &str,
+    member: &Member,
+    indent: usize,
+    options: &PrintOptions,
+    out: &mut String,
+) {
+    push_indent(indent, options.indent_width, out);
     match member {
-        Member::Scope(scope) => write_scope_block(key, scope, indent, out),
+        Member::Scope(scope) => write_scope_block(key, scope, indent, options, out),
         Member::Value(value) => {
             write_key(key, out);
             out.push_str(": ");
-            write_inline_value(value, out);
+            write_value(value, indent, options, out);
         }
     }
 }
 
-fn write_scope_block(name: &str, scope: &Scope, indent: usize, out: &mut String) {
+fn write_scope_block(
+    name: &str,
+    scope: &Scope,
+    indent: usize,
+    options: &PrintOptions,
+    out: &mut String,
+) {
     write_scope_head(name, out);
     if scope.is_empty() {
         out.push_str(" {}");
         return;
     }
     out.push_str(" {\n");
-    write_bindings(scope.bindings(), indent + 1, out);
+    write_bindings(scope.bindings(), indent + 1, options, out);
     out.push('\n');
-    push_indent(indent, out);
+    push_indent(indent, options.indent_width, out);
     out.push('}');
 }
 
@@ -154,18 +278,166 @@ fn write_inline_binding(key: &str, member: &Member, out: &mut String) {
     }
 }
 
+fn write_value(value: &Value, indent: usize, options: &PrintOptions, out: &mut String) {
+    match value {
+        Value::Tuple(tuple) => write_tuple_group(tuple, indent, options, out),
+        Value::Scalar(s) => write_scalar(s, out),
+        Value::Constructor(name, args) => {
+            out.push_str(name);
+            if options.expand_calls {
+                write_tuple_group(args, indent, options, out);
+            } else {
+                out.push('(');
+                write_inline_args(args, out);
+                out.push(')');
+            }
+        }
+        Value::Element(el) => {
+            let _ = write!(out, "@{}", el.name);
+            if let Some(args) = &el.data.args {
+                if let Ok(pure_args) = Tuple::try_from(args.clone()) {
+                    if options.expand_calls {
+                        write_tuple_group(&pure_args, indent, options, out);
+                    } else {
+                        out.push('(');
+                        write_inline_args(&pure_args, out);
+                        out.push(')');
+                    }
+                } else {
+                    out.push_str("()");
+                }
+            }
+        }
+    }
+}
+
+fn write_tuple_group(tuple: &Tuple, indent: usize, options: &PrintOptions, out: &mut String) {
+    if tuple.is_empty() {
+        out.push_str("()");
+        return;
+    }
+
+    match options.tuple_layout {
+        TupleLayout::Inline => {
+            out.push('(');
+            write_inline_args(tuple, out);
+            out.push(')');
+        }
+        TupleLayout::Always => {
+            write_multiline_tuple_group(tuple, indent, options, out);
+        }
+        TupleLayout::Auto {
+            max_width,
+            expand_nested,
+        } => {
+            let has_nested = tuple_has_nested(tuple, options.expand_calls);
+            if expand_nested && has_nested {
+                write_multiline_tuple_group(tuple, indent, options, out);
+                return;
+            }
+            let mut inline = String::new();
+            inline.push('(');
+            write_inline_args(tuple, &mut inline);
+            inline.push(')');
+
+            let prefix_width = if out.is_empty() {
+                indent * options.indent_width
+            } else {
+                out.rsplit('\n')
+                    .next()
+                    .map_or(0, TupleLayout::display_width)
+            };
+            let exceeds =
+                inline.contains('\n') || prefix_width + TupleLayout::display_width(&inline) > max_width;
+            if exceeds {
+                write_multiline_tuple_group(tuple, indent, options, out);
+            } else {
+                out.push_str(&inline);
+            }
+        }
+    }
+}
+
+fn value_is_nested_container(value: &Value, expand_calls: bool) -> bool {
+    match value {
+        Value::Tuple(t) => !t.is_empty(),
+        Value::Constructor(_, args) => expand_calls && !args.is_empty(),
+        Value::Element(el) => {
+            expand_calls
+                && el
+                    .data
+                    .args
+                    .as_ref()
+                    .is_some_and(|args| !args.is_empty())
+        }
+        Value::Scalar(_) => false,
+    }
+}
+
+fn tuple_has_nested(tuple: &Tuple, expand_calls: bool) -> bool {
+    if tuple
+        .items()
+        .iter()
+        .any(|item| value_is_nested_container(item, expand_calls))
+    {
+        return true;
+    }
+    tuple.bindings().entries().any(|(_, member)| match member {
+        Member::Scope(_) => true,
+        Member::Value(v) => value_is_nested_container(v, expand_calls),
+    })
+}
+
+fn write_multiline_tuple_group(
+    tuple: &Tuple,
+    indent: usize,
+    options: &PrintOptions,
+    out: &mut String,
+) {
+    let total = tuple.items().len() + tuple.bindings().len();
+    out.push_str("(\n");
+    let mut idx = 0;
+    for item in tuple.items() {
+        push_indent(indent + 1, options.indent_width, out);
+        write_value(item, indent + 1, options, out);
+        if options.multiline_comma.trailing_for(idx, total) {
+            out.push(',');
+        }
+        out.push('\n');
+        idx += 1;
+    }
+    for (key, member) in tuple.bindings().entries() {
+        push_indent(indent + 1, options.indent_width, out);
+        match member {
+            Member::Scope(scope) => write_scope_block(key, scope, indent + 1, options, out),
+            Member::Value(value) => {
+                write_key(key, out);
+                out.push_str(": ");
+                write_value(value, indent + 1, options, out);
+            }
+        }
+        if options.multiline_comma.trailing_for(idx, total) {
+            out.push(',');
+        }
+        out.push('\n');
+        idx += 1;
+    }
+    push_indent(indent, options.indent_width, out);
+    out.push(')');
+}
+
 fn write_inline_value(value: &Value, out: &mut String) {
     match value {
         Value::Tuple(tuple) => {
             out.push('(');
-            write_args(tuple, out);
+            write_inline_args(tuple, out);
             out.push(')');
         }
         Value::Scalar(s) => write_scalar(s, out),
         Value::Constructor(name, args) => {
             out.push_str(name);
             out.push('(');
-            write_args(args, out);
+            write_inline_args(args, out);
             out.push(')');
         }
         Value::Element(el) => {
@@ -173,7 +445,7 @@ fn write_inline_value(value: &Value, out: &mut String) {
             if let Some(args) = &el.data.args {
                 out.push('(');
                 if let Ok(pure_args) = Tuple::try_from(args.clone()) {
-                    write_args(&pure_args, out);
+                    write_inline_args(&pure_args, out);
                 }
                 out.push(')');
             }
@@ -181,7 +453,7 @@ fn write_inline_value(value: &Value, out: &mut String) {
     }
 }
 
-fn write_args(tuple: &Tuple, out: &mut String) {
+fn write_inline_args(tuple: &Tuple, out: &mut String) {
     let mut first = true;
     for item in tuple.items() {
         if !first {
@@ -400,7 +672,11 @@ true: scalar-kw-key"
     #[test]
     fn print_value_preserves_nested_scopes_and_tuples() {
         let nested = tuple_map(&[("a.tmt", int(1)), ("sub", tuple_map(&[("x", int(2))]))]);
-        assert_eq!(print_value(&nested), "(\"a.tmt\": 1, sub: (x: 2))");
+        assert_eq!(print_value(&nested), "(\n  \"a.tmt\": 1\n  sub: (x: 2)\n)");
+        assert_eq!(
+            print_value_with_options(&nested, 0, &PrintOptions::compact()),
+            "(\"a.tmt\": 1, sub: (x: 2))"
+        );
         assert_eq!(print_value(&Value::Tuple(Tuple::new())), "()");
 
         let printed = print_value(&nested);
@@ -417,7 +693,11 @@ true: scalar-kw-key"
             .unwrap(),
         );
         let printed_with_scope = print_value(&with_scope);
-        assert_eq!(printed_with_scope, "(1, b { c: 2 })");
+        assert_eq!(printed_with_scope, "(\n  1\n  b {\n    c: 2\n  }\n)");
+        assert_eq!(
+            print_value_with_options(&with_scope, 0, &PrintOptions::compact()),
+            "(1, b { c: 2 })"
+        );
         assert_eq!(parse_cotomet_value(&printed_with_scope).unwrap(), with_scope);
     }
 
@@ -450,6 +730,173 @@ true: scalar-kw-key"
         assert_eq!(
             print_bindings(&body, 1),
             "  title: Guide\n  markers {\n    enable: true\n  }"
+        );
+    }
+
+    #[test]
+    fn tuple_layout_always_expands_non_empty_tuples_and_keeps_empty_inline() {
+        let doc = scope(vec![
+            ("empty", Member::Value(Value::Tuple(Tuple::new()))),
+            (
+                "tags",
+                Member::Value(Value::Tuple(Tuple::from_unnamed([text("a"), text("b")]))),
+            ),
+            (
+                "closed",
+                Member::Value(tuple_map(&[("x", int(1)), ("y", int(2))])),
+            ),
+            (
+                "with_scope",
+                Member::Value(Value::Tuple(
+                    Tuple::try_from_parts(
+                        [int(1)],
+                        [(
+                            "sub".to_string(),
+                            Member::Scope(scope(vec![("k", Member::Value(int(2)))])),
+                        )],
+                    )
+                    .unwrap(),
+                )),
+            ),
+        ]);
+
+        let opts = PrintOptions::default().with_tuple_layout(TupleLayout::Always);
+        let printed = print_scope_with_options(&doc, &opts);
+        assert_eq!(
+            printed,
+            "\
+empty: ()
+tags: (
+  a
+  b
+)
+closed: (
+  x: 1
+  y: 2
+)
+with_scope: (
+  1
+  sub {
+    k: 2
+  }
+)"
+        );
+        assert_eq!(parse_cotomet_document(&printed).unwrap().body, doc);
+    }
+
+    #[test]
+    fn tuple_layout_auto_expands_nested_and_long_lines_while_keeping_short_leaves_inline() {
+        let doc = scope(vec![
+            (
+                "tags",
+                Member::Value(Value::Tuple(Tuple::from_unnamed([text("a"), text("b")]))),
+            ),
+            (
+                "hero_chips",
+                Member::Value(Value::Tuple(Tuple::from_unnamed([
+                    Value::Tuple(
+                        Tuple::try_from_parts(
+                            [text("status")],
+                            [("label".to_string(), Member::Value(text("Status")))],
+                        )
+                        .unwrap(),
+                    ),
+                    Value::Tuple(
+                        Tuple::try_from_parts(
+                            [text("updated")],
+                            [("format".to_string(), Member::Value(text("YYYY-MM-DD")))],
+                        )
+                        .unwrap(),
+                    ),
+                ]))),
+            ),
+            (
+                "long_list",
+                Member::Value(Value::Tuple(Tuple::from_unnamed([
+                    text("alpha"),
+                    text("beta"),
+                    text("gamma"),
+                    text("delta"),
+                ]))),
+            ),
+        ]);
+
+        let opts = PrintOptions::default().with_tuple_layout(TupleLayout::Auto {
+            max_width: 35,
+            expand_nested: true,
+        });
+        let printed = print_scope_with_options(&doc, &opts);
+        assert_eq!(
+            printed,
+            "\
+tags: (a, b)
+hero_chips: (
+  (status, label: Status)
+  (updated, format: YYYY-MM-DD)
+)
+long_list: (
+  alpha
+  beta
+  gamma
+  delta
+)"
+        );
+        assert_eq!(parse_cotomet_document(&printed).unwrap().body, doc);
+
+        // With `expand_nested: false` and a wide max_width, nested tuples stay inline.
+        let wide_no_nested = PrintOptions::default().with_tuple_layout(TupleLayout::Auto {
+            max_width: 120,
+            expand_nested: false,
+        });
+        assert_eq!(
+            print_scope_with_options(&doc, &wide_no_nested),
+            print_scope_with_options(&doc, &PrintOptions::compact())
+        );
+    }
+
+    #[test]
+    fn multiline_comma_and_expand_calls_options() {
+        let call = Value::Constructor(
+            "Icon".into(),
+            Tuple::try_from_parts(
+                [text("flame")],
+                [("color".to_string(), Member::Value(text("#f97316")))],
+            )
+            .unwrap(),
+        );
+        let doc = scope(vec![("icon", Member::Value(call))]);
+
+        // Default `expand_calls = false` keeps Constructor inline even under `TupleLayout::Always`.
+        let no_calls = PrintOptions::default()
+            .with_tuple_layout(TupleLayout::Always)
+            .with_multiline_comma(MultilineComma::Always);
+        assert_eq!(
+            print_scope_with_options(&doc, &no_calls),
+            "icon: Icon(flame, color: #f97316)"
+        );
+
+        // `expand_calls = true` expands Constructor arguments and applies `multiline_comma`.
+        let with_calls = no_calls.with_expand_calls(true);
+        let printed = print_scope_with_options(&doc, &with_calls);
+        assert_eq!(
+            printed,
+            "\
+icon: Icon(
+  flame,
+  color: #f97316,
+)"
+        );
+        assert_eq!(parse_cotomet_document(&printed).unwrap().body, doc);
+
+        // `MultilineComma::Between` omits the trailing comma.
+        let between = with_calls.with_multiline_comma(MultilineComma::Between);
+        assert_eq!(
+            print_scope_with_options(&doc, &between),
+            "\
+icon: Icon(
+  flame,
+  color: #f97316
+)"
         );
     }
 }

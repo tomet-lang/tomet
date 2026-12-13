@@ -285,6 +285,7 @@ dependencies = [
  "tomet-scalar",
  "tomet-span",
  "tomet-spelling",
+ "tomet-style",
 ]
 
 [[package]]

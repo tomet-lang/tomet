@@ -58,6 +58,7 @@ pub mod reorder;
 pub mod section;
 pub mod spacing;
 pub mod table;
+pub mod tuple;
 
 #[cfg(test)]
 mod tests;
@@ -77,6 +78,7 @@ pub use reorder::format_element_group_order;
 pub use section::{format_section_blank_lines, format_section_brackets, format_section_titles};
 pub use spacing::{format_heading_brackets, format_link_targets};
 pub use table::format_tables_with_config;
+pub use tuple::format_data_tuple_layout;
 
 use tomet_config::PrinterConfig;
 

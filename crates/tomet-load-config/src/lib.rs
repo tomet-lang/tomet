@@ -157,12 +157,34 @@ pub fn load_config_from_file(path: &Path) -> Result<Config, ConfigError> {
 /// document's own declarations on top, each layer winning over the ones before
 /// it. With no vault to find there are no file layers: the document's own
 /// declarations are used, and failing that the defaults.
+///
+/// When `path` has the `.ctmt` extension, `src` is parsed as a cotomet data
+/// document so its own leading `::format(...)` declarations layer on top of the
+/// vault and folder configs.
 pub fn config_for(path: Option<&Path>, src: &str) -> Config {
+    let is_ctmt = path.is_some_and(|p| p.extension().and_then(|e| e.to_str()) == Some("ctmt"));
+    if is_ctmt {
+        return config_for_data(path, src);
+    }
     let mut layers = path
         .and_then(find_stack)
         .map(|stack| stack.layers)
         .unwrap_or_default();
     if let Ok(doc) = tomet_ast_parser::parse_document(src) {
+        let mut own = ConfigLayer::from_doc(&doc);
+        own.strip_vault_only();
+        layers.push(own);
+    }
+    Config::from_layers(&layers)
+}
+
+/// Like [`config_for`], but always parses `src` as a cotomet (`.ctmt`) document.
+pub fn config_for_data(path: Option<&Path>, src: &str) -> Config {
+    let mut layers = path
+        .and_then(find_stack)
+        .map(|stack| stack.layers)
+        .unwrap_or_default();
+    if let Ok(doc) = tomet_ast_parser::parse_data_document(src) {
         let mut own = ConfigLayer::from_doc(&doc);
         own.strip_vault_only();
         layers.push(own);
@@ -438,6 +460,29 @@ mod tests {
         assert_eq!(
             cfg.format.link_target_colon,
             Some(tomet_style::ColonSpacing::Tight)
+        );
+    }
+
+    #[test]
+    fn ctmt_own_format_declaration_layers_over_vault_config() {
+        let dir = Dir::new("ctmt_format");
+        dir.write(
+            VAULT_CONFIG_FILE,
+            "::format(tuple { layout: auto, max_width: 80, multiline_comma: always })\n",
+        );
+        let data = dir.write("shelf.ctmt", "");
+        let src = "::format(tuple { layout: auto, max_width: 40 })\n\nbook {\n  title: \"Guide\"\n}\n";
+        let cfg = config_for(Some(&data), src);
+        assert_eq!(
+            cfg.format.resolved_tuple_layout(),
+            Some(tomet_style::TupleLayout::Auto {
+                max_width: 40,
+                expand_nested: true,
+            })
+        );
+        assert_eq!(
+            cfg.format.tuple_multiline_comma,
+            Some(tomet_style::MultilineComma::Always)
         );
     }
 }

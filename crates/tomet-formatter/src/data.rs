@@ -30,7 +30,8 @@ pub fn format_data_source_with_config(src: &str, config: &PrinterConfig) -> Stri
     };
     let clean = scan(src);
     let metad = crate::meta::format_data_meta_layout(&clean, config);
-    let commad = crate::comma::format_data_multiline_commas(&metad, config);
+    let tupled = crate::tuple::format_data_tuple_layout(&metad, config);
+    let commad = crate::comma::format_data_multiline_commas(&tupled, config);
     let aligned = crate::align::format_data_map_alignment(&commad, config);
     let formatted = scan(&aligned);
     match tomet_ast_parser::parse_data_document(&formatted) {

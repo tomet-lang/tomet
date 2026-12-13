@@ -256,7 +256,7 @@ const SPECS: [Spec; 21] = [
         AttributeKind::Format,
         "format",
         Cardinality::Many,
-        Scope::Tmt,
+        Scope::Both,
         Shape::Entries,
     ),
     spec(
@@ -634,6 +634,7 @@ mod tests {
                 AttributeKind::Id,
                 AttributeKind::Version,
                 AttributeKind::Meta,
+                AttributeKind::Format,
                 AttributeKind::Blueprint,
                 AttributeKind::Macro,
                 AttributeKind::Var,
