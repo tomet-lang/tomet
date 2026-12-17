@@ -102,7 +102,11 @@ pub fn render_element(el: ElementView<'_>, config: &PrinterConfig) -> String {
         }
     }
 
-    if let Some(layout) = config.format.element_content_style(&el.name.name) {
+    // A `|` run takes the rest of its lines, so only an element standing on lines of its own can
+    // end in one; in running text it keeps its brackets.
+    if let Some(layout) = config.format.element_content_style(&el.name.name)
+        && (layout != ContentLayout::Pipe || el.placement == Placement::Block)
+    {
         let mut out = format!("@{}", el.name.name);
         out.push_str(empty_primary_group(
             el.data.args.is_some(),
@@ -112,6 +116,21 @@ pub fn render_element(el: ElementView<'_>, config: &PrinterConfig) -> String {
             out.push('(');
             out.push_str(&render_args(args, Some(&el.name.name), config));
             out.push(')');
+        }
+        if layout == ContentLayout::Pipe {
+            // What follows the content in brackets comes before a run, on the element's line.
+            if let Some(value) = &el.data.meta {
+                out.push_str(&render_element_value(value, config));
+            }
+            out.push_str(&render_id(el.id));
+            out.push_str(&render_connects(el.connects, config));
+            if let Some(content) = el.content {
+                let text = render_content_blocks(content, config);
+                let lines: Vec<&str> = text.trim_end_matches('\n').lines().collect();
+                out.push('\n');
+                out.push_str(&layout.render_element(&lines, ""));
+            }
+            return out;
         }
         if let Some(content) = el.content {
             let text = render_content_blocks(content, config);

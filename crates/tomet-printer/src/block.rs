@@ -3,7 +3,7 @@
 use tomet_ast::{Block, Element, Inline, List, Placement, Section};
 use tomet_config::PrinterConfig;
 use tomet_semantics::{ElementKind, classify_std_lenient, heading_level};
-use tomet_style::{BracketSpacing, ParagraphSeparator, stands_like_a_paragraph};
+use tomet_style::{BracketSpacing, ContentLayout, ParagraphSeparator, stands_like_a_paragraph};
 
 use crate::element::{
     render_connects, render_declaration, render_element, render_element_value, render_hole,
@@ -345,6 +345,21 @@ pub(crate) fn render_list_with_indent(
         let item_attrs = item.data.meta.as_ref();
 
         if lines.len() > 1
+            && config.format.list_multiline_style_content == Some(ContentLayout::Pipe)
+        {
+            // What follows the content in brackets comes before a run, on the item's line, and
+            // the run's later markers stand under its first.
+            let mut line = head_prefix.clone();
+            if let Some(attrs) = item_attrs {
+                line.push_str(&render_element_value(attrs, config));
+            }
+            line.push_str(&render_id(item.id.as_ref()));
+            line.push_str(&render_connects(&item.connects, config));
+            let column = line.chars().count();
+            out.push_str(&line);
+            out.push_str(&tomet_style::pipe_run(&lines, &" ".repeat(column)));
+            out.push('\n');
+        } else if lines.len() > 1
             && let Some(layout) = config.format.list_multiline_style_content
         {
             // The content stands two columns under the marker, and so does the closing bracket.

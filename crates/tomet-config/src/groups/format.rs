@@ -85,7 +85,8 @@ pub struct ElementConfig {
     pub group_order: Option<GroupOrder>,
     /// Whether a lone `target` argument has no space after colon (`target:x` vs `target: x`).
     pub no_space: Option<ColonSpacing>,
-    /// How multi-line content is laid out between brackets (`expanded`, `block`, `box`).
+    /// How multi-line content is laid out: between brackets (`expanded`, `block`, `box`) or as a
+    /// `|` run (`pipe`, for an element standing on lines of its own).
     pub content_style: Option<ContentLayout>,
     /// Table column width alignment behavior ("auto", "true", "false").
     pub table_adjust_width: Option<String>,
@@ -307,9 +308,9 @@ pub struct FormatConfig {
     )]
     pub link_target_colon: Option<ColonSpacing>,
 
-    /// How the content of a `@callout` is laid out between its brackets: `expanded`, `block` or
-    /// `box` ([`ContentLayout`]). Unset, or any other value, the printer writes it as it writes the
-    /// content of any element.
+    /// How the content of a `@callout` is laid out: between its brackets, `expanded`, `block` or
+    /// `box`, or as a `|` run, `pipe` ([`ContentLayout`]). Unset, or any other value, the printer
+    /// writes it as it writes the content of any element.
     #[config(
         key = "element.callout.style.content",
         type = "string",
@@ -317,9 +318,9 @@ pub struct FormatConfig {
     )]
     pub callout_content_style: Option<ContentLayout>,
 
-    /// How the content of a list item that runs over several lines is laid out between its
-    /// brackets: `expanded`, `block` or `box` ([`ContentLayout`]). Unset, or any other value, the
-    /// printer writes the content after the marker as it is.
+    /// How the content of a list item that runs over several lines is laid out: between its
+    /// brackets, `expanded`, `block` or `box`, or as a `|` run, `pipe` ([`ContentLayout`]). Unset,
+    /// or any other value, the printer writes the content after the marker as it is.
     #[config(
         key = "list.multiline.style.content",
         type = "string",

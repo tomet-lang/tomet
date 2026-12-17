@@ -1102,3 +1102,47 @@ fn an_element_in_a_value_slot_keeps_its_id() {
         "@x(1)[c]{k: 1}#(i1)"
     );
 }
+
+fn pipe_config() -> PrinterConfig {
+    let mut cfg = PrinterConfig::default();
+    cfg.format.elements.insert(
+        "event".to_string(),
+        tomet_config::ElementConfig {
+            content_style: Some(ContentLayout::Pipe),
+            ..Default::default()
+        },
+    );
+    cfg.format.list_multiline_style_content = Some(ContentLayout::Pipe);
+    cfg
+}
+
+/// Prints what `src` parses to with `cfg`, checks that it is `src` again, and that it reads back
+/// as the same document.
+fn assert_prints_as_written(src: &str, cfg: &PrinterConfig) {
+    let doc = tomet_ast_parser::parse_document(src).unwrap();
+    let printed = document_to_tmt_with_config(&doc, cfg);
+    assert_eq!(printed, src);
+    let again = tomet_ast_parser::parse_document(&printed).unwrap();
+    assert_eq!(document_to_tmt_with_config(&again, cfg), printed);
+}
+
+#[test]
+fn a_piped_element_writes_its_groups_on_its_line_and_its_content_as_a_run() {
+    assert_prints_as_written(
+        "@event(title: Wake){ k: 1 }#(wake)::linked(other)\n| Take the train.\n|\n| Bring an umbrella.\n",
+        &pipe_config(),
+    );
+}
+
+#[test]
+fn a_piped_element_in_running_text_keeps_its_brackets() {
+    let doc = tomet_ast_parser::parse_document("Before @event[one\ntwo] after.\n").unwrap();
+    let printed = document_to_tmt_with_config(&doc, &pipe_config());
+    assert!(printed.contains("@event[one\ntwo]"), "{printed}");
+}
+
+#[test]
+fn a_piped_list_item_writes_its_run_after_its_groups() {
+    assert_prints_as_written("- | one\n  | two\n", &pipe_config());
+    assert_prints_as_written("- { k: 1 }#(i)| one\n              | two\n", &pipe_config());
+}

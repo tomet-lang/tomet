@@ -1,14 +1,14 @@
 //! How the content of an element or an item that runs over several lines is laid out.
 
-/// How the content of an element or an item that runs over several lines is laid out between its
-/// brackets. Every layout reads back as the same document.
+/// How the content of an element or an item that runs over several lines is laid out: between its
+/// brackets, or without them as a `|` run. Every layout reads back as the same document.
 ///
 /// The content `one`, `two`, with the content padded by `  ` and the closing bracket not:
 ///
 /// ```text
-/// Expanded    Block      Box
-/// [           [ one      [ one
-///   one         two        two ]
+/// Expanded    Block      Box        Pipe
+/// [           [ one      [ one      | one
+///   one         two        two ]    | two
 ///   two       ]
 /// ]
 /// ```
@@ -20,14 +20,20 @@ pub enum ContentLayout {
     Block,
     /// The first line of content after `[ `, the others under it, and ` ]` closing the last.
     Box,
+    /// No brackets: a `|` run ([`pipe_run`](crate::pipe_run)), each line after a `| ` marker in
+    /// the column the opening bracket would stand in. A run takes the rest of its last line, so
+    /// whatever its owner writes after its content (`{...}`, `#(id)`, a connect) is written before
+    /// it instead.
+    Pipe,
 }
 
 impl ContentLayout {
     /// Every layout, in the order they are listed to people.
-    pub const ALL: [ContentLayout; 3] = [
+    pub const ALL: [ContentLayout; 4] = [
         ContentLayout::Expanded,
         ContentLayout::Block,
         ContentLayout::Box,
+        ContentLayout::Pipe,
     ];
 
     /// The name a setting writes it by.
@@ -36,6 +42,7 @@ impl ContentLayout {
             ContentLayout::Expanded => "expanded",
             ContentLayout::Block => "block",
             ContentLayout::Box => "box",
+            ContentLayout::Pipe => "pipe",
         }
     }
 
@@ -51,11 +58,17 @@ impl ContentLayout {
     /// so `close` does not apply to it. Content of no line or of one line is written `[ ]` and
     /// `[ one ]` by `Block` and `Box`.
     ///
+    /// `Pipe` writes the `|` run instead, its later markers two columns left of `pad` -- under the
+    /// first marker, which stands where the opening bracket would -- and `close` does not apply.
+    ///
     /// For the common layouts, prefer [`render_element`](Self::render_element) or
     /// [`render_item`](Self::render_item).
     pub fn render<S: AsRef<str>>(self, lines: &[S], pad: &str, close: &str) -> String {
         let mut out = String::from("[");
         match (self, lines) {
+            (ContentLayout::Pipe, _) => {
+                return crate::pipe_run(lines, pad.get(pad.len().min(2)..).unwrap_or(""));
+            }
             (ContentLayout::Expanded, _) => {
                 out.push('\n');
                 for line in lines {
@@ -166,5 +179,19 @@ mod tests {
             assert_eq!(ContentLayout::from_name(layout.name()), Some(layout));
         }
         assert_eq!(ContentLayout::from_name("quote"), None);
+    }
+
+    #[test]
+    fn a_pipe_run_stands_where_the_opening_bracket_would() {
+        let lines = ["one", "", "two"];
+        assert_eq!(
+            ContentLayout::Pipe.render_element(&lines, "  "),
+            "| one\n  |\n  | two"
+        );
+        assert_eq!(
+            ContentLayout::Pipe.render_item(&lines, "    "),
+            "| one\n  |\n  | two"
+        );
+        assert_eq!(ContentLayout::from_name("pipe"), Some(ContentLayout::Pipe));
     }
 }

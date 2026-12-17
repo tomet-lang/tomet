@@ -29,8 +29,8 @@ Formatting and printer rule configuration.
 - `element.link.group_order` (string, default: `()[]`): Delimiter group order for links (`()[]` vs `[]()`).
 - `element.group_order` (string, default: `args_first`): Default delimiter group order for all elements.
 - `element.link.no_space` (bool): Whether a `target` that is the only argument of an element, as in `@link(target: x)`, has no space after its colon (`target:x` vs `target: x`). Any other argument is written with the space. Unset, the formatter leaves each as written and the printer writes the space.
-- `element.callout.style.content` (string): How the content of a `@callout` is laid out between its brackets: `expanded`, `block` or `box` (\[`ContentLayout`\]). Unset, or any other value, the printer writes it as it writes the content of any element.
-- `list.multiline.style.content` (string): How the content of a list item that runs over several lines is laid out between its brackets: `expanded`, `block` or `box` (\[`ContentLayout`\]). Unset, or any other value, the printer writes the content after the marker as it is.
+- `element.callout.style.content` (string): How the content of a `@callout` is laid out: between its brackets, `expanded`, `block` or `box`, or as a `|` run, `pipe` (\[`ContentLayout`\]). Unset, or any other value, the printer writes it as it writes the content of any element.
+- `list.multiline.style.content` (string): How the content of a list item that runs over several lines is laid out: between its brackets, `expanded`, `block` or `box`, or as a `|` run, `pipe` (\[`ContentLayout`\]). Unset, or any other value, the printer writes the content after the marker as it is.
 - `element.table.adjust_width` (string | bool, default: `auto`): Table column width alignment behavior ("auto", "true", "false").
 - `element.table.max_col_width` (int, default: `20`): Maximum column width threshold for table alignment.
 - `element.table.align` (string): Default text alignment in table cells ("left", "center", "right").
