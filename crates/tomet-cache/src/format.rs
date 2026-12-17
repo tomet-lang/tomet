@@ -278,7 +278,12 @@ exit_code: 0
 ::kind(cache)
 
 key: \"git status\"
-value: (stdout: clean, code: 0, ok: true, lines: (a, b))
+value: (
+  stdout: clean
+  code: 0
+  ok: true
+  lines: (a, b)
+)
 meta {
   inputs {
     \"scripts/deploy.sh\": e3b0c442
