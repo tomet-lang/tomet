@@ -6,8 +6,9 @@
 //!
 //! - [`parse_document`] reads standalone `.ctmt` data files (declarations, `key: value` entries,
 //!   `name { ... }` scopes, and bare dotted keys expanded into nested `Tuple`s) into a
-//!   pure 4-variant [`File`] (`Scalar`, `Tuple`, `Call`, `Element`), rejecting expressions
-//!   (`$...`), type slots (`<$...>`), holes (`<?...>`), and block content (`[...]`).
+//!   [`File`] of data (`Scalar`, `Tuple`, `Constructor`, `Element`, and `Blocks` -- content,
+//!   `key: [...]` or `key: | prose`), rejecting what stands for a value not yet known:
+//!   expressions (`$...`), type slots (`<$...>`), and holes (`<?...>`).
 //! - [`parse_document_with_expressions`] reads `.ctmt` files into [`tomet_ast::Document<tomet_ast::Value>`]
 //!   for expression evaluation, formatting, or blueprint validation.
 //! - [`mod@print`] and [`print_value`] (from `cotomet-print`, always available without `serde`)
@@ -148,8 +149,9 @@ pub use cotomet_eval as eval;
 /// Parse a standalone cotomet file (`.ctmt`): declarations, then
 /// `key: value` entries and `name { ... }` scopes (with bare dotted-key expansion).
 ///
-/// Unquoted `$` expressions, type slots (`<$type>`), holes (`<?...>`), and block
-/// content (`[...]`) are rejected at their source position (this reader reads data only).
+/// Unquoted `$` expressions, type slots (`<$type>`), and holes (`<?...>`) are rejected at their
+/// source position (this reader reads data only). Content (`key: [...]`, `key: | prose`) is data:
+/// it is read as the Tomet it holds.
 pub fn parse_document(src: &str) -> Result<Document> {
     tomet_ast_parser::parse_cotomet_document(src)
 }
@@ -157,7 +159,7 @@ pub fn parse_document(src: &str) -> Result<Document> {
 /// Parse an entire source string as a single pure cotomet [`Value`]
 /// (supporting `name { ... }` scopes and bare dotted-key expansion).
 ///
-/// Rejects expressions, type slots, holes, and block content.
+/// Rejects expressions, type slots, and holes.
 pub fn parse_value(src: &str) -> Result<Value> {
     tomet_ast_parser::parse_cotomet_value(src)
 }
@@ -293,7 +295,26 @@ element: @icon(flame, color: "#f97316")
     }
 
     #[test]
-    fn holes_and_blocks_are_rejected_with_exact_positions_in_data_only() {
+    fn content_is_data_in_either_spelling() {
+        for src in [
+            "a: [hello]\n",
+            "a: []\n",
+            "a: | pipe text\n",
+            "a: | first line\n   | second line\n",
+            "a: (1, [ ])\n",
+            "book {\n  body: [hello]\n}\n",
+            "::meta(a: [])\n",
+        ] {
+            assert!(parse_document(src).is_ok(), "{src:?}");
+        }
+        let doc = parse_document("a: | one\n   | two\n").unwrap();
+        let bracketed = parse_document("a: [one\ntwo]\n").unwrap();
+        assert!(doc.body.get_value("a").unwrap().as_blocks().is_some());
+        assert_eq!(doc.body, bracketed.body);
+    }
+
+    #[test]
+    fn holes_are_rejected_with_exact_positions_in_data_only() {
         for (src, msg_part, line, col) in [
             ("a: <?matcher>\n", "a hole (`<?...>`) is not read", 1, 4),
             ("a: <?>\n", "a hole (`<?...>`) is not read", 1, 4),
@@ -309,28 +330,7 @@ element: @icon(flame, color: "#f97316")
                 2,
                 9,
             ),
-            ("a: [hello]\n", "block content (`[...]`) is not read", 1, 4),
-            ("a: []\n", "block content (`[...]`) is not read", 1, 4),
-            ("a: (1, [ ])\n", "block content (`[...]`) is not read", 1, 8),
-            (
-                "a: | pipe text\n",
-                "block content (`[...]`) is not read",
-                1,
-                4,
-            ),
-            (
-                "book {\n  body: [hello]\n}\n",
-                "block content (`[...]`) is not read",
-                2,
-                9,
-            ),
             ("::meta(a: <?m>)\n", "a hole (`<?...>`) is not read", 1, 11),
-            (
-                "::meta(a: [])\n",
-                "block content (`[...]`) is not read",
-                1,
-                11,
-            ),
         ] {
             let err = parse_document(src).expect_err(src);
             assert!(
@@ -339,7 +339,7 @@ element: @icon(flame, color: "#f97316")
                 err.message
             );
             assert_eq!((err.line, err.column), (line, col), "{src:?}: {err:?}");
-            // Non-declaration cases still parse when expressions/seats/holes/blocks are allowed.
+            // Non-declaration cases still parse when expressions/seats/holes are allowed.
             if !src.starts_with("::meta") {
                 assert!(
                     parse_document_with_expressions(src).is_ok(),

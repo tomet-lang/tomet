@@ -4,4 +4,6 @@
   (scope)
   (tuple)
   (constructor)
+  (content)
+  (pipe_run)
 ] @fold

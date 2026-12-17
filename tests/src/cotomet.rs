@@ -114,3 +114,25 @@ fn the_grammar_rejects_what_the_parser_rejects_except_the_known_looseness() {
         "the grammar's looseness changed; update GRAMMAR_ACCEPTS (and say why) or fix the grammar"
     );
 }
+
+#[test]
+fn every_cotomet_file_prints_back_as_the_same_data() {
+    let mut drifted = Vec::new();
+    for path in fixtures().iter().filter(|p| name(p).starts_with("ok-")) {
+        let src = std::fs::read_to_string(path).unwrap();
+        let body = cotomet::parse_document(&src).unwrap().body;
+        let printed = cotomet::print::print_scope(&body);
+        match cotomet::parse_document(&printed) {
+            Ok(again) if again.body == body => {}
+            Ok(_) => drifted.push(format!(
+                "{}: reads back as other data:\n{printed}",
+                name(path)
+            )),
+            Err(e) => drifted.push(format!(
+                "{}: does not read back ({e}):\n{printed}",
+                name(path)
+            )),
+        }
+    }
+    assert!(drifted.is_empty(), "{}", drifted.join("\n\n"));
+}

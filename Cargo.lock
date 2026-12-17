@@ -282,6 +282,8 @@ version = "0.6.1"
 dependencies = [
  "tomet-ast",
  "tomet-ast-parser",
+ "tomet-config",
+ "tomet-printer",
  "tomet-scalar",
  "tomet-span",
  "tomet-spelling",
@@ -1051,6 +1053,8 @@ dependencies = [
  "serde",
  "tomet-ast",
  "tomet-ast-parser",
+ "tomet-config",
+ "tomet-printer",
  "tomet-scalar",
  "tomet-spelling",
 ]

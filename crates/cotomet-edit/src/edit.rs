@@ -67,6 +67,7 @@ fn check_set_conflicts(bindings: &Bindings, path: &[&str]) -> Result<(), EditErr
                     Value::Scalar(_) => "scalar",
                     Value::Constructor(..) => "constructor",
                     Value::Element(_) => "element",
+                    Value::Blocks(_) => "content",
                     Value::Tuple(_) => "unnamed or mixed tuple",
                 };
                 return Err(EditError::Conflict {
@@ -176,6 +177,8 @@ fn set_in_container(
     let indent = entry_indent(src, &parent, rep_start);
     let inline_args = p_kind == ContainerKind::Args && !node_has_newline(src, &parent);
     let replacement = render_replacement_entry(
+        src,
+        (rep_start, rep_end),
         &first.node,
         &first.rel_target_path,
         member,
@@ -205,7 +208,7 @@ fn update_exact_match(
         (K::NAMED_ENTRY, Member::Value(value)) => {
             let (start, end) =
                 map_entry_value_span(node).expect("valid cotomet NAMED_ENTRY has a value span");
-            let replacement = cotomet_print::print_value(value);
+            let replacement = value_in_place(src, start, end, "", value);
             apply_edits(
                 src,
                 vec![TextEdit {
@@ -264,7 +267,7 @@ fn update_exact_match(
             let end = usize::from(range.end());
             let raw_head = scope_head_token_text(node)
                 .unwrap_or_else(|| key_text(rel_target_path.last().unwrap()));
-            let replacement = format!("{raw_head}: {}", cotomet_print::print_value(value));
+            let replacement = value_in_place(src, start, end, &format!("{raw_head}: "), value);
             apply_edits(
                 src,
                 vec![TextEdit {
@@ -296,6 +299,8 @@ fn format_dotted_path(segs: &[String]) -> String {
 }
 
 fn render_replacement_entry(
+    src: &str,
+    (start, end): (usize, usize),
     node: &SyntaxNode,
     rel_target_path: &[String],
     member: &Member,
@@ -314,7 +319,7 @@ fn render_replacement_entry(
             } else {
                 format_dotted_path(rel_target_path)
             };
-            format!("{key}: {}", cotomet_print::print_value(value))
+            value_in_place(src, start, end, &format!("{key}: "), value)
         }
         Member::Scope(scope) => {
             let head = if rel_target_path.len() == 1 {
@@ -615,6 +620,7 @@ fn values_equal(a: &Value, b: &Value) -> bool {
             na == nb && tuples_equal(aa, ab)
         }
         (Value::Element(ea), Value::Element(eb)) => ea == eb,
+        (Value::Blocks(ba), Value::Blocks(bb)) => ba == bb,
         _ => false,
     }
 }
@@ -963,6 +969,27 @@ fn node_has_newline(src: &str, node: &SyntaxNode) -> bool {
 // Rendering helpers
 // ---------------------------------------------------------------------------
 
+/// `lead` (what the replacement writes before the value, such as `key: `) and `value`, written
+/// in place of `src[start..end]`. Where the line ends after it, the value continues the line it
+/// stands on, so a `|` run of content lines up under its first `|` and a tuple measures the
+/// line; where more stays on the line (a `,`, a `)`, a trailing comment), it takes the form that
+/// leaves the line open.
+fn value_in_place(src: &str, start: usize, end: usize, lead: &str, value: &Value) -> String {
+    let line_start = src[..start].rfind('\n').map_or(0, |i| i + 1);
+    let line_end = src[end..].find('\n').map_or(src.len(), |i| end + i);
+    if !src[end..line_end].trim().is_empty() {
+        return format!("{lead}{}", cotomet_print::print_inline_value(value));
+    }
+    let line = format!("{}{lead}", &src[line_start..start]);
+    let rest = cotomet_print::print_value_continuing(
+        &line,
+        value,
+        0,
+        &cotomet_print::PrintOptions::default(),
+    );
+    format!("{lead}{rest}")
+}
+
 fn all_bare_identifiers(segments: &[&str]) -> bool {
     segments.iter().all(|s| is_bare_scope_head(s))
 }
@@ -987,7 +1014,7 @@ fn write_inline_member(key: &str, member: &Member, out: &mut String) {
         Member::Value(value) => {
             out.push_str(&key_text(key));
             out.push_str(": ");
-            out.push_str(&cotomet_print::print_value(value));
+            out.push_str(&cotomet_print::print_inline_value(value));
         }
         Member::Scope(scope) => {
             let head = scope_head_text(key);
@@ -1011,7 +1038,7 @@ fn render_inline_bare_dotted_entry(rem: &[&str], member: &Member) -> String {
     let dotted = rem.join(".");
     match member {
         Member::Scope(scope) => render_inline_scope_with_head(&dotted, scope),
-        Member::Value(value) => format!("{dotted}: {}", cotomet_print::print_value(value)),
+        Member::Value(value) => format!("{dotted}: {}", cotomet_print::print_inline_value(value)),
     }
 }
 
@@ -1019,7 +1046,16 @@ fn render_bare_dotted_entry_unindented(rem: &[&str], member: &Member) -> String 
     let dotted = rem.join(".");
     match member {
         Member::Scope(scope) => render_scope_block_with_head(&dotted, scope, ""),
-        Member::Value(value) => format!("{dotted}: {}", cotomet_print::print_value(value)),
+        Member::Value(value) => {
+            let lead = format!("{dotted}: ");
+            let rest = cotomet_print::print_value_continuing(
+                &lead,
+                value,
+                0,
+                &cotomet_print::PrintOptions::default(),
+            );
+            format!("{lead}{rest}")
+        }
     }
 }
 

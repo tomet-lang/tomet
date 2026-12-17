@@ -122,6 +122,7 @@ impl<'de> de::Deserializer<'de> for MemberDeserializer {
                 "an embedded element (`@{}(...)`) has no serde equivalent",
                 el.name
             ))),
+            Member::Value(Value::Blocks(blocks)) => visitor.visit_string(content_text(&blocks)),
         }
     }
 
@@ -363,8 +364,14 @@ fn describe_member(m: &Member) -> String {
             Value::Tuple(_) => "a tuple `(...)`".to_string(),
             Value::Constructor(name, _) => format!("call syntax `{name}(...)`"),
             Value::Element(el) => format!("an element `@{}(...)`", el.name),
+            Value::Blocks(_) => "content `[...]`".to_string(),
         },
     }
+}
+
+/// Content as the string it reads as: the Tomet text it holds.
+fn content_text(blocks: &[tomet_ast::Block]) -> String {
+    tomet_printer::content_to_tmt(blocks, &tomet_config::PrinterConfig::default())
 }
 
 struct EnumAccess {

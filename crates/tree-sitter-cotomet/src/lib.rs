@@ -27,6 +27,10 @@
 //!  | notion of "before", so one after an entry is read as an attribute too.
 //! -| **No block comments.** cotomet has `//` only; `/* */` is a tomet
 //!  | document construct.
+//! -| **Content is text.** `key: [ ... ]` and a `|` run hold Tomet, which the
+//!  | grammar does not read: brackets nest (an escaped `\[` is not told apart),
+//!  | and a run is its lines, continued by any line that opens with a `|`
+//!  | whatever its column.
 //!
 //! An attribute is `::name(args)`. The `(args)` are required, even empty
 //! (`::meta()`), and are all of it: `::meta{ a: 1 }`, `::meta(a: 1){ b: 2 }` and a

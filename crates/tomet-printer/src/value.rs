@@ -7,7 +7,7 @@
 
 use crate::element::{render_interp, render_type_seat};
 use crate::inline::render_content_blocks;
-use tomet_ast::{Attribute, Bindings, Block, EntryKey, Member, Scope, Tuple, Value};
+use tomet_ast::{Attribute, Bindings, EntryKey, Member, Scope, Tuple, Value};
 use tomet_config::{FieldConfig, PrinterConfig};
 use tomet_spelling::{key_text, scalar_spelling, scope_head_text};
 use tomet_style::{ColonSpacing, GroupLayout, MultilineComma, ValueAlignment};
@@ -44,13 +44,14 @@ pub(crate) fn render_value_inner_with_config(v: &Value, config: &PrinterConfig) 
             format!("{name}({})", render_args(args, None, config))
         }
         Value::Expr(interp) => render_interp(interp),
-        Value::Element(el) => render_embedded(
-            &el.name.name,
-            format!("@{}", el.name),
-            &el.data,
-            el.content.as_deref(),
-            config,
-        ),
+        Value::Element(el) => {
+            let mut s = format!("@{}", el.name);
+            if let Some(args) = &el.data.args {
+                s.push_str(&format!("({})", render_args(args, Some(&el.name.name), config)));
+            }
+            s.push_str(&render_element_tail(el, config));
+            s
+        }
         Value::Hole(hole) => render_embedded_hole(hole, config),
         Value::TypeSlot(seat) => render_type_seat(seat),
         Value::Blocks(blocks) => format!("[{}]", render_content_blocks(blocks, config)),
@@ -198,25 +199,20 @@ fn render_embedded_hole(hole: &tomet_ast::Hole, config: &PrinterConfig) -> Strin
 /// An element sitting in a value slot: its `head`, then
 /// `(args)[content]{value}`. Neither `id` nor connects are printed; the
 /// parser never puts one in a value slot.
-fn render_embedded(
-    element_name: &str,
-    head: String,
-    data: &tomet_ast::Data,
-    content: Option<&[Block]>,
-    config: &PrinterConfig,
-) -> String {
-    let mut s = match &data.args {
-        Some(args) => format!("{head}({})", render_args(args, Some(element_name), config)),
-        None => head,
-    };
-    if let Some(content) = content {
+/// What follows the `(args)` of an element standing in a value slot: its `[content]`, its
+/// `{...}` group, its `#(id)` and its connects, where the parser reads them.
+pub(crate) fn render_element_tail(el: &tomet_ast::Element, config: &PrinterConfig) -> String {
+    let mut s = String::new();
+    if let Some(content) = el.content.as_deref() {
         s.push('[');
         s.push_str(&render_content_blocks(content, config));
         s.push(']');
     }
-    if let Some(group) = &data.meta {
+    if let Some(group) = &el.data.meta {
         s.push_str(&render_embedded_value(group, config));
     }
+    s.push_str(&crate::id::render_id(el.id.as_ref()));
+    s.push_str(&crate::element::render_connects(&el.connects, config));
     s
 }
 

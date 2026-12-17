@@ -4,8 +4,8 @@
 //! Rust type out as one. The language itself is `cotomet`; depend on
 //! `cotomet` instead unless you are a crate below it.
 //!
-//! [`Value`] is the pure 4-variant [`tomet_ast::cotomet::Value`] (`Scalar`, `Tuple`,
-//! `Call`, `Element`). Parsing via [`from_str`] and [`from_str_with_header`] runs in
+//! [`Value`] is [`tomet_ast::cotomet::Value`] (`Scalar`, `Tuple`, `Constructor`, `Element`,
+//! `Blocks`). Parsing via [`from_str`] and [`from_str_with_header`] runs in
 //! a single pass through [`tomet_ast_parser::parse_cotomet_document_or_value`], accepting
 //! full `.ctmt` documents (optional leading `::declaration` headers, `name { ... }`
 //! scopes, and bare dotted keys) as well as standalone values.
@@ -25,6 +25,9 @@
 //! - **Enums**: unit variants map to bare text (`Point`), while newtype, tuple, and
 //!   struct variants map to `Call` values (`Blur(5)`, `Rgb(255, 128, 0)`,
 //!   `Icon(flame, color: "#f97316")`).
+//! - **Content**: `key: | prose` (or `key: [...]`) reads as a string, the Tomet text it holds
+//!   (each paragraph's lines on lines of their own, paragraphs parted by an empty line). A Rust
+//!   string is always written as a scalar.
 //!
 //! =[ Key Functions ]
 //!
@@ -36,8 +39,8 @@
 //!
 //! =[ Errors ]
 //!
-//! [`Error::Syntax`] is text that is not cotomet (or contains non-data Tomet syntax
-//! such as `$expr`, `<$type>`, `<?...>`, or `[...]`), with a line and column.
+//! [`Error::Syntax`] is text that is not cotomet (or holds what stands for a value not yet
+//! known: `$expr`, `<$type>`, `<?...>`), with a line and column.
 //! [`Error::Data`] is a value that does not fit the Rust type, with the path
 //! from the document root to that value, written the way the document spells
 //! it: `bookmarks[1].path: invalid type: integer `1`, expected a string`. A
@@ -1205,18 +1208,29 @@ chips: (
         let err = failure::<Boxed>("effect: Icon(flame, color: (1))");
         assert!(err.starts_with("effect.Icon.color: "), "{err}");
 
-        // Tomet-only non-data syntax is rejected as a syntax error.
-        for non_data in [
-            "pair: $macro.x()",
-            "pair: <$int>",
-            "pair: <?matcher>",
-            "pair: [block]",
-        ] {
+        // What stands for a value not yet known is rejected as a syntax error.
+        for non_data in ["pair: $macro.x()", "pair: <$int>", "pair: <?matcher>"] {
             assert!(
                 matches!(from_str::<Boxed>(non_data), Err(Error::Syntax(_))),
                 "{non_data}"
             );
         }
+    }
+
+    #[test]
+    fn content_reads_as_the_tomet_text_it_holds() {
+        #[derive(Debug, serde::Deserialize, PartialEq)]
+        struct Page {
+            title: String,
+            note: String,
+        }
+        let page: Page =
+            from_str("title: T\nnote: | one `[x]` | y\n      | two\n      |\n      | three\n")
+                .unwrap();
+        assert_eq!(page.note, "one `[x]` | y\ntwo\n\nthree");
+        let bracketed: Page =
+            from_str("title: T\nnote: [ one `[x]` | y\n  two\n\n  three ]\n").unwrap();
+        assert_eq!(bracketed, page);
     }
 
     #[test]

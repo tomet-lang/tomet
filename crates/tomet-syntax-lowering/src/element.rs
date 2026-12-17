@@ -25,7 +25,9 @@ pub(crate) enum DataPolicy {
     AllowAll,
     /// Admit type slots, holes, and blocks, but forbid `$` expressions in attributes.
     NoExprInAttr,
-    /// Admit only the 4 pure cotomet data variants (`Scalar`, `Tuple`, `Constructor`, `Element`).
+    /// Admit only what cotomet data holds: `Scalar`, `Tuple`, `Constructor`, `Element`, and
+    /// `Blocks` (content, read as the Tomet it is). What stands for a value not yet known
+    /// (`Expr`, `Hole`, `TypeSlot`) is refused.
     PureData { in_attribute: bool },
 }
 
@@ -1146,10 +1148,6 @@ pub(crate) fn lower_map_entry_path(
 
 fn check_non_data_node(n: &SyntaxNode, policy: DataPolicy) -> Result<()> {
     match n.kind() {
-        K::CONTENT if policy.rejects_non_data() => Err(err(
-            usize::from(n.text_range().start()),
-            NotDataReason::Blocks.describe(),
-        )),
         K::EXPR => {
             if let Some(msg) = policy.expr_error() {
                 return Err(err(usize::from(n.text_range().start()), msg));

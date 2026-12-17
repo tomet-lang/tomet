@@ -37,11 +37,14 @@ does not relax the rule to fit the change it wanted to make.
       "crates/tomet-spec"
       "crates/tomet-vault"
       "crates/tomet-tome"
+      "crates/cotomet-print"
+      "crates/cotomet-edit"
+      "crates/serde_cotomet"
       )
     5: ( "crates/tomet-config*", "crates/tomet-spec-derive" )
     4: ( "crates/tomet-validator*" )
     3: ( "crates/tomet-semantics*" )
-    2: ( "crates/tomet-syntax-*", "crates/cotomet-print", "crates/cotomet-edit", "crates/serde_cotomet" )
+    2: ( "crates/tomet-syntax-*" )
     1: ( "crates/tomet-base-*" )
     0: ( @crate(tree-sitter-tomet), @crate(tree-sitter-cotomet) )
   )
@@ -75,10 +78,13 @@ position are not syntax -- the AST carries a range on every node, and the tools 
 language server, extraction, the validators) never parse -- and they are below it because the syntax crates need them to say
 where an error is.
 
-@dir(crates/cotomet-print), @dir(crates/cotomet-edit), and @dir(crates/serde_cotomet) are listed by name in layer 2. cotomet is the data language dual to tomet.
-`cotomet-print` renders pure cotomet `Value`s back to `.ctmt` data text without serde, depending only on `tomet-ast` and `tomet-spelling`.
-`cotomet-edit` performs comment- and format-preserving in-place CST edits on `.ctmt` files without serde, depending on `cotomet-print`, `tomet-ast`, `tomet-ast-parser`, `tomet-cst`, `tomet-cst-parser`, `tomet-scalar`, and `tomet-spelling`.
-`serde_cotomet` reads and writes Rust types through serde, and depends on `cotomet-print`, `tomet-ast`, and `tomet-ast-parser`. None of them share a prefix with the tomet syntax group.
+@dir(crates/cotomet-print), @dir(crates/cotomet-edit), and @dir(crates/serde_cotomet) are listed by name in layer 6. cotomet is the data language dual to tomet,
+and its values hold Tomet itself: content (`key: [...]`, `key: | prose`) and embedded elements with their own content. Writing one back is writing Tomet, so
+`cotomet-print` writes the data forms (scalars, tuples, constructors, scopes) itself and hands every Tomet construct to @dir(crates/tomet-printer), which is
+why the three stand beside it and not in the syntax layer.
+`cotomet-print` renders pure cotomet `Value`s back to `.ctmt` data text without serde.
+`cotomet-edit` performs comment- and format-preserving in-place CST edits on `.ctmt` files without serde, writing new values through `cotomet-print`.
+`serde_cotomet` reads and writes Rust types through serde, and writes through `cotomet-print`. None of them share a prefix with the tomet syntax group.
 
 @dir(crates/cotomet) is the public facade over `cotomet-print`, `cotomet-edit`, `serde_cotomet`, `cotomet-eval`, `tomet-ast`, and `tomet-ast-parser`. It sits in layer 7.
 

@@ -11,7 +11,16 @@
 //!   produces `""`).
 //! - A [`Tuple`] renders inline as `( ... )`, with positional items first, followed by
 //!   keyed bindings (`key: value` for [`Member::Value`], `name { ... }` for [`Member::Scope`]).
-//!   Calls render as `name( ... )` and embedded elements as `@name` or `@name( ... )`.
+//!   Calls render as `name( ... )`.
+//! - What a value holds of Tomet is written by `tomet-printer` (with its default
+//!   configuration), so nothing of it is lost: an embedded element (`@name(...)[...]{...}#(id)`,
+//!   whose `(args)` follow `tuple_layout` with [`PrintOptions::expand_calls`]), and content.
+//! - Content ([`Value::Blocks`]) is written as a `|` run (`key: | prose`, each later line's `|`
+//!   in the column of the first) wherever the value ends its line: a scope entry, a value
+//!   printed alone, an entry of a multi-line tuple (which takes no comma after it: on the run's
+//!   line a comma would be prose). A tuple that holds content is laid out over lines, so its
+//!   content ends a line too; only a tuple forced onto one line ([`TupleLayout::Inline`])
+//!   writes it as `[...]`.
 //! - Map keys are spelled via [`tomet_spelling::write_key`] (keeping numeric keys
 //!   like `1.0` and value keywords like `true` bare while quoting dotted keys like
 //!   `"a.tmt"`), and scope heads are spelled via [`tomet_spelling::write_scope_head`]
@@ -24,11 +33,13 @@
 //! - [`print_bindings`] / [`print_bindings_with_options`]: Render [`Bindings`] as indented scope lines.
 //! - [`print_scope_entry`] / [`print_scope_entry_with_options`]: Render a single `(key, Member)` entry in scope syntax with leading indentation.
 //! - [`print_scope_block`] / [`print_scope_block_with_options`]: Render a `name { ... }` scope block relative to its opening line.
-//! - [`print_value`] / [`print_value_with_options`]: Render a closed [`Value`] (`(...)`, scalar, call, element).
-
-use std::fmt::Write as _;
+//! - [`print_value`] / [`print_value_with_options`]: Render a closed [`Value`] (`(...)`, scalar, call, element, content).
+//! - [`print_value_continuing`]: Render a closed [`Value`] as the rest of a line that already holds some text.
+//! - [`print_inline_value`]: Render a closed [`Value`] where more may follow it on its line.
 
 use tomet_ast::cotomet::{Bindings, Member, Scope, Tuple, Value};
+use tomet_ast::{Block, Element};
+use tomet_config::PrinterConfig;
 use tomet_spelling::{write_key, write_scalar, write_scope_head};
 pub use tomet_style::{MultilineComma, TupleLayout, TupleLayoutMode};
 
@@ -47,7 +58,9 @@ pub struct PrintOptions {
     pub multiline_comma: MultilineComma,
     /// Number of spaces per indentation level.
     pub indent_width: usize,
-    /// Whether `Constructor(...)` and `@elem(...)` arguments also follow `tuple_layout`.
+    /// Whether `Constructor(...)` and `@elem(...)` arguments also follow `tuple_layout`. The
+    /// rest of an element (its content, `{...}`, id and connects) is Tomet, written by
+    /// `tomet-printer` either way.
     pub expand_calls: bool,
 }
 
@@ -183,8 +196,8 @@ pub fn print_scope_block_with_options(
 /// Render a closed [`Value`] into cotomet data text using [`PrintOptions::default()`].
 ///
 /// Tuples render as `( ... )` (with `()` for an empty tuple), scalars via
-/// [`tomet_spelling::write_scalar`], constructors as `name( ... )`, and embedded elements
-/// as `@name` or `@name( ... )`.
+/// [`tomet_spelling::write_scalar`], constructors as `name( ... )`, embedded elements as
+/// `tomet-printer` writes them, and content as a `|` run.
 pub fn print_value(value: &Value) -> String {
     print_value_with_options(value, 0, &PrintOptions::default())
 }
@@ -194,6 +207,30 @@ pub fn print_value(value: &Value) -> String {
 pub fn print_value_with_options(value: &Value, indent: usize, options: &PrintOptions) -> String {
     let mut out = String::new();
     write_value(value, indent, options, &mut out);
+    out
+}
+
+/// Render a closed [`Value`] as the rest of a line that already holds `line` (the text before
+/// the value on its line, such as `  note: `), at indentation depth `indent`, using `options`.
+///
+/// The value ends its line: content is a `|` run whose later markers stand in the column of the
+/// first, and a tuple's width limit counts what `line` already holds.
+pub fn print_value_continuing(
+    line: &str,
+    value: &Value,
+    indent: usize,
+    options: &PrintOptions,
+) -> String {
+    let mut out = line.to_string();
+    write_value(value, indent, options, &mut out);
+    out.split_off(line.len())
+}
+
+/// Render a closed [`Value`] where more may follow it on its line (a `,`, a `)`, a comment):
+/// tuples inline, and content as `[...]`, since a `|` run would take the rest of the line.
+pub fn print_inline_value(value: &Value) -> String {
+    let mut out = String::new();
+    write_inline_value(value, &mut out);
     out
 }
 
@@ -292,23 +329,48 @@ fn write_value(value: &Value, indent: usize, options: &PrintOptions, out: &mut S
                 out.push(')');
             }
         }
-        Value::Element(el) => {
-            let _ = write!(out, "@{}", el.name);
-            if let Some(args) = &el.data.args {
-                if let Ok(pure_args) = Tuple::try_from(args.clone()) {
-                    if options.expand_calls {
-                        write_tuple_group(&pure_args, indent, options, out);
-                    } else {
-                        out.push('(');
-                        write_inline_args(&pure_args, out);
-                        out.push(')');
-                    }
-                } else {
-                    out.push_str("()");
-                }
-            }
-        }
+        Value::Element(el) => write_element(el, indent, options, out),
+        Value::Blocks(blocks) => write_pipe_run(blocks, out),
     }
+}
+
+/// An embedded element as `tomet-printer` writes it, except that with `expand_calls` its
+/// `(args)`, when they are data, are laid out like a constructor's.
+fn write_element(el: &Element, indent: usize, options: &PrintOptions, out: &mut String) {
+    if options.expand_calls
+        && let Some(args) = &el.data.args
+        && let Ok(data_args) = Tuple::try_from(args.clone())
+    {
+        out.push('@');
+        out.push_str(&el.name.to_string());
+        write_tuple_group(&data_args, indent, options, out);
+        out.push_str(&tomet_printer::element_tail_to_tmt(
+            el,
+            &PrinterConfig::default(),
+        ));
+    } else {
+        write_tomet(&tomet_ast::Value::Element(Box::new(el.clone())), out);
+    }
+}
+
+/// A Tomet value (an element, or content in a slot that does not end its line) as
+/// `tomet-printer` writes it.
+fn write_tomet(value: &tomet_ast::Value, out: &mut String) {
+    out.push_str(&tomet_printer::value_to_tmt(
+        value,
+        &PrinterConfig::default(),
+    ));
+}
+
+/// Content as a `|` run opening where `out` stands, the `|` of each later line in that column.
+fn write_pipe_run(blocks: &[Block], out: &mut String) {
+    let column = out
+        .rsplit('\n')
+        .next()
+        .map_or(0, |line| line.chars().count());
+    let text = tomet_printer::content_to_tmt(blocks, &PrinterConfig::default());
+    let lines: Vec<&str> = text.lines().collect();
+    out.push_str(&tomet_style::pipe_run(&lines, &" ".repeat(column)));
 }
 
 fn write_tuple_group(tuple: &Tuple, indent: usize, options: &PrintOptions, out: &mut String) {
@@ -358,6 +420,9 @@ fn write_tuple_group(tuple: &Tuple, indent: usize, options: &PrintOptions, out: 
     }
 }
 
+/// Whether `value` makes the tuple holding it expand onto lines: a non-empty tuple, (with
+/// `expand_calls`) a call or element with arguments, and content, which is written as a `|` run
+/// and so must end its line.
 fn value_is_nested_container(value: &Value, expand_calls: bool) -> bool {
     match value {
         Value::Tuple(t) => !t.is_empty(),
@@ -370,6 +435,7 @@ fn value_is_nested_container(value: &Value, expand_calls: bool) -> bool {
                     .as_ref()
                     .is_some_and(|args| !args.is_empty())
         }
+        Value::Blocks(_) => true,
         Value::Scalar(_) => false,
     }
 }
@@ -400,7 +466,7 @@ fn write_multiline_tuple_group(
     for item in tuple.items() {
         push_indent(indent + 1, options.indent_width, out);
         write_value(item, indent + 1, options, out);
-        if options.multiline_comma.trailing_for(idx, total) {
+        if options.multiline_comma.trailing_for(idx, total) && !matches!(item, Value::Blocks(_)) {
             out.push(',');
         }
         out.push('\n');
@@ -416,7 +482,8 @@ fn write_multiline_tuple_group(
                 write_value(value, indent + 1, options, out);
             }
         }
-        if options.multiline_comma.trailing_for(idx, total) {
+        let ends_in_run = matches!(member, Member::Value(Value::Blocks(_)));
+        if options.multiline_comma.trailing_for(idx, total) && !ends_in_run {
             out.push(',');
         }
         out.push('\n');
@@ -440,16 +507,8 @@ fn write_inline_value(value: &Value, out: &mut String) {
             write_inline_args(args, out);
             out.push(')');
         }
-        Value::Element(el) => {
-            let _ = write!(out, "@{}", el.name);
-            if let Some(args) = &el.data.args {
-                out.push('(');
-                if let Ok(pure_args) = Tuple::try_from(args.clone()) {
-                    write_inline_args(&pure_args, out);
-                }
-                out.push(')');
-            }
-        }
+        Value::Element(el) => write_tomet(&tomet_ast::Value::Element(el.clone()), out),
+        Value::Blocks(blocks) => write_tomet(&tomet_ast::Value::Blocks(blocks.clone()), out),
     }
 }
 
@@ -898,5 +957,69 @@ icon: Icon(
   color: #f97316
 )"
         );
+    }
+
+    /// Prints the root scope `src` parses to, and checks that it is `src` again and reads back
+    /// as the same scope.
+    fn assert_prints_as_written(src: &str, options: &PrintOptions) {
+        let doc = parse_cotomet_document(src).expect("parses").body;
+        let printed = print_scope_with_options(&doc, options);
+        assert_eq!(printed, src);
+        assert_eq!(parse_cotomet_document(&printed).unwrap().body, doc);
+    }
+
+    #[test]
+    fn content_is_written_as_a_pipe_run_in_the_column_it_opens_in() {
+        let src = "note: | one line\n      | the same paragraph\n      |\n      | next paragraph";
+        assert_prints_as_written(src, &PrintOptions::default());
+
+        let bracketed =
+            parse_cotomet_document("note: [ one line\n  the same paragraph\n\n  next paragraph ]")
+                .unwrap()
+                .body;
+        assert_eq!(
+            print_scope(&bracketed),
+            src,
+            "`[...]` and a `|` run are one tree"
+        );
+    }
+
+    #[test]
+    fn a_run_lines_up_under_a_key_of_any_script() {
+        let src = "\"https://例え.example/\": (\n  title: 例\n  note: | 一行目\n        | 二行目 [x] | y, z\n)";
+        assert_prints_as_written(src, &PrintOptions::default());
+    }
+
+    #[test]
+    fn a_tuple_holding_content_is_laid_out_over_lines_and_no_comma_follows_a_run() {
+        let options = PrintOptions::default().with_multiline_comma(MultilineComma::Always);
+        let src = "page: (\n  title: T,\n  note: | prose\n  added: 2026,\n)";
+        assert_prints_as_written(src, &options);
+    }
+
+    #[test]
+    fn content_on_a_line_of_its_own_is_bracketed() {
+        let doc = parse_cotomet_document("page: (title: T, note: [prose])")
+            .unwrap()
+            .body;
+        assert_eq!(
+            print_scope_with_options(&doc, &PrintOptions::compact()),
+            "page: (title: T, note: [prose])"
+        );
+    }
+
+    #[test]
+    fn an_element_is_written_whole() {
+        let src = "badge: @badge(new, tone: warm)[Fresh off the press]{since: 2026}";
+        assert_prints_as_written(src, &PrintOptions::default());
+    }
+
+    #[test]
+    fn an_element_lays_its_data_arguments_out_like_a_call_with_expand_calls() {
+        let options = PrintOptions::default()
+            .with_tuple_layout(TupleLayout::Always)
+            .with_expand_calls(true);
+        let src = "badge: @badge(\n  new\n  tone: warm\n)[Fresh]{since: 2026}#(b1)";
+        assert_prints_as_written(src, &options);
     }
 }

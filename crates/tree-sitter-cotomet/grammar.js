@@ -7,7 +7,8 @@
 // `key: value` lines. Entries end at a newline or a `,`; a value is a quoted
 // string, a `(...)` tuple, a `name(...)` constructor (`list(string)` among them), a
 // `<$type(...)>` type slot (used in `.blueprint.ctmt` schemas, in both key and
-// value positions), or a bare scalar, which may hold spaces (`hello world`) and
+// value positions), content (`[ ... ]`, or a `|` run: `| prose` continued by `|`
+// lines in the same column), or a bare scalar, which may hold spaces (`hello world`) and
 // stops at a `,` `)` `}` or a `//` comment. Anonymous `{ ... }` is never a
 // value, while named `name { ... }` scopes may appear wherever named entries
 // can appear (top level, inside another scope, and inside `(...)` / `{ ... }`
@@ -139,7 +140,15 @@ module.exports = grammar({
     // A value after a `:`: its scalar may
     // hold a `:` of its own (`note: see: this`, as the parser reads it).
     _value: ($) =>
-      choice($.string, $.tuple, $.constructor, $.type_slot, $.scalar),
+      choice(
+        $.string,
+        $.tuple,
+        $.constructor,
+        $.type_slot,
+        $.content,
+        $.pipe_run,
+        $.scalar,
+      ),
 
     // A value where an entry could start instead, in a document or inside a tuple.
     // There the first word and the `:` after it make a key, so a bare
@@ -150,6 +159,8 @@ module.exports = grammar({
         $.tuple,
         $.constructor,
         $.type_slot,
+        $.content,
+        $.pipe_run,
         alias($._bare_scalar, $.scalar),
       ),
 
@@ -168,6 +179,22 @@ module.exports = grammar({
       ),
 
     type_slot_close: (_) => token.immediate(">"),
+
+    // Content, `[ ... ]`: Tomet prose held as a value. Its inside is Tomet, which
+    // this grammar does not read: the brackets nest, and what is between them is text.
+    content: ($) => seq("[", repeat(choice($.content_text, $.content)), "]"),
+
+    content_text: (_) => token(/[^\[\]]+/),
+
+    // Content as a `|` run: a `|` and the rest of its line, then every following
+    // line that opens with a `|` (the parser wants it in the first one's column).
+    // Each later line is one token with the newline before it, so the run goes on
+    // exactly where a `|` follows and a newline ends the entry everywhere else.
+    pipe_run: ($) => seq($._pipe_first, repeat($._pipe_more)),
+
+    _pipe_first: (_) => token(seq("|", /[^\n]*/)),
+
+    _pipe_more: (_) => token(seq("\n", /[ \t]*/, "|", /[^\n]*/)),
 
     // `(a, b)` / `(k: v)` / `(name { ... })`: a tuple, the one value container of
     // the language. Holds named entries, named scopes, and unnamed entries.

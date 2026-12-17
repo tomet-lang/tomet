@@ -63,6 +63,8 @@ list: (a, b, c)
 call: enum(card, 2)
 icon: @ui.icon(flame, color: "#f97316")
 inline: (x: 1, y: 2)
+note: | content, written as a `|` run
+      | over two lines
 "##;
 
     let doc = Document::parse(src).expect("valid cotomet document");
@@ -70,12 +72,11 @@ inline: (x: 1, y: 2)
     assert_eq!(doc.to_string(), src);
     assert_eq!(doc.header().len(), 2);
 
-    // Rejects expressions, type slots, holes, block content, duplicate keys, conflicts, bare root values.
+    // Rejects expressions, type slots, holes, duplicate keys, conflicts, bare root values.
     for invalid in [
         "a: $(var)\n",
         "a: <$string>\n",
         "a: <?matcher>\n",
-        "a: [prose]\n",
         "a: 1\na: 2\n",
         "a.b: 1\na.b.c: 2\n",
         "a {\n  b: 1\n",
@@ -1021,4 +1022,40 @@ a."b.c".d: 2
     // Removing a mixed dotted entry works cleanly.
     assert!(doc.remove(&["a", "b.c", "d"]).unwrap());
     assert_eq!(doc.get(&["a", "b.c", "d"]), None);
+}
+
+#[test]
+fn content_is_set_as_a_run_where_the_line_ends_and_bracketed_where_it_goes_on() {
+    let prose = |src: &str| {
+        Document::parse(&format!("x: {src}\n"))
+            .unwrap()
+            .body()
+            .get_value("x")
+            .unwrap()
+            .clone()
+    };
+    let content = prose("| one\n   | two");
+
+    let mut doc = Document::parse("page {\n  title: T // kept\n  note: old\n}\n").unwrap();
+    doc.set(&["page", "note"], Member::Value(content.clone()))
+        .unwrap();
+    assert_eq!(
+        doc.as_str(),
+        "page {\n  title: T // kept\n  note: | one\n        | two\n}\n"
+    );
+
+    doc.set(&["page", "title"], Member::Value(content.clone()))
+        .unwrap();
+    assert_eq!(
+        doc.as_str(),
+        "page {\n  title: [one\ntwo] // kept\n  note: | one\n        | two\n}\n"
+    );
+    assert!(Document::parse(doc.as_str()).is_ok());
+
+    let mut inline = Document::parse("page: (note: old, added: 2026)\n").unwrap();
+    inline
+        .set(&["page", "note"], Member::Value(content))
+        .unwrap();
+    assert_eq!(inline.as_str(), "page: (note: [one\ntwo], added: 2026)\n");
+    assert!(Document::parse(inline.as_str()).is_ok());
 }

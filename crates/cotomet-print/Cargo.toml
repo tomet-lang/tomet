@@ -8,6 +8,8 @@ description          = "Pure, serde-free printer for cotomet data values and sco
 
 [dependencies]
 tomet-ast      = { workspace = true }
+tomet-config   = { workspace = true }
+tomet-printer  = { workspace = true }
 tomet-spelling = { workspace = true }
 tomet-style    = { workspace = true }
 

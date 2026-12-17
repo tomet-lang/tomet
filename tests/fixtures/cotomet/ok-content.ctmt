@@ -1,0 +1,23 @@
+// Content: Tomet prose held as a value. `[ ... ]` and a `|` run are the same tree.
+::meta(about: [A catalog whose entries carry prose.])
+
+note: | One paragraph, with a `,` and a ) that stay prose,
+      | continued on a second line.
+      |
+      | A second paragraph, and an @link[element](https://example.com).
+bracketed: [ The same kind of value,
+  between brackets. ]
+empty: []
+page {
+  title: Example
+  note: | Inside a scope, the run lines up under its first `|`.
+        | 日本語も同じ列。
+}
+pages: (
+  (title: First, note: [short])
+  (
+    title: Second
+    note: | a run ends its line,
+          | so it is the last thing on it
+  )
+)

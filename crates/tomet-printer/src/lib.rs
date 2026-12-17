@@ -36,6 +36,29 @@ pub fn hole_to_tm(hole: &tomet_ast::Hole) -> String {
     element::render_hole(hole, &PrinterConfig::default())
 }
 
+/// The Tomet text of `content` as it stands between its brackets, without them: its blocks one
+/// after another, the lines of one paragraph on lines of their own and paragraphs parted by an
+/// empty line. Laid out as `[...]` by a `tomet_style::ContentLayout` or as a `|` run by
+/// `tomet_style::pipe_run`, it reads back as the same blocks.
+pub fn content_to_tmt(content: &[tomet_ast::Block], config: &PrinterConfig) -> String {
+    inline::render_content_blocks(content, config)
+        .trim_end_matches('\n')
+        .to_string()
+}
+
+/// A [`tomet_ast::Value`] as `.tmt` text, the way it is written in a value slot: for a writer of
+/// data that holds Tomet (cotomet's elements and content).
+pub fn value_to_tmt(value: &tomet_ast::Value, config: &PrinterConfig) -> String {
+    value::render_value_inner_with_config(value, config)
+}
+
+/// What follows the `(args)` of an element standing in a value slot -- its `[content]`, `{...}`
+/// group, `#(id)` and connects -- as [`value_to_tmt`] writes them: for a writer that lays the
+/// `(args)` out itself (cotomet's `tuple.expand_calls`).
+pub fn element_tail_to_tmt(el: &tomet_ast::Element, config: &PrinterConfig) -> String {
+    value::render_element_tail(el, config)
+}
+
 pub fn document_to_tmt_with_config(doc: &Document, config: &PrinterConfig) -> String {
     let mut out = String::new();
     block::render_file(doc, config, &mut out);

@@ -9,6 +9,8 @@ description          = "Serde support for cotomet: read and write Rust types as 
 [dependencies]
 cotomet-print    = { workspace = true }
 tomet-ast        = { workspace = true }
+tomet-config     = { workspace = true }
+tomet-printer    = { workspace = true }
 tomet-ast-parser = { workspace = true }
 tomet-scalar     = { workspace = true }
 tomet-spelling   = { workspace = true }

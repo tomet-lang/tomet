@@ -5,3 +5,6 @@
 
 ("{" @open
   "}" @close)
+
+("[" @open
+  "]" @close)

@@ -1,10 +1,11 @@
 //! Pure cotomet data model: [`Document`], [`Value`], [`Tuple`], [`Scope`], [`Bindings`], and [`Member`].
 //!
-//! Unlike [`crate::Value`], which also holds Tomet-only AST constructs
-//! (`Expr`, `Hole`, `TypeSlot`, `Blocks`) and [`EntryKey::TypeSlot`](crate::EntryKey::TypeSlot),
-//! a cotomet [`Value`] has only the four pure data forms: [`Value::Scalar`],
-//! [`Value::Tuple`], [`Value::Constructor`], and [`Value::Element`]. Keys in cotomet containers
-//! are plain [`String`]s.
+//! Unlike [`crate::Value`], which also holds the constructs that stand for a value not yet known
+//! (`Expr`, `Hole`, `TypeSlot`) and [`EntryKey::TypeSlot`](crate::EntryKey::TypeSlot), a cotomet
+//! [`Value`] is only what is written down: [`Value::Scalar`], [`Value::Tuple`],
+//! [`Value::Constructor`], [`Value::Element`], and [`Value::Blocks`] -- content, `key: [...]` or
+//! `key: | prose`, the Tomet a data file holds as a value. Keys in cotomet containers are plain
+//! [`String`]s.
 //!
 //! =[ Wire ]
 //!
@@ -13,7 +14,7 @@
 //! [`PlainValue`] via `to_plain`.
 
 use crate::plain::{PlainProject, not_plain, scalar_to_plain, tuple_to_plain_with};
-use crate::{Element, EntryKey, NotPlain, NotPlainReason, PlainValue};
+use crate::{Block, Element, EntryKey, NotPlain, NotPlainReason, PlainValue};
 use serde::{Deserialize, Serialize};
 use std::fmt;
 use tomet_scalar::Scalar;
@@ -36,9 +37,10 @@ pub type Document = crate::Document<Scope>;
 
 /// A pure cotomet data value.
 ///
-/// Only the four data forms can be constructed: scalars, tuples, inert
-/// constructors, and embedded `@name(...)` elements. Tomet-only constructs
-/// (`Expr`, `Hole`, `TypeSlot`, `Blocks`) are excluded at the type level.
+/// Only what is written down can be constructed: scalars, tuples, inert constructors, embedded
+/// `@name(...)` elements, and content. What stands for a value not yet known (`Expr`, `Hole`,
+/// `TypeSlot`) is excluded at the type level. An element and content are Tomet, kept as the
+/// Tomet AST they were read as.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[cfg_attr(feature = "schema", schemars(rename = "CotometValue"))]
@@ -53,6 +55,9 @@ pub enum Value {
     Constructor(String, Tuple),
     /// An `@`-sigiled element embedded as data (`@icon(flame)`). See [`Element`].
     Element(Box<Element>),
+    /// Content: Tomet prose held as a value, written `key: [ ... ]` or as a `|` run
+    /// (`key: | prose`, continued by `|` lines in the same column). The same tree either way.
+    Blocks(Vec<Block>),
 }
 
 impl Value {
@@ -92,6 +97,14 @@ impl Value {
     pub fn as_element(&self) -> Option<&Element> {
         match self {
             Value::Element(el) => Some(el),
+            _ => None,
+        }
+    }
+
+    /// Returns the content if this value is [`Value::Blocks`].
+    pub fn as_blocks(&self) -> Option<&[Block]> {
+        match self {
+            Value::Blocks(blocks) => Some(blocks),
             _ => None,
         }
     }
@@ -157,6 +170,7 @@ fn value_to_plain(v: &Value, path: &mut Vec<String>) -> Result<PlainValue, NotPl
         Value::Tuple(t) => tuple_to_plain_with(t, path, &mut value_to_plain),
         Value::Constructor(..) => Err(not_plain(NotPlainReason::Constructor, path)),
         Value::Element(_) => Err(not_plain(NotPlainReason::Element, path)),
+        Value::Blocks(_) => Err(not_plain(NotPlainReason::Blocks, path)),
     }
 }
 
@@ -181,6 +195,12 @@ impl From<Element> for Value {
 impl From<Box<Element>> for Value {
     fn from(el: Box<Element>) -> Self {
         Value::Element(el)
+    }
+}
+
+impl From<Vec<Block>> for Value {
+    fn from(blocks: Vec<Block>) -> Self {
+        Value::Blocks(blocks)
     }
 }
 
@@ -265,13 +285,14 @@ impl From<Value> for crate::Value {
                 crate::Value::Constructor(name, crate::Tuple::from(args))
             }
             Value::Element(el) => crate::Value::Element(el),
+            Value::Blocks(blocks) => crate::Value::Blocks(blocks),
         }
     }
 }
 
 /// Error returned when converting a [`crate::Value`], [`crate::Tuple`], [`crate::Scope`],
 /// [`crate::Bindings`], or [`crate::Member`] into pure cotomet data fails because it contains a
-/// Tomet-only construct.
+/// construct that stands for a value not yet known.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NotData {
     /// What non-data construct was encountered.
@@ -293,8 +314,6 @@ pub enum NotDataReason {
     TypeSlot,
     /// A `<$type(...)>` type slot in binding key position.
     TypeSlotKey,
-    /// `[...]` block content in value position.
-    Blocks,
 }
 
 impl NotDataReason {
@@ -307,9 +326,6 @@ impl NotDataReason {
             NotDataReason::Hole => "a hole (`<?...>`) is not read: this reader reads data only",
             NotDataReason::TypeSlot | NotDataReason::TypeSlotKey => {
                 "a type slot (`<$type>`) is not read: this reader reads data only"
-            }
-            NotDataReason::Blocks => {
-                "block content (`[...]`) is not read: this reader reads data only"
             }
         }
     }
@@ -335,6 +351,7 @@ fn convert_value(v: crate::Value, path: &mut Vec<String>) -> Result<Value, NotDa
             convert_tuple(args, path).map(|t| Value::Constructor(name, t))
         }
         crate::Value::Element(el) => Ok(Value::Element(el)),
+        crate::Value::Blocks(blocks) => Ok(Value::Blocks(blocks)),
         crate::Value::Expr(expr) => Err(NotData {
             reason: NotDataReason::Expr,
             path: path.clone(),
@@ -349,11 +366,6 @@ fn convert_value(v: crate::Value, path: &mut Vec<String>) -> Result<Value, NotDa
             reason: NotDataReason::TypeSlot,
             path: path.clone(),
             span: Some(slot.span),
-        }),
-        crate::Value::Blocks(blocks) => Err(NotData {
-            reason: NotDataReason::Blocks,
-            path: path.clone(),
-            span: blocks.first().map(|b| b.span()),
         }),
     }
 }
@@ -558,6 +570,15 @@ mod tests {
                 )),
             ),
             ("e".into(), Member::Value(Value::Element(Box::new(el)))),
+            (
+                "note".into(),
+                Member::Value(Value::Blocks(vec![Block::Paragraph(
+                    crate::Paragraph::new(
+                        vec![crate::Inline::Text("prose".into())],
+                        Span::new(20, 25),
+                    ),
+                )])),
+            ),
             ("sub".into(), Member::Scope(nested_scope)),
         ]);
 
@@ -604,11 +625,6 @@ mod tests {
                 crate::Value::TypeSlot(slot.clone()),
                 NotDataReason::TypeSlot,
                 Some(Span::new(3, 7)),
-            ),
-            (
-                crate::Value::Blocks(Vec::<Block>::new()),
-                NotDataReason::Blocks,
-                None,
             ),
             (
                 crate::Value::Tuple(

@@ -17,6 +17,7 @@
 //! - [`MultilineComma`]: how commas are written on the entries of a multi-line `(...)` group.
 //! - [`ClosingParens`]: how consecutive standalone closing `)` lines of nested `(...)` groups are collapsed.
 //! - [`ContentLayout`]: how content that runs over several lines is laid out between its brackets.
+//! - [`pipe_run`]: content written without brackets, as a `|` run.
 //! - [`FenceLines`]: how the body lines of a fenced code block are written (`Marked` or `Bare`).
 
 mod align;
@@ -26,6 +27,7 @@ mod content;
 mod fence;
 mod group;
 mod group_order;
+mod pipe_run;
 mod section;
 mod separator;
 mod spacing;
@@ -38,6 +40,7 @@ pub use content::ContentLayout;
 pub use fence::FenceLines;
 pub use group::GroupLayout;
 pub use group_order::GroupOrder;
+pub use pipe_run::pipe_run;
 pub use section::SectionTitleStyle;
 pub use separator::{ParagraphSeparator, stands_like_a_paragraph};
 pub use spacing::{BracketSpacing, ColonSpacing};

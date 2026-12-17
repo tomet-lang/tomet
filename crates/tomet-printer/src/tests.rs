@@ -1081,3 +1081,24 @@ fn element_name_no_space_setting() {
         "@cite(target:key) and @link(target: \"url:https://example.com\")\n"
     );
 }
+
+#[test]
+fn content_to_tmt_is_the_text_between_the_brackets() {
+    let doc =
+        tomet_ast_parser::parse_document("@quote[ one\n  two `[x]` | y\n\n  three ]\n").unwrap();
+    let tomet_ast::Block::Element(el) = &doc.body[0] else {
+        panic!("an element: {:?}", doc.body[0]);
+    };
+    let text = crate::content_to_tmt(el.content.as_deref().unwrap(), &PrinterConfig::default());
+    assert_eq!(text, "one\ntwo `[x]` | y\n\nthree");
+}
+
+#[test]
+fn an_element_in_a_value_slot_keeps_its_id() {
+    let doc = tomet_ast_parser::parse_document("::meta(a: @x(1)[c]{k: 1}#(i1))\n").unwrap();
+    let a = doc.header[0].args.as_ref().unwrap().get("a").unwrap();
+    assert_eq!(
+        crate::value_to_tmt(a, &PrinterConfig::default()),
+        "@x(1)[c]{k: 1}#(i1)"
+    );
+}

@@ -743,7 +743,7 @@ fn single_pass_data_file_preserves_exact_spans_past_header_declarations() {
 }
 
 #[test]
-fn cotomet_lowering_rejects_all_four_non_data_constructs_with_exact_offsets() {
+fn cotomet_lowering_rejects_what_stands_for_a_value_not_yet_known_with_exact_offsets() {
     for (src, msg_part, expected_offset) in [
         ("a: $(var.x)\n", "an expression", 3),
         ("a: {$ 1 + 2 }\n", "an expression", 3),
@@ -753,12 +753,8 @@ fn cotomet_lowering_rejects_all_four_non_data_constructs_with_exact_offsets() {
         ("a: <?matcher>\n", "a hole", 3),
         ("a: <?>\n", "a hole", 3),
         ("a: <?m>[hi]\n", "a hole", 3),
-        ("a: [hello]\n", "block content", 3),
-        ("a: []\n", "block content", 3),
-        ("a: | pipe\n", "block content", 3),
         ("::meta(a: <$int>)\n", "a type slot", 10),
         ("::meta(a: <?m>)\n", "a hole", 10),
-        ("::meta(a: [])\n", "block content", 10),
         ("a: @e() { k: <?m> }\n", "a hole", 13),
         ("::meta(a: $(x))\n", "an attribute takes no expression", 10),
     ] {
@@ -776,7 +772,6 @@ fn cotomet_lowering_rejects_all_four_non_data_constructs_with_exact_offsets() {
         ("$(var.x)", "an expression", 0),
         ("<$int>", "a type slot", 0),
         ("<?m>", "a hole", 0),
-        ("[]", "block content", 0),
         ("(<$string>: 1)", "a type slot", 1),
     ] {
         let root = parse_cst_value(src);
@@ -788,6 +783,21 @@ fn cotomet_lowering_rejects_all_four_non_data_constructs_with_exact_offsets() {
         );
         assert_eq!(err.offset, expected_offset, "{src:?}: {err:?}");
     }
+}
+
+#[test]
+fn cotomet_lowering_reads_content_as_data_in_either_spelling() {
+    for src in [
+        "a: [hello]\n",
+        "a: []\n",
+        "a: | pipe\n   | text\n",
+        "::meta(a: [])\n",
+    ] {
+        let root = parse_cst_data_file(src);
+        assert!(lower_cotomet_document(&root, src).is_ok(), "{src:?}");
+    }
+    let root = parse_cst_value("[]");
+    assert!(lower_cotomet_value(&root).is_ok());
 }
 
 #[test]

@@ -12,7 +12,15 @@
           "named": true
         },
         {
+          "type": "content",
+          "named": true
+        },
+        {
           "type": "pair",
+          "named": true
+        },
+        {
+          "type": "pipe_run",
           "named": true
         },
         {
@@ -88,7 +96,15 @@
           "named": true
         },
         {
+          "type": "content",
+          "named": true
+        },
+        {
           "type": "pair",
+          "named": true
+        },
+        {
+          "type": "pipe_run",
           "named": true
         },
         {
@@ -115,6 +131,25 @@
     }
   },
   {
+    "type": "content",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "content",
+          "named": true
+        },
+        {
+          "type": "content_text",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
     "type": "document",
     "named": true,
     "root": true,
@@ -132,7 +167,15 @@
           "named": true
         },
         {
+          "type": "content",
+          "named": true
+        },
+        {
           "type": "pair",
+          "named": true
+        },
+        {
+          "type": "pipe_run",
           "named": true
         },
         {
@@ -216,6 +259,14 @@
             "named": true
           },
           {
+            "type": "content",
+            "named": true
+          },
+          {
+            "type": "pipe_run",
+            "named": true
+          },
+          {
             "type": "scalar",
             "named": true
           },
@@ -234,6 +285,11 @@
         ]
       }
     }
+  },
+  {
+    "type": "pipe_run",
+    "named": true,
+    "fields": {}
   },
   {
     "type": "quoted_key",
@@ -350,7 +406,15 @@
           "named": true
         },
         {
+          "type": "content",
+          "named": true
+        },
+        {
           "type": "pair",
+          "named": true
+        },
+        {
+          "type": "pipe_run",
           "named": true
         },
         {
@@ -389,7 +453,15 @@
           "named": true
         },
         {
+          "type": "content",
+          "named": true
+        },
+        {
           "type": "pair",
+          "named": true
+        },
+        {
+          "type": "pipe_run",
           "named": true
         },
         {
@@ -456,9 +528,21 @@
     "named": false
   },
   {
+    "type": "[",
+    "named": false
+  },
+  {
+    "type": "]",
+    "named": false
+  },
+  {
     "type": "comment",
     "named": true,
     "extra": true
+  },
+  {
+    "type": "content_text",
+    "named": true
   },
   {
     "type": "escape_sequence",

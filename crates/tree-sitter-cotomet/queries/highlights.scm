@@ -11,6 +11,10 @@
 (string) @string
 (escape_sequence) @string.escape
 
+; content, `[ ... ]` or a `|` run: Tomet prose held as a value
+(content_text) @string
+(pipe_run) @string
+
 ; the key of a `key: value` entry
 (key) @property
 (quoted_key) @property
@@ -24,6 +28,8 @@
   "}"
   "("
   ")"
+  "["
+  "]"
 ] @punctuation.bracket
 
 ; `name { ... }` / `"a/b" { ... }`, a colon-less namespace scope

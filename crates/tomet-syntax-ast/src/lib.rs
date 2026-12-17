@@ -5,8 +5,9 @@
 //! [`Hole`], [`TypeSlot`], [`ListItem`], [`Value`], [`Tuple`], [`Scope`], [`Bindings`], [`Member`],
 //! [`Span`](tomet_span::Span)).
 //! A [`Value`] holds a [`Scalar`](tomet_scalar::Scalar) for scalar data. [`PlainValue`] is a [`Value`] as data and nothing else.
-//! [`cotomet`] defines the pure 4-variant cotomet data model (`Scalar`, `Tuple`, `Constructor`, `Element`),
-//! excluding Tomet-only `Expr`, `Hole`, `TypeSlot`, `Blocks`, and type-slot keys at the type level.
+//! [`cotomet`] defines the cotomet data model (`Scalar`, `Tuple`, `Constructor`, `Element`, `Blocks`),
+//! excluding what stands for a value not yet known (`Expr`, `Hole`, `TypeSlot`, and type-slot keys)
+//! at the type level.
 //!
 //! =[ Design Policy ]
 //!
