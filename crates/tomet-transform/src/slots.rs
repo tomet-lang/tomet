@@ -5,7 +5,7 @@
 //! one is filled from its source, and a seat that has none stops the making:
 //!
 //! - `default: auto` is made up when the document is: an id drawn for the type
-//!   (`uuid`, `nanoid`), or the moment (`datetime`, `date`), both from the [`Source`];
+//!   (`uuid`, `nanoid`), or the moment (`datetime`, `date`, `time`), both from the [`Source`];
 //! - a `default` written out is that value;
 //! - a seat with no `default` has no value source.
 //!
@@ -183,6 +183,7 @@ impl Filler<'_> {
                 let moment = self.moment.get_or_init(|| self.source.now());
                 Ok(Value::Scalar(Scalar::Text(match ty.kind() {
                     Kind::Date => date_text(moment),
+                    Kind::Time => time_text(moment),
                     _ => datetime_text(moment),
                 })))
             }
@@ -232,6 +233,11 @@ fn datetime_text(moment: &OffsetDateTime) -> String {
 /// The day the moment falls on, in its own offset, as a `date` holds it.
 fn date_text(moment: &OffsetDateTime) -> String {
     tomet_expr::format_datetime(moment, "YYYY-MM-DD")
+}
+
+/// The time of day of the moment, in its own offset, as a `time` holds it.
+fn time_text(moment: &OffsetDateTime) -> String {
+    tomet_expr::format_datetime(moment, "HH:mm:ss")
 }
 
 #[cfg(test)]
@@ -381,26 +387,28 @@ mod tests {
     }
 
     #[test]
-    fn the_moment_is_a_datetime_in_the_offset_and_a_date_is_the_day_there() {
+    fn the_moment_is_a_datetime_in_the_offset_and_a_date_and_a_time_are_its_parts_there() {
         let (doc, _) = made(
-            "::blueprint(note)\n::meta(\n  created: <$datetime(default: auto)>\n  day: <$date(default: auto)>\n)\n",
+            "::blueprint(note)\n::meta(\n  created: <$datetime(default: auto)>\n  day: <$date(default: auto)>\n  at: <$time(default: auto)>\n)\n",
             EvalValue::Scalar(Scalar::None),
             &fixed(&[]),
         )
         .unwrap();
         assert_eq!(field(&doc, "created"), text("2026-11-11T09:30:00+09:00"));
         assert_eq!(field(&doc, "day"), text("2026-11-11"));
+        assert_eq!(field(&doc, "at"), text("09:30:00"));
 
         // The day is the one the moment falls on in its own offset, not in UTC.
         let late = FixedSource::at("2026-11-11T23:30:00-05:00").unwrap();
         let (doc, _) = made(
-            "::blueprint(note)\n::meta(created: <$datetime(default: auto)>, day: <$date(default: auto)>)\n",
+            "::blueprint(note)\n::meta(created: <$datetime(default: auto)>, day: <$date(default: auto)>, at: <$time(default: auto)>)\n",
             EvalValue::Scalar(Scalar::None),
             &late,
         )
         .unwrap();
         assert_eq!(field(&doc, "created"), text("2026-11-11T23:30:00-05:00"));
         assert_eq!(field(&doc, "day"), text("2026-11-11"));
+        assert_eq!(field(&doc, "at"), text("23:30:00"));
 
         // UTC is written `Z`.
         let utc = FixedSource::at("2026-01-05T07:08:09Z").unwrap();

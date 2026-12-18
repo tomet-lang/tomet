@@ -92,6 +92,7 @@ impl<'a, 't> CstParser<'a, 't> {
 
     fn map_key_at(&self, from: usize) -> Option<EntryKey> {
         match self.raw_kind_at(from)? {
+            K::INT_NUMBER if self.time_of_day_at(from) => None,
             K::INT_NUMBER | K::FLOAT_NUMBER => {
                 let colon_tok = self.skip_ws_from(from + 1);
                 (self.kind_at(colon_tok) == Some(K::COLON)).then_some(EntryKey::Simple)
@@ -113,6 +114,19 @@ impl<'a, 't> CstParser<'a, 't> {
                 (self.kind_at(colon_tok) == Some(K::COLON)).then_some(EntryKey::Path(end))
             }
         }
+    }
+
+    /// Whether a time of day starts at `from`: two digits, a `:` and two digits, with nothing
+    /// between them and no digit after (`07:30`, `07:30:15`). It is a value wherever it stands,
+    /// as a datetime is, so `(07:30, 12:00)` is a list of two times and not the bindings
+    /// `07: 30` and `12: 00`. A number key is written with a space after its `:` (`07: 30`).
+    fn time_of_day_at(&self, from: usize) -> bool {
+        let bytes = &self.src.as_bytes()[self.start_of(from)..];
+        bytes.len() >= 5
+            && bytes[..2].iter().all(u8::is_ascii_digit)
+            && bytes[2] == b':'
+            && bytes[3..5].iter().all(u8::is_ascii_digit)
+            && !bytes.get(5).is_some_and(u8::is_ascii_digit)
     }
 
     /// Whether a scope head (`name { ... }`, `<$type> { ... }`, `"..." { ... }`, or dotted

@@ -3,7 +3,7 @@
 use std::fmt;
 use std::str::FromStr;
 
-use crate::{AutoFill, Datum, Kind, TypeError, Version, datetime, is_uuid, text};
+use crate::{AutoFill, Datum, Kind, TypeError, Version, datetime, duration, is_uuid, text};
 
 /// A type a value can be declared as: a [`Kind`] with the arguments that kind
 /// takes, and a `default`.
@@ -40,6 +40,8 @@ pub(crate) enum Form {
     Bool,
     Datetime,
     Date,
+    Time,
+    Duration,
     Version,
     Uuid {
         prefix: Option<String>,
@@ -65,6 +67,8 @@ impl Type {
             Kind::Bool => Form::Bool,
             Kind::Datetime => Form::Datetime,
             Kind::Date => Form::Date,
+            Kind::Time => Form::Time,
+            Kind::Duration => Form::Duration,
             Kind::Version => Form::Version,
             Kind::Uuid => Form::Uuid { prefix: None },
             Kind::Nanoid => Form::Nanoid {
@@ -98,6 +102,8 @@ impl Type {
             Form::Bool => Kind::Bool,
             Form::Datetime => Kind::Datetime,
             Form::Date => Kind::Date,
+            Form::Time => Kind::Time,
+            Form::Duration => Kind::Duration,
             Form::Version => Kind::Version,
             Form::Uuid { .. } => Kind::Uuid,
             Form::Nanoid { .. } => Kind::Nanoid,
@@ -161,6 +167,8 @@ impl Type {
             Form::Bool => "`true` or `false`".to_string(),
             Form::Datetime => "a date or a datetime (RFC 3339)".to_string(),
             Form::Date => "a date such as `2026-10-25`".to_string(),
+            Form::Time => "a time of day such as `07:30`".to_string(),
+            Form::Duration => "a duration such as `10m` or `1h30m`".to_string(),
             Form::Version => "a version such as `1.10.0`".to_string(),
             Form::Uuid { prefix: None } => "a UUID".to_string(),
             Form::Uuid {
@@ -183,12 +191,17 @@ impl Type {
     }
 
     /// Whether this type gives text a form of its own to be held to: `datetime`,
-    /// `date`, `version` and `uuid`. [`holds_text`](Type::holds_text) is `Some`
+    /// `date`, `time`, `duration`, `version` and `uuid`. [`holds_text`](Type::holds_text) is `Some`
     /// for exactly these.
     pub fn has_text_form(&self) -> bool {
         matches!(
             self.form,
-            Form::Datetime | Form::Date | Form::Version | Form::Uuid { .. }
+            Form::Datetime
+                | Form::Date
+                | Form::Time
+                | Form::Duration
+                | Form::Version
+                | Form::Uuid { .. }
         )
     }
 
@@ -203,6 +216,8 @@ impl Type {
         match &self.form {
             Form::Datetime => Some(datetime::parse_datetime_parts(text).is_some()),
             Form::Date => Some(datetime::is_date(text)),
+            Form::Time => Some(datetime::parse_time(text).is_some()),
+            Form::Duration => Some(duration::parse_duration(text).is_some()),
             Form::Version => Some(Version::parse(text.trim()).is_some()),
             Form::Uuid { prefix } => Some(
                 text.strip_prefix(prefix.as_deref().unwrap_or(""))

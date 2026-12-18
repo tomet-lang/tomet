@@ -104,3 +104,21 @@ fn inline_nameless_entry_in_value_group_is_rejected() {
         "a '{...}' group holds 'key: value' pairs only: give an element or a value a key (`key: @name(...)`), or write it in '(args)'"
     );
 }
+
+/// A time of day is an element's positional argument, not a binding `07: 30`.
+#[test]
+fn a_time_of_day_is_a_positional_argument() {
+    let doc = parse_document("@event(07:30, until: 12:00)\n").unwrap();
+    let Block::Element(el) = &doc.body[0] else {
+        panic!("expected an element, got {:?}", doc.body[0]);
+    };
+    let args = el.data.args.as_ref().expect("arguments");
+    assert_eq!(
+        args.unnamed().collect::<Vec<_>>(),
+        [&Value::Scalar(Scalar::Text("07:30".into()))]
+    );
+    assert_eq!(
+        args.get("until"),
+        Some(&Value::Scalar(Scalar::Text("12:00".into())))
+    );
+}

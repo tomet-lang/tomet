@@ -167,11 +167,15 @@ pub fn quoted_text(s: &str) -> String {
 /// a control character, or opens with a character that starts something, or holds a `<$`, which
 /// begins a type seat wherever it stands.
 ///
-/// A datetime (`2026-06-17T05:52:44Z`) holds a `:`, which would have it quoted; it is written bare,
-/// because the parser reads it bare as the same text. This is the one place this crate asks the
-/// type crate a question.
+/// A datetime (`2026-06-17T05:52:44Z`) and a time of day (`07:30`) hold a `:`, which would have
+/// them quoted; they are written bare, because the parser reads them bare as the same text, in a
+/// list as well as after a key. This is the one place this crate asks the type crate a question.
 pub fn write_scalar_string(s: &str, out: &mut String) {
-    if Type::bare(Kind::Datetime).holds_text(s) == Some(true) {
+    if s.trim() == s
+        && [Kind::Datetime, Kind::Time]
+            .into_iter()
+            .any(|kind| Type::bare(kind).holds_text(s) == Some(true))
+    {
         out.push_str(s);
         return;
     }
@@ -363,8 +367,11 @@ mod tests {
             string_spelling("2026-06-17T05:52:44Z"),
             "2026-06-17T05:52:44Z"
         );
+        assert_eq!(string_spelling("07:30"), "07:30");
+        assert_eq!(string_spelling("1h30m"), "1h30m");
         for quoted in [
-            "true", "false", "none", "auto", "null", "123", "45.67", "", " a", "a b",
+            "true", "false", "none", "auto", "null", "123", "45.67", "", " a", "a b", "7:30",
+            "24:00", " 07:30",
         ] {
             assert_eq!(string_spelling(quoted), format!("\"{quoted}\""));
         }
@@ -406,9 +413,15 @@ mod tests {
             " ",
             " padded ",
             "   ",
-            // Datetime (bare exception)
+            // Datetime and time of day (bare exception)
             "2026-06-17T05:52:44Z",
             "2026-10-25",
+            "07:30",
+            "07:30:15.5",
+            " 07:30",
+            // Durations are plain text
+            "10m",
+            "1h30m",
             // Plain text
             "plain",
             "hello",
@@ -421,13 +434,7 @@ mod tests {
                 // (or datetime exception)
                 assert_eq!(
                     Scalar::from_bare(&written),
-                    if Type::bare(Kind::Datetime).holds_text(s) == Some(true) {
-                        // A bare datetime is either a JSON number shape (date like 2026-10-25 is Text)
-                        // or Text.
-                        Ok(Scalar::Text(s.to_string()))
-                    } else {
-                        Ok(Scalar::Text(s.to_string()))
-                    },
+                    Ok(Scalar::Text(s.to_string())),
                     "for bare {s}"
                 );
             } else {

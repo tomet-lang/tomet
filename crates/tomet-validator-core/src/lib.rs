@@ -787,7 +787,8 @@ pub fn check_vault_only_attributes(doc: &Document, errors: &mut Vec<Diagnostic>)
 /// which is all this needs of them: the validator sits below the crate that
 /// reads settings, so the caller hands the declarations over as plain data.
 ///
-/// Only a `type:` with a form can be wrong: `uuid` and `datetime`. A field the
+/// Only a `type:` with a form of its own can be wrong ([`tomet_type::Type::has_text_form`]:
+/// `datetime`, `date`, `time`, `duration`, `version`, `uuid`). A field the
 /// document does not write, an empty one (the state in which `tomet format`
 /// generates one), and a `{$ ... }` not yet evaluated or a `<$...>` not yet filled are not reported.
 pub fn check_field_types(

@@ -68,6 +68,31 @@ pub fn is_date(text: &str) -> bool {
     parse_date(text.trim()).is_some()
 }
 
+/// A time of day, as written.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TimeParts {
+    /// 0 to 23.
+    pub hour: u8,
+    pub minute: u8,
+    pub second: u8,
+    pub nanosecond: u32,
+}
+
+/// Reads a time of day: `07:30`, `07:30:15`, `07:30:15.5`.
+///
+/// The clock of a datetime and nothing else: no date, no offset. A time is
+/// read where it is used, so it names no zone. The hour is `00` to `23`;
+/// there is no `24:00`. Surrounding whitespace is not part of it.
+pub fn parse_time(text: &str) -> Option<TimeParts> {
+    let (hour, minute, second, nanosecond) = parse_clock(text.trim())?;
+    Some(TimeParts {
+        hour,
+        minute,
+        second,
+        nanosecond,
+    })
+}
+
 /// Reads a UTC offset written `+09:00`, `-05:30` or `Z`, as seconds east of
 /// UTC. `None` for anything else.
 pub fn parse_offset_seconds(text: &str) -> Option<i32> {
@@ -201,6 +226,36 @@ mod tests {
 
     fn read(text: &str) -> DateTimeParts {
         parse_datetime_parts(text).unwrap_or_else(|| panic!("`{text}` should read"))
+    }
+
+    #[test]
+    fn a_time_is_a_clock_with_no_date_and_no_offset() {
+        let at = |h, m, s, n| {
+            Some(TimeParts {
+                hour: h,
+                minute: m,
+                second: s,
+                nanosecond: n,
+            })
+        };
+        assert_eq!(parse_time("07:30"), at(7, 30, 0, 0));
+        assert_eq!(parse_time(" 23:59:59 "), at(23, 59, 59, 0));
+        assert_eq!(parse_time("00:00:00.5"), at(0, 0, 0, 500_000_000));
+        for text in [
+            "7:30",
+            "24:00",
+            "07:60",
+            "07:30:60",
+            "07",
+            "07:30Z",
+            "07:30+09:00",
+            "2026-12-18T07:30",
+            "07:30:",
+            "07:30:15.",
+            "",
+        ] {
+            assert_eq!(parse_time(text), None, "{text}");
+        }
     }
 
     #[test]

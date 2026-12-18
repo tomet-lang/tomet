@@ -29,7 +29,7 @@
 //!   | that writes it back; there is no other reader of it.
 //! - (`auto` is a fact about a kind, not a draw)
 //!   | `default: auto` is allowed for the kinds that can make a value up --
-//!   | an id (`uuid`, `nanoid`) or the moment (`datetime`, `date`), see
+//!   | an id (`uuid`, `nanoid`) or the moment (`datetime`, `date`, `time`), see
 //!   | [`Kind::auto`] and [`AutoFill`] -- and refused for the rest. This crate
 //!   | says whether it applies and of which sort; it holds no random source
 //!   | and no clock, so whoever fills the value in owns both.
@@ -40,6 +40,7 @@
 mod arg;
 mod build;
 pub mod datetime;
+pub mod duration;
 mod error;
 mod kind;
 mod text;

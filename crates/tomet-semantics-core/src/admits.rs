@@ -63,10 +63,12 @@ pub fn admits(ty: &Type, value: &Value) -> Result<(), Mismatch> {
             _ => false,
         },
         Kind::String | Kind::Nanoid => value.as_scalar().and_then(|s| s.text()).is_some(),
-        Kind::Datetime | Kind::Date | Kind::Version | Kind::Uuid => value
-            .as_scalar()
-            .and_then(|s| s.text())
-            .is_some_and(|text| ty.holds_text(text.as_ref()) == Some(true)),
+        Kind::Datetime | Kind::Date | Kind::Time | Kind::Duration | Kind::Version | Kind::Uuid => {
+            value
+                .as_scalar()
+                .and_then(|s| s.text())
+                .is_some_and(|text| ty.holds_text(text.as_ref()) == Some(true))
+        }
     };
     if fits {
         Ok(())

@@ -116,6 +116,8 @@ fn a_kind_takes_only_its_own_arguments() {
         Kind::Bool,
         Kind::Datetime,
         Kind::Date,
+        Kind::Time,
+        Kind::Duration,
         Kind::Version,
     ] {
         for argument in ["length", "prefix", "item"] {
@@ -438,7 +440,7 @@ fn the_messages_name_the_type_and_the_argument() {
             )
             .unwrap_err()
         ),
-        "`string` has no `default: auto`; only `datetime`, `date`, `uuid` and `nanoid` make a value up"
+        "`string` has no `default: auto`; only `datetime`, `date`, `time`, `uuid` and `nanoid` make a value up"
     );
     assert_eq!(
         message(Type::build("nanoid", &[], &[("length", int(0))]).unwrap_err()),
@@ -767,6 +769,12 @@ fn holds_text_matches_intended_forms() {
     let ty = |kind| bare(kind);
     assert_eq!(ty(Kind::Datetime).holds_text("2026-10-25"), Some(true));
     assert_eq!(ty(Kind::Datetime).holds_text("not a date"), Some(false));
+    assert_eq!(ty(Kind::Time).holds_text("07:30"), Some(true));
+    assert_eq!(ty(Kind::Time).holds_text("24:00"), Some(false));
+    assert_eq!(ty(Kind::Time).holds_text("2026-10-25T07:30"), Some(false));
+    assert_eq!(ty(Kind::Duration).holds_text("1h30m"), Some(true));
+    assert_eq!(ty(Kind::Duration).holds_text("30m1h"), Some(false));
+    assert_eq!(ty(Kind::Duration).holds_text("10"), Some(false));
     assert_eq!(ty(Kind::Version).holds_text("1.10.0"), Some(true));
     assert_eq!(ty(Kind::Version).holds_text("bad"), Some(false));
     assert_eq!(
@@ -801,7 +809,7 @@ fn only_the_kinds_with_a_form_of_their_own_have_one() {
     for ty in sample() {
         let has = matches!(
             ty.kind(),
-            Kind::Datetime | Kind::Date | Kind::Version | Kind::Uuid
+            Kind::Datetime | Kind::Date | Kind::Time | Kind::Duration | Kind::Version | Kind::Uuid
         );
         assert_eq!(ty.has_text_form(), has, "{ty}");
         assert_eq!(ty.holds_text("x").is_some(), has, "{ty}");

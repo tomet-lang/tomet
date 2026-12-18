@@ -21,6 +21,13 @@ pub enum Kind {
     Datetime,
     /// A calendar date, `YYYY-MM-DD` ([`datetime::is_date`](crate::datetime::is_date)).
     Date,
+    /// A time of day, `HH:MM` or `HH:MM:SS` with an optional fraction, with no date and no
+    /// offset ([`datetime::parse_time`](crate::datetime::parse_time)).
+    Time,
+    /// A length of time: whole numbers of weeks, days, hours, minutes and seconds, largest
+    /// first, each at most once (`10m`, `1h30m`, `2d`)
+    /// ([`duration::parse_duration`](crate::duration::parse_duration)).
+    Duration,
     /// A version: dotted non-negative integers (`1`, `1.0`, `1.10.0`), with
     /// optional pre-release (`-beta`) and build metadata (`+5`)
     /// ([`Version`](crate::Version)). It is text. A bare `1.10` is read as the
@@ -44,13 +51,13 @@ pub enum Kind {
 pub enum AutoFill {
     /// A newly drawn identifier of the type's shape (`uuid`, `nanoid`).
     Id,
-    /// The moment it is made (`datetime`, `date`).
+    /// The moment it is made (`datetime`, `date`, `time`).
     Now,
 }
 
 impl Kind {
     /// Every kind, in the order they are listed to people.
-    pub const ALL: [Kind; 11] = [
+    pub const ALL: [Kind; 13] = [
         Kind::String,
         Kind::Int,
         Kind::Uint,
@@ -58,6 +65,8 @@ impl Kind {
         Kind::Bool,
         Kind::Datetime,
         Kind::Date,
+        Kind::Time,
+        Kind::Duration,
         Kind::Version,
         Kind::Uuid,
         Kind::Nanoid,
@@ -74,6 +83,8 @@ impl Kind {
             Kind::Bool => "bool",
             Kind::Datetime => "datetime",
             Kind::Date => "date",
+            Kind::Time => "time",
+            Kind::Duration => "duration",
             Kind::Version => "version",
             Kind::Uuid => "uuid",
             Kind::Nanoid => "nanoid",
@@ -91,7 +102,7 @@ impl Kind {
     pub fn auto(self) -> Option<AutoFill> {
         match self {
             Kind::Uuid | Kind::Nanoid => Some(AutoFill::Id),
-            Kind::Datetime | Kind::Date => Some(AutoFill::Now),
+            Kind::Datetime | Kind::Date | Kind::Time => Some(AutoFill::Now),
             _ => None,
         }
     }
@@ -148,6 +159,7 @@ mod tests {
             [
                 ("datetime", AutoFill::Now),
                 ("date", AutoFill::Now),
+                ("time", AutoFill::Now),
                 ("uuid", AutoFill::Id),
                 ("nanoid", AutoFill::Id),
             ]

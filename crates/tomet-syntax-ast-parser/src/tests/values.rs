@@ -294,6 +294,45 @@ fn preserves_colon_in_url_values() {
     );
 }
 
+/// A time of day (`07:30`) is one value wherever it stands, in a list as well as after a key. A
+/// number key is written with a space after its `:`.
+#[test]
+fn a_time_of_day_is_one_value_and_not_a_binding() {
+    let text = |s: &str| Value::Scalar(Scalar::Text(s.into()));
+    assert_eq!(
+        parse_value("times: (07:30, 12:00:15.5)\nat: 07:30").unwrap(),
+        Value::Tuple(Tuple::from_named(vec![
+            (
+                "times".into(),
+                Value::Tuple(Tuple::from_unnamed(vec![text("07:30"), text("12:00:15.5")]))
+            ),
+            ("at".into(), text("07:30")),
+        ]))
+    );
+    assert_eq!(
+        parse_value("(07: 30)").unwrap(),
+        Value::Tuple(Tuple::from_named([(
+            "07".into(),
+            Value::Scalar(Scalar::Int(30))
+        )]))
+    );
+    // Not the shape of a time: a one-digit hour, or a third digit, keeps the number key.
+    assert_eq!(
+        parse_value("(7:30)").unwrap(),
+        Value::Tuple(Tuple::from_named([(
+            "7".into(),
+            Value::Scalar(Scalar::Int(30))
+        )]))
+    );
+    assert_eq!(
+        parse_value("(07:300)").unwrap(),
+        Value::Tuple(Tuple::from_named([(
+            "07".into(),
+            Value::Scalar(Scalar::Int(300))
+        )]))
+    );
+}
+
 /// A quoted key is a map key (`cotomet` reads it, the tomet value grammar
 /// delegates to it), so a path can key an entry in a document's `{...}` data
 /// and in its `(args)` as well as in a standalone cotomet file.

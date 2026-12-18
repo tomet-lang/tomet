@@ -18,7 +18,8 @@ use tomet_id::IdSpec;
 /// The clock and the random source a blueprint's `default: auto` is made from.
 pub trait Source {
     /// The moment it is, written in the offset the document is to carry: a `datetime` holds it
-    /// with that offset, and a `date` holds the day it falls on there.
+    /// with that offset, a `date` holds the day it falls on there, and a `time` the time of day
+    /// it is there.
     fn now(&self) -> OffsetDateTime;
 
     /// A new id of the shape `spec` gives. Every call is a different id for a real source; a

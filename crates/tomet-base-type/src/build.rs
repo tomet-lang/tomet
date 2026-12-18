@@ -85,6 +85,8 @@ impl Type {
             Kind::Bool => Form::Bool,
             Kind::Datetime => Form::Datetime,
             Kind::Date => Form::Date,
+            Kind::Time => Form::Time,
+            Kind::Duration => Form::Duration,
             Kind::Version => Form::Version,
             Kind::Uuid => Form::Uuid {
                 prefix: get("prefix")

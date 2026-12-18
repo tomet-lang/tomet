@@ -153,7 +153,7 @@ fn read_text(name: &str, ty: &Type, text: &str) -> Result<Value, VarError> {
             "false" => Ok(Value::Scalar(Scalar::Bool(false))),
             _ => Err(bad(format!("`{text}` is not `true` or `false`"))),
         },
-        Kind::Datetime | Kind::Date | Kind::Version | Kind::Uuid => {
+        Kind::Datetime | Kind::Date | Kind::Time | Kind::Duration | Kind::Version | Kind::Uuid => {
             let trimmed = text.trim();
             if ty.holds_text(trimmed) == Some(true) {
                 Ok(Value::Scalar(Scalar::Text(trimmed.to_string())))
