@@ -1,0 +1,38 @@
+::kind(changelog)
+::id(changelog-0-7-0)
+::export(type: commonmark, path: docs/changelog/0.7.0.md)
+::meta(
+  lang:    en
+  version: 0.7.0
+)
+
+@comment[Generated from tmtroot/changelog/0.7.0.tmt. Edit that, then `tomet export .`.]
+
+=[ 0.7.0 ]
+
+Released on 2026-12-19.
+
+==[ Breaking Changes ]
+
+- @strong[config]: make the vault's file vault.ctmt, cotomet data
+- @strong[type,parser,spelling]: add \`time\` and \`duration` kinds
+- @strong[cotomet]: hold content as a value (\`key: [...]\`, \`key: | prose`)
+- @strong[cotomet,formatter]: add PrintOptions and tuple.layout multiline expansion
+- @strong[cotomet]: edit by Member/Scope and support header attribute editing
+- @strong[ast]: introduce Scope, Bindings, Member, and separate Data.meta
+- @strong[syntax]: take \`{...}` off declarations
+- @strong[syntax]: hold \`{...}\` to the pairs of \`::meta` and drop the nameless connect
+
+==[ Features ]
+
+- @strong[style,printer,formatter]: lay content out as a \`|\` run (\`pipe`)
+- @strong[syntax,spec]: support quoted dotted keys and blueprint ::type specs
+- @strong[blueprint]: support type-slot scopes and ::type declarations
+
+==[ Other ]
+
+- @strong[nix]: take tomet-convert main and re-export the quick start
+- @strong[cache]: expect the nested tuple laid out over lines
+- @strong[spec]: align syntax docs and writ rule with tree-shape
+- @strong[release]: describe the release as sisho-release makes it
+- @strong[changelog]: list the release pages with an expression
