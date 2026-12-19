@@ -52,8 +52,14 @@ impl std::error::Error for ConfigError {
     }
 }
 
+/// The config the text of a vault's file, `vault.ctmt`, declares, with nothing under or over it.
+///
+/// The text is cotomet data, and what it may declare is the vault's
+/// ([`Host::Vault`](tomet_attribute::Host::Vault)).
 pub fn load_config_from_str(src: &str) -> Result<Config, ConfigError> {
-    let doc = tomet_ast_parser::parse_document(src)
+    let doc = tomet_ast_parser::parse_data_document(src)
         .map_err(|source| ConfigError::Parse { path: None, source })?;
-    Ok(Config::from_doc(&doc))
+    let mut layer = crate::ConfigLayer::from_doc(&doc);
+    layer.restrict_to(tomet_attribute::Host::Vault);
+    Ok(Config::from_layers([&layer]))
 }

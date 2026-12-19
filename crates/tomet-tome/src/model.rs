@@ -1,6 +1,6 @@
 //! What a [`Tome`] owns.
 
-use tomet_ast::Document;
+use tomet_ast::{Attribute, Document};
 
 /// A vault's tree of parsed documents. Built by [`Tome::build`]; read through [`Tome::node`].
 #[derive(Debug, Clone, PartialEq)]
@@ -11,9 +11,10 @@ pub struct Tome {
 /// The top of the tree.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Vault {
-    /// The vault's config document, whose `::` declarations are the vault's heading part. A vault
-    /// found with no config document has none, and an empty heading part.
-    pub config: Option<NamedFile>,
+    /// The vault's own declarations, the header of its file (`vault.ctmt`): the vault's heading
+    /// part. That file is data, so it adds no sections to the tree. A vault found with no such file
+    /// has none.
+    pub declarations: Vec<Attribute>,
     /// The vault's root directory, which is a [`Folder`] like any other.
     pub root: Folder,
 }
@@ -49,7 +50,7 @@ impl Child {
 }
 
 /// A parsed [`Document`] and the name of the file it was read from: what a [`crate::Node::Document`] stands for,
-/// and what a Vault's config and a Folder's entry are.
+/// and what a Folder's entry is.
 #[derive(Debug, Clone, PartialEq)]
 pub struct NamedFile {
     /// The file name, without its directory.

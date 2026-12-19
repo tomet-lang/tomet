@@ -521,7 +521,7 @@ mod tests {
     use super::*;
 
     const BLUEPRINT: &str = "::kind(blueprint)\n::blueprint(note)\n::meta(\n  date: \"2026\"\n)\n\n=[ Items ]#(items)::rule(allow: (task))\n";
-    const UUID_SETTINGS: &str = "::kind(config)\n::field(id: (type: uuid))\n";
+    const UUID_SETTINGS: &str = "::kind(vault)\n::field(id: (type: uuid))\n";
 
     fn texts(items: &[&str]) -> Vec<String> {
         items.iter().map(|s| s.to_string()).collect()
@@ -645,7 +645,7 @@ mod tests {
         dictionaries.add(
             "tomet.tmt",
             &tomet_ast_parser::parse_document(
-                "::dictionary(tomet)\n\n;@term(\"vault.config.tmt\")#(vault-config)\n| The file that marks a vault.\n",
+                "::dictionary(tomet)\n\n;@term(\"vault.ctmt\")#(vault-file)\n| The file that marks a vault.\n",
             )
             .expect("parses"),
         );
@@ -667,10 +667,8 @@ mod tests {
                 })
                 .collect()
         };
-        assert!(
-            reasons("a @term(tomet#vault-config) b @term(\"vault.config.tmt\") c\n").is_empty()
-        );
-        assert_eq!(reasons("a @term(#vault-config) b\n").len(), 1);
+        assert!(reasons("a @term(tomet#vault-file) b @term(\"vault.ctmt\") c\n").is_empty());
+        assert_eq!(reasons("a @term(#vault-file) b\n").len(), 1);
         assert_eq!(reasons("a @term(tomet#gone) b\n").len(), 1);
         // A definition, a `@term` block of a dictionary's body, is not a mention.
         assert!(reasons("::dictionary(d)\n\n;@term(\"w\")[ W ]\n").is_empty());
@@ -706,7 +704,7 @@ mod tests {
     #[test]
     fn a_standalone_document_does_not_get_the_vaults_dictionaries_but_may_be_one() {
         let vault = vault_with_dictionary();
-        let mention = "a @term(tomet#vault-config) b\n";
+        let mention = "a @term(tomet#vault-file) b\n";
         assert!(
             vault
                 .diagnostics(&vault.parse(&format!("{PROMISE}{mention}")).unwrap().0, &[])

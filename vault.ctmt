@@ -1,30 +1,31 @@
-::kind(config)
+::kind(vault)
 ::id(config-vault)
 ::macro(
   copyright:    "(C) 2026 Tomet Projects"
   generated_by: @comment[ Generated from $(1). Edit that, then `tomet export .`. ]
 )
 ::format(
-  meta: (always_newline: true)
-  section: (
+  meta { always_newline: true }
+  section {
     space_inside_brackets: true
     blank_before: true
     blank_after:  true
-  )
-  tuple: (
+  }
+  tuple {
     align_values:    true
     collapse_closing_parens: true
     multiline_comma: never
-  )
-  list:      (multiline.style.content: "box")
-  code:      (fence.lines: "marked")
-  attribute: (blank_after: true, blank_between: false)
-  element: (
-    table:   (adjust_width: auto, max_col_width: 50)
-    link:    (no_space: true, group_order: "[]()")
-    quote:   (always_newline: true)
-    callout: (style: (content: block))
-))
+  }
+  list      { multiline.style.content: "box" }
+  code      { fence.lines: "marked" }
+  attribute { blank_after: true, blank_between: false }
+  element {
+    table   { adjust_width: auto, max_col_width: 50 }
+    link    { no_space: true, group_order: "[]()" }
+    quote   { always_newline: true }
+    callout { style.content: block }
+  }
+)
 ::field(
   aliases:    (type: list, always_newline: true)
   created:    (type: datetime, format: rfc3339, offset: "+09:00")
@@ -47,9 +48,7 @@
   @file(tmtroot/schema/roots.vocabulary.tmt)
   @file(tmtroot/schema/catasto@0.1.0.vocabulary.tmt)
 )
-::dictionary(
-  tomet: @file(tmtroot/dict/tomet.dict.tmt)
-)
+::dictionary(tomet: @file(tmtroot/dict/tomet.dict.tmt))
 ::blueprint(
   writ:      @file(tmtroot/schema/writ.blueprint.tmt)
   element:   @file(tmtroot/schema/element.blueprint.tmt)

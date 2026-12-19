@@ -4,7 +4,7 @@ use tomet_ast::{Block, Document, Inline};
 use tomet_sort::{CollationSpec, Collator};
 use tomet_tree::Visit;
 
-use crate::{BuildError, Child, Folder, Heading, NamedFile, Node, Tome, children, walk};
+use crate::{BuildError, Child, Folder, Heading, Node, Tome, children, walk};
 
 fn parse(source: &str) -> Document {
     tomet_ast_parser::parse_document(source).expect("test source parses")
@@ -18,7 +18,7 @@ fn build_with(collator: &Collator, files: &[(&str, &str)]) -> Tome {
     Tome::build(
         "self.tmt",
         collator,
-        None,
+        Vec::new(),
         files.iter().map(|(path, source)| (*path, parse(source))),
     )
     .expect("assembles")
@@ -85,7 +85,7 @@ fn declared(heading: Heading<'_>) -> Vec<&str> {
 fn the_entry_is_the_folders_own_node_and_not_a_child() {
     let tome = build(&[
         ("a.tmt", "=[ A ]\n"),
-        ("self.tmt", "::kind(config)\n\n=[ Root ]\n"),
+        ("self.tmt", "::kind(note)\n\n=[ Root ]\n"),
         ("sub/self.tmt", "::kind(note)\n"),
         ("sub/b.tmt", "=[ B ]\n"),
     ]);
@@ -119,7 +119,7 @@ fn a_custom_entry_name_is_the_one_that_counts() {
     let tome = Tome::build(
         "index.tmt",
         &Collator::codepoint(),
-        None,
+        Vec::new(),
         [
             ("d/index.tmt", parse("::kind(note)\n")),
             ("d/self.tmt", parse("")),
@@ -217,14 +217,20 @@ fn an_entry_documents_sections_come_before_its_folders_children() {
 }
 
 #[test]
-fn the_config_document_heads_the_vault() {
-    let config = NamedFile {
-        name: "vault.config.tmt".into(),
-        file: parse("::kind(config)\n\n=[ Vault ]\n"),
-    };
-    let tome = Tome::build::<&str>("self.tmt", &Collator::codepoint(), Some(config), []).unwrap();
-    assert_eq!(declared(tome.node().heading()), ["kind"]);
-    assert_eq!(outline(&tome), ["vault", "  section Vault", "  dir "]);
+fn the_vaults_own_declarations_head_the_vault_and_its_root_body_is_the_root_entry() {
+    let declarations = tomet_ast_parser::parse_data_document("::kind(vault)\n::id(home)\n")
+        .expect("parses")
+        .header;
+    let tome = Tome::build(
+        "self.tmt",
+        &Collator::codepoint(),
+        declarations,
+        [("self.tmt", parse("::kind(note)\n\n=[ Home ]\n"))],
+    )
+    .unwrap();
+    assert_eq!(declared(tome.node().heading()), ["kind", "id"]);
+    // The vault's file is data: the first section in the tree is the root entry's.
+    assert_eq!(outline(&tome), ["vault", "  dir ", "    section Home"]);
 }
 
 #[test]
@@ -296,7 +302,7 @@ fn documents_that_cannot_make_a_tree_are_refused() {
         Tome::build(
             "self.tmt",
             &Collator::codepoint(),
-            None,
+            Vec::new(),
             files.iter().map(|p| (*p, parse(""))),
         )
         .map(|_| ())

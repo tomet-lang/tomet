@@ -247,7 +247,7 @@ fn an_attribute_out_of_its_host_says_where_it_may_be_written() {
         .map(ToString::to_string);
     assert_eq!(
         message.as_deref(),
-        Some("`::page` may only be written in a `.ctmt` file")
+        Some("`::page` may only be written in a `.ctmt` file other than `vault.ctmt`")
     );
 }
 

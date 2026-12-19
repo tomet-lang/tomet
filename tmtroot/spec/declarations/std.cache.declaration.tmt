@@ -19,7 +19,7 @@ vault が使うキャッシュの置き場所を宣言する。既定パスは�
 
 =[ 書く場所 ]
 
-@term(tomet#vault-config) の中に、一つだけ。@file(tmtroot/spec/declarations/std.workspace.declaration.tmt) と同じく、vault の設定にしか書けない。
+@term(tomet#vault-file) の中に、一つだけ。@file(tmtroot/spec/declarations/std.workspace.declaration.tmt) と同じく、vault の設定にしか書けない。
 
 フォルダの @term(tomet#folder-config) や文書の先頭に書いても効かず、`tomet check` が報告する。設定の層ではない `::kind(config)` の文書（見本や雛形）は読まれないので報告しない。層の仕組みは @file(tmtroot/spec/features/config.tmt)。
 

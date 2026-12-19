@@ -9,8 +9,10 @@
 //! =[ What each level is ]
 //!
 //! - (Vault)
-//!   | The vault's config document ([`Vault::config`]) is its heading part. Its one child is the
-//!   | vault's root directory, which is a [`Folder`] like any other.
+//!   | The vault's own declarations ([`Vault::declarations`], the header of `vault.ctmt`) are its
+//!   | heading part. That file is data, so a Vault has no sections of its own: its one child is the
+//!   | vault's root directory, which is a [`Folder`] like any other, and the root's body is the
+//!   | root Folder's entry document.
 //! - (Folder)
 //!   | A directory. Its entry document ([`Folder::entry`], named by the vault) is its own node:
 //!   | the leading `::` declarations of it are the Folder's heading part and its sections sit

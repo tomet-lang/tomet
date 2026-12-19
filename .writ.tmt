@@ -185,7 +185,7 @@ edit would be lost at the next export, silently.
 The banner is written `$macro.generated_by(self::path)` and not typed
 out because typing it puts the source's own path inside the source, where
 it goes stale the moment the file moves. The wording lives once, in
-`vault.config.tmt`.
+`vault.ctmt`.
 
 ---[ Guard ]---
 
@@ -248,9 +248,9 @@ Rejected, in the order they were argued:
   repository's own conventions position (`.writ.tmt`, one per directory).
   A blueprint is none of the three.
 
-`vault.config.tmt` stays at the root, and not by the principle just
-rejected. `find_config_file` returns the directory it was found in as
-`config_root`, so its position is what declares where a vault begins: it
+`vault.ctmt` stays at the root, and not by the principle just
+rejected. `find_vault` returns the directory it was found in as
+`vault_root`, so its position is what declares where a vault begins: it
 is a boundary marker, like `Cargo.toml` or `package.json`. Making the
 directory the marker instead -- `.tomet/config.tmt`, the way `.git/`
 works -- is coherent and undecided, and is held up by the four spellings

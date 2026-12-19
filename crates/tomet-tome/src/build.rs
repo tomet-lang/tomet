@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;
 use std::fmt;
 
-use tomet_ast::Document;
+use tomet_ast::{Attribute, Document};
 use tomet_sort::Collator;
 
 use crate::model::{Child, Folder, NamedFile, Tome, Vault};
@@ -47,11 +47,12 @@ impl Tome {
     /// does not tell apart are put in the order of their code points, so the order never depends
     /// on the order `files` came in.
     ///
-    /// `config` is the vault's config document, which belongs to no directory.
+    /// `declarations` are the vault's own (the header of its file, `vault.ctmt`), which belongs to no
+    /// directory.
     pub fn build<P: AsRef<str>>(
         entry: &str,
         collator: &Collator,
-        config: Option<NamedFile>,
+        declarations: Vec<Attribute>,
         files: impl IntoIterator<Item = (P, Document)>,
     ) -> Result<Tome, BuildError> {
         let mut root = Draft::default();
@@ -65,7 +66,7 @@ impl Tome {
         }
         Ok(Tome {
             vault: Vault {
-                config,
+                declarations,
                 root: root.finish(String::new(), collator),
             },
         })

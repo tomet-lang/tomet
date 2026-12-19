@@ -47,19 +47,44 @@ fn a_variable_is_a_declaration_with_a_type_it_can_have_and_a_default_that_fits()
     }
 }
 
-/// Each concern of the vault config is a declaration of its own, and they are clean.
+/// What a document may say about how it is read is a declaration of its own each, and clean.
 #[test]
-fn the_config_declarations_are_clean() {
+fn the_settings_of_a_document_are_clean() {
     let doc = parse(
-        "::kind(config)\n::format(callout: (style: (content: block)))\n\
+        "::kind(note)\n::format(callout: (style: (content: block)))\n\
          ::field(created: (type: datetime))\n\
-         ::blueprint(a: @file(a.blueprint.tmt))\n\
-         ::vocabulary(@file(deck.vocabulary.tmt))\n\
-         ::workspace(ignore: (\"x\"))\n\
          ::export(type: commonmark)\n",
     );
     let errors = validate_document(&doc);
     assert!(errors.is_empty(), "{errors:?}");
+}
+
+/// What only the vault declares -- what governs it, and the files it is read with -- is reported
+/// where a document writes it, with the one file it belongs in.
+#[test]
+fn what_only_the_vault_declares_is_reported_in_a_document() {
+    let doc = parse(
+        "::blueprint(a: @file(a.blueprint.tmt))\n\
+         ::vocabulary(@file(deck.vocabulary.tmt))\n\
+         ::workspace(ignore: (\"x\"))\n",
+    );
+    let errors = validate_document(&doc);
+    let reported: Vec<&str> = errors
+        .iter()
+        .filter_map(|e| match e {
+            Diagnostic::NotForThisHost {
+                attribute,
+                only_in: "`vault.ctmt`",
+                ..
+            } => Some(attribute.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        reported,
+        ["blueprint", "vocabulary", "workspace"],
+        "{errors:?}"
+    );
 }
 
 /// `::config` and `::settings` are not declarations: what they held is split into the declarations above.
@@ -101,7 +126,6 @@ fn declarations_are_checked() {
     for src in [
         "::macro(gh: \"https://x/$(1)\")\n",
         "::var(n: (type: int, default: 3))\n",
-        "::workspace(ignore: (\"target\", \".git\"))\n",
         "::format(element: (table: (max_col_width: 50)), meta: (always_newline: true))\n",
     ] {
         let errors = validate_document(&parse(src));

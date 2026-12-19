@@ -600,17 +600,18 @@ impl Declared {
     }
 }
 
-/// Validates the standard declarations of a `.ctmt` file header against
-/// [`tomet_attribute::Host::Ctmt`].
+/// Validates the standard declarations of a `.ctmt` file header against `host`:
+/// [`tomet_attribute::Host::Vault`] for the vault's file, `vault.ctmt`, and
+/// [`tomet_attribute::Host::Ctmt`] for any other.
 ///
 /// Reports host restrictions, duplicate singletons, version format errors,
 /// too many arguments, and invalid macro/var definitions. Names that are not standard are
 /// [`check_header`]'s: a vocabulary's attribute, or unknown.
-pub fn check_ctmt_attributes(declarations: &[Declared], errors: &mut Vec<Diagnostic>) {
+pub fn check_ctmt_attributes(declarations: &[Declared], host: Host, errors: &mut Vec<Diagnostic>) {
     use tomet_attribute::{Problem, check_attributes};
 
     let decls: Vec<_> = declarations.iter().map(|d| d.attribute.clone()).collect();
-    for (idx, problem) in check_attributes(&decls, Host::Ctmt) {
+    for (idx, problem) in check_attributes(&decls, host) {
         let span = declarations[idx].span;
         match problem {
             Problem::NotForThisHost { attribute, scope } => {
@@ -760,24 +761,6 @@ pub fn check_vocabulary_params(doc: &Document, errors: &mut Vec<Diagnostic>) {
             reason: problem.reason,
             span,
         });
-    }
-}
-
-/// Reports each top-level declaration only the vault config may write (`AttributeKind::is_vault_only`).
-///
-/// The caller decides whether the document is allowed to write them (the vault config is; a folder
-/// config and an ordinary document are not), because that takes the path, which this crate never has.
-pub fn check_vault_only_attributes(doc: &Document, errors: &mut Vec<Diagnostic>) {
-    for declaration in &doc.header {
-        if let tomet_semantics::ElementKind::Attribute(kind) =
-            tomet_semantics::classify_attribute_lenient(declaration)
-            && kind.is_vault_only()
-        {
-            errors.push(Diagnostic::VaultOnlyAttribute {
-                name: kind.name().to_string(),
-                span: declaration.span,
-            });
-        }
     }
 }
 

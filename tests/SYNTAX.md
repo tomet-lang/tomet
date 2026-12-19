@@ -2326,6 +2326,16 @@ Attribute ::element
   args    {card: {placement: "block"}}
 ```
 
+検証:
+
+```
+`::workspace` may only be written in `vault.ctmt`
+`::blueprint` may only be written in `vault.ctmt`
+`::vocabulary` may only be written in `vault.ctmt`
+`::dictionary` may only be written in `vault.ctmt`
+`::migration` may only be written in `vault.ctmt`
+```
+
 ### 宣言は `{...}` を取らない。`::vocabulary(ns, version: ...)` と `::blueprint(kind, version: ...)` は、自分について言うことも `(...)` に書く。辞書の語は本文のブロック（`;@term("語")[説明]`）
 
 ```tmt
@@ -2761,6 +2771,12 @@ parse error: 2:3: a '{...}' group holds 'key: value' pairs only: give an element
 ```
 Attribute ::workspace
   args    {ignore: list("a")}
+```
+
+検証:
+
+```
+`::workspace` may only be written in `vault.ctmt`
 ```
 
 > **パースは通る。** 上が実際の結果。

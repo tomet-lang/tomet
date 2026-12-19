@@ -9,6 +9,9 @@ use std::path::Path;
 
 use tomet_ast::Document;
 
+/// The vault's file as read: cotomet data whose header is the vault's declarations.
+type VaultFile = Document<tomet_ast::Scope>;
+
 use crate::{Unresolved, Vault};
 
 /// What checking finds in one document that parsed: the validator's
@@ -45,8 +48,8 @@ impl Vault {
     ///
     /// The document is validated as written, against the vocabularies it has
     /// in scope, the blueprint its `::kind` names (if the vault declares one),
-    /// and the `type:` the settings declare for its `::meta` fields, and no
-    /// setting that only the vault config may make is written anywhere but there. Then a
+    /// and the `type:` the settings declare for its `::meta` fields; what only
+    /// `vault.ctmt` may declare is reported where a document writes it. Then a
     /// copy of it is prepared, to report what could not be resolved; `doc`
     /// itself is not changed, so the spans in the findings are the ones in the
     /// text the caller has.
@@ -61,22 +64,6 @@ impl Vault {
             .and_then(|path| std::fs::read_to_string(path).ok())
             .and_then(|src| tomet_ast_parser::parse_document(&src).ok());
         let mut diagnostics = self.diagnostics(doc, blueprint.as_slice());
-
-        // What only the vault config may set has no effect anywhere else. This
-        // is the one check that needs the path: the validator cannot tell a
-        // vault config from any other document by what is in it.
-        if !may_set_vault_only(path, doc, self.config.workspace.folder_entry()) {
-            tomet_validator::check_vault_only_attributes(doc, &mut diagnostics);
-        }
-
-        // The vault config names the Folder entry file, and what it names must be a file name.
-        if path.file_name().and_then(|name| name.to_str())
-            == Some(tomet_load_config::VAULT_CONFIG_FILE)
-        {
-            diagnostics.extend(folder_entry_problem(doc));
-        }
-
-        diagnostics.extend(self.registry_name_mismatches(doc));
 
         // A `{$ ... }` with no value is not an error: a document showing one
         // as an example is a legitimate document, and `export` leaves it
@@ -117,24 +104,31 @@ impl Vault {
     }
 }
 
-/// Whether `doc`, read from `path`, may write what only the vault config sets.
-///
-/// The vault config may. So may a config document that is not a layer of any
-/// stack -- a sample or a template under another name -- because nothing reads it,
-/// so there is nothing for the setting to fail to affect. A Folder's entry file
-/// (named `entry`, see [`tomet_config::WorkspaceConfig::folder_entry`]) and an
-/// ordinary document are the layers it would be wrongly written in.
-fn may_set_vault_only(path: &Path, doc: &Document, entry: &str) -> bool {
-    let name = path.file_name().and_then(|name| name.to_str());
-    if name == Some(tomet_load_config::VAULT_CONFIG_FILE) {
-        return true;
+impl Vault {
+    /// What checking finds in the vault's file, `vault.ctmt`, beyond what any `.ctmt` is checked
+    /// for (its declarations, against [`Host::Vault`](tomet_attribute::Host::Vault), are the
+    /// caller's): anything written below the declarations, an entry name that is not a file name,
+    /// and a registration whose key is not the name the registered file gives itself.
+    pub fn vault_file_findings(&self, doc: &VaultFile) -> Vec<tomet_validator::Diagnostic> {
+        let mut diagnostics = Vec::new();
+        if !doc.body.is_empty() {
+            let start = doc
+                .header
+                .last()
+                .map_or(doc.span.start, |last| last.span.end);
+            diagnostics.push(tomet_validator::Diagnostic::VaultFileBody {
+                span: tomet_span::Span::new(start, doc.span.end),
+            });
+        }
+        diagnostics.extend(folder_entry_problem(doc));
+        diagnostics.extend(self.registry_name_mismatches(doc));
+        diagnostics
     }
-    name != Some(entry) && tomet_attribute::document_kind(doc).as_deref() == Some("config")
 }
 
-/// The report on `workspace.folder.entry` in the vault config `doc`, when it is not a bare file
+/// The report on `workspace.folder.entry` in the vault's file `doc`, when it is not a bare file
 /// name. Read off `doc` itself, not the vault's loaded config: the text may be an unsaved edit.
-fn folder_entry_problem(doc: &Document) -> Option<tomet_validator::Diagnostic> {
+fn folder_entry_problem(doc: &VaultFile) -> Option<tomet_validator::Diagnostic> {
     let reason = tomet_config::Config::from_doc(doc)
         .workspace
         .folder_entry_problem()?;
@@ -154,7 +148,7 @@ impl Vault {
     /// The entries of `doc`'s `::blueprint` and `::dictionary` whose key is not the name the
     /// registered file gives itself. A file that cannot be read or parsed is not reported here: the
     /// vault reports that once, where it loads it.
-    fn registry_name_mismatches(&self, doc: &Document) -> Vec<tomet_validator::Diagnostic> {
+    fn registry_name_mismatches(&self, doc: &VaultFile) -> Vec<tomet_validator::Diagnostic> {
         use tomet_attribute::AttributeKind;
 
         let mut out = Vec::new();

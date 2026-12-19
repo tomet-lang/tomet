@@ -351,7 +351,7 @@ fn check_ctmt_attributes_reports_expected_diagnostics() {
         ),
     ];
     let mut errors = Vec::new();
-    check_ctmt_attributes(&declared, &mut errors);
+    check_ctmt_attributes(&declared, tomet_attribute::Host::Ctmt, &mut errors);
     assert_eq!(errors, vec![]);
 
     // 2. Non-standard declarations and ::use are accepted; NotForThisHost, Repeated, and InvalidDefinition are reported
@@ -397,7 +397,7 @@ fn check_ctmt_attributes_reports_expected_diagnostics() {
         .map(|(d, s)| Declared::new(d, s))
         .collect();
     let mut errors = Vec::new();
-    check_ctmt_attributes(&declared, &mut errors);
+    check_ctmt_attributes(&declared, tomet_attribute::Host::Ctmt, &mut errors);
 
     assert!(
         !errors

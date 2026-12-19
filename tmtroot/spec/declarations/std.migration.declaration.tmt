@@ -17,4 +17,4 @@
 
 =[ 書く場所 ]
 
-`.tmt` の文書の先頭に一つ。ふつうは @term(tomet#vault-config)。
+@term(tomet#vault-file) に一つ。ほかには書けない。

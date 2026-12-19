@@ -62,14 +62,14 @@ mod tests {
 
     #[test]
     fn vault_config_keys_are_all_covered() {
-        // Drift guard: verifies that every setting configured in the root vault config
+        // Drift guard: verifies that every setting configured in the root vault's file
         // is declared in all_config_specs().
-        let file = tomet_load_config::VAULT_CONFIG_FILE;
+        let file = tomet_load_config::VAULT_FILE;
         let root_config = std::fs::read_to_string(file)
             .or_else(|_| std::fs::read_to_string(format!("../{file}")))
             .unwrap_or_else(|_| panic!("{file} must exist"));
 
-        let doc = tomet_ast_parser::parse_document(&root_config).unwrap();
+        let doc = tomet_ast_parser::parse_data_document(&root_config).unwrap();
         let specs = all_config_specs();
         let all_keys: std::collections::HashSet<String> = specs
             .iter()

@@ -32,7 +32,7 @@
 
 =[ 宣言（既定パスなし） ]
 
-キャッシュの置き場所に既定パスは設けない。@term(tomet#vault-config) で `::cache(...)` が宣言されていない vault では、`$cache.*` は使用不可になる（@file(tmtroot/spec/declarations/std.cache.declaration.tmt)）。
+キャッシュの置き場所に既定パスは設けない。@term(tomet#vault-file) で `::cache(...)` が宣言されていない vault では、`$cache.*` は使用不可になる（@file(tmtroot/spec/declarations/std.cache.declaration.tmt)）。
 
 - `local: false`（既定）を使うには `::cache(dir: "...")` の宣言が要る。
 - `local: true` を使うには `::cache(local: true)` の宣言が要る。

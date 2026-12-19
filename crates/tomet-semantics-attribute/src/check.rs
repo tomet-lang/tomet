@@ -151,12 +151,13 @@ pub fn check_attributes(attributes: &[Attribute], host: Host) -> Vec<(usize, Pro
         };
         let spec = kind.spec();
 
-        if !spec.scope.allows(host) {
+        let scope = decl.scope().unwrap_or(spec.scope);
+        if !scope.allows(host) {
             problems.push((
                 idx,
                 Problem::NotForThisHost {
                     attribute: spec.name,
-                    scope: spec.scope,
+                    scope,
                 },
             ));
             continue;
@@ -191,7 +192,11 @@ pub fn check_attributes(attributes: &[Attribute], host: Host) -> Vec<(usize, Pro
         }
 
         match kind {
-            AttributeKind::Kind | AttributeKind::Use => {
+            AttributeKind::Kind => {
+                check_version_slot(idx, decl, spec.name, &mut problems);
+                check_vault_kind(idx, decl, host, &mut problems);
+            }
+            AttributeKind::Use => {
                 check_version_slot(idx, decl, spec.name, &mut problems);
             }
             AttributeKind::Version | AttributeKind::Blueprint => {
@@ -276,6 +281,36 @@ fn check_version_slot(
     if let Some(version) = view.get("version") {
         check_version(idx, name, version, problems);
     }
+}
+
+/// The kind that names the vault's own file, `vault.ctmt`.
+pub const VAULT_KIND: &str = "vault";
+
+/// `vault` is the kind of the vault's file and of nothing else: `vault.ctmt` that says it is of
+/// another kind, and any other file that says it is a vault, say something that is not so. The file
+/// name is what makes a vault, so `vault.ctmt` may leave `::kind` out.
+fn check_vault_kind(
+    idx: usize,
+    decl: &Attribute,
+    host: Host,
+    problems: &mut Vec<(usize, Problem)>,
+) {
+    let Some(written) = crate::read::kind_name(decl) else {
+        return;
+    };
+    let reason = match (host, written == VAULT_KIND) {
+        (Host::Vault, false) => "the vault's file, `vault.ctmt`, is of kind `vault`",
+        (Host::Tmt | Host::Ctmt, true) => "only the vault's file, `vault.ctmt`, is of kind `vault`",
+        _ => return,
+    };
+    problems.push((
+        idx,
+        Problem::InvalidDefinition {
+            attribute: "kind",
+            name: written,
+            reason: reason.to_string(),
+        },
+    ));
 }
 
 /// The version an attribute wrote, where its kind keeps it: `::version(1.10)` takes it as an
@@ -627,7 +662,7 @@ mod tests {
                 .collect::<Vec<_>>(),
             [Problem::NotForThisHost {
                 attribute: "profile",
-                scope: Scope::Tmt,
+                scope: Scope::TMT,
             }]
         );
     }
@@ -973,7 +1008,7 @@ mod tests {
                 Value::Scalar(Scalar::Text("deck".into())),
             )])),
         );
-        // `use` is Scope::Both
+        // `use` is written anywhere
         assert!(check_attributes(std::slice::from_ref(&use_decl), Host::Tmt).is_empty());
         assert!(check_attributes(&[use_decl], Host::Ctmt).is_empty());
 
@@ -984,7 +1019,7 @@ mod tests {
                 Value::Scalar(Scalar::Text("commonmark".into())),
             )])),
         );
-        // `export` is Scope::Tmt
+        // `export` is a document's alone
         assert!(check_attributes(std::slice::from_ref(&export_decl), Host::Tmt).is_empty());
         let problems = check_attributes(&[export_decl], Host::Ctmt);
         assert_eq!(problems.len(), 1);
@@ -992,7 +1027,7 @@ mod tests {
             problems[0].1,
             Problem::NotForThisHost {
                 attribute: "export",
-                scope: Scope::Tmt,
+                scope: Scope::TMT,
             }
         );
     }
@@ -1117,7 +1152,9 @@ mod tests {
     #[test]
     fn a_dictionary_header_and_registration_are_both_parentheses() {
         assert!(problems_of("::dictionary(tomet)\n").is_empty());
-        assert!(problems_of("::dictionary(tomet: @file(tomet.dict.tmt))\n").is_empty());
+        assert!(
+            problems_in("::dictionary(tomet: @file(tomet.dict.tmt))\n", Host::Vault).is_empty()
+        );
     }
 
     #[test]
@@ -1127,15 +1164,25 @@ mod tests {
             problems_of("::vocabulary(namespace: deck, version: \"0.1.0\", open: true)\n")
                 .is_empty()
         );
-        assert!(problems_of("::vocabulary(@file(deck@0.1.0.vocabulary.tmt))\n").is_empty());
         assert!(
-            problems_of(
-                "::vocabulary(@file(writ@0.1.0.vocabulary.tmt), @file(writ@0.2.0.vocabulary.tmt))\n"
+            problems_in(
+                "::vocabulary(@file(deck@0.1.0.vocabulary.tmt))\n",
+                Host::Vault
+            )
+            .is_empty()
+        );
+        assert!(
+            problems_in(
+                "::vocabulary(@file(writ@0.1.0.vocabulary.tmt), @file(writ@0.2.0.vocabulary.tmt))\n",
+                Host::Vault
             )
             .is_empty()
         );
         assert_eq!(
-            problems_of("::vocabulary(deck: @file(deck.vocabulary.tmt))\n"),
+            problems_in(
+                "::vocabulary(deck: @file(deck.vocabulary.tmt))\n",
+                Host::Vault
+            ),
             [Problem::InvalidDefinition {
                 attribute: "vocabulary",
                 name: "deck".into(),
@@ -1150,8 +1197,12 @@ mod tests {
     fn the_parentheses_of_an_entries_declaration_hold_entries() {
         assert!(problems_of("::macro()\n").is_empty());
         assert!(problems_of("::meta(a: 1, b: 2)\n").is_empty());
-        for src in ["::macro(gh)\n", "::meta(2, a: 1)\n", "::workspace(x)\n"] {
-            let found = problems_of(src);
+        for (src, host) in [
+            ("::macro(gh)\n", Host::Tmt),
+            ("::meta(2, a: 1)\n", Host::Tmt),
+            ("::workspace(x)\n", Host::Vault),
+        ] {
+            let found = problems_in(src, host);
             assert_eq!(found.len(), 1, "{src}: {found:?}");
             assert!(
                 matches!(found[0], Problem::ExpectedEntries { .. }),
@@ -1167,19 +1218,26 @@ mod tests {
 
     #[test]
     fn declarations_are_checked() {
-        for src in [
-            "::macro(gh: \"https://x/$(1)\")\n",
-            "::field(url.wiki: (type: list(string)))\n",
-            "::var(n: (type: int, default: 3))\n",
-            "::workspace(ignore: (\"target\", \".git\"))\n",
-            "::cache(dir: \".tomet/cache\", local: true)\n",
-            "::format(table: (max_col_width: 50))\n",
-            "::blueprint(daily: @file(daily.blueprint.tmt))\n",
-            "::vocabulary(@file(deck@0.1.0.vocabulary.tmt))\n",
-            "::dictionary(tomet: @file(tomet.dict.tmt))\n",
-            "::element(card: (display: block))\n",
+        for (src, host) in [
+            ("::macro(gh: \"https://x/$(1)\")\n", Host::Tmt),
+            ("::field(url.wiki: (type: list(string)))\n", Host::Tmt),
+            ("::var(n: (type: int, default: 3))\n", Host::Tmt),
+            ("::workspace(ignore: (\"target\", \".git\"))\n", Host::Vault),
+            ("::cache(dir: \".tomet/cache\", local: true)\n", Host::Vault),
+            ("::format(table: (max_col_width: 50))\n", Host::Tmt),
+            (
+                "::blueprint(daily: @file(daily.blueprint.tmt))\n",
+                Host::Vault,
+            ),
+            (
+                "::vocabulary(@file(deck@0.1.0.vocabulary.tmt))\n",
+                Host::Vault,
+            ),
+            ("::dictionary(tomet: @file(tomet.dict.tmt))\n", Host::Vault),
+            ("::element(card: (display: block))\n", Host::Tmt),
         ] {
-            assert!(problems_of(src).is_empty(), "{src}: {:?}", problems_of(src));
+            let found = problems_in(src, host);
+            assert!(found.is_empty(), "{src}: {found:?}");
         }
         // Invalid definitions are found.
         for src in ["::field(owner: (type: person))\n"] {
@@ -1193,7 +1251,13 @@ mod tests {
 
     #[test]
     fn the_registrations_are_many_and_the_header_of_a_blueprint_is_one() {
-        assert!(problems_of("::blueprint(a: @file(a.tmt), b: @file(b.tmt))\n").is_empty());
+        assert!(
+            problems_in(
+                "::blueprint(a: @file(a.tmt), b: @file(b.tmt))\n",
+                Host::Vault
+            )
+            .is_empty()
+        );
         assert!(
             problems_of("::format(meta: (always_newline: true), table: (max_col_width: 50))\n")
                 .is_empty()
@@ -1205,8 +1269,15 @@ mod tests {
                 first: 0
             }]
         );
-        // A registration beside the header is not a second header.
-        assert!(problems_of("::blueprint(a)\n::blueprint(b: @file(b.tmt))\n").is_empty());
+        // A registration beside the header is not a second header: it is a registration, which a
+        // blueprint does not write.
+        assert_eq!(
+            problems_of("::blueprint(a)\n::blueprint(b: @file(b.tmt))\n"),
+            [Problem::NotForThisHost {
+                attribute: "blueprint",
+                scope: Scope::VAULT,
+            }]
+        );
     }
 
     #[test]
@@ -1264,17 +1335,22 @@ mod tests {
 
     #[test]
     fn cache_declaration_accepts_entries_and_rejects_duplicates() {
-        assert!(problems_of("::cache(dir: \".tomet/cache\", local: true)\n").is_empty());
-        assert!(problems_of("::cache(local: false)\n").is_empty());
+        assert!(
+            problems_in("::cache(dir: \".tomet/cache\", local: true)\n", Host::Vault).is_empty()
+        );
+        assert!(problems_in("::cache(local: false)\n", Host::Vault).is_empty());
         assert_eq!(
-            problems_of("::cache(dir: \".tomet/cache\")\n::cache(local: true)\n"),
+            problems_in(
+                "::cache(dir: \".tomet/cache\")\n::cache(local: true)\n",
+                Host::Vault
+            ),
             [Problem::Repeated {
                 attribute: "cache",
                 first: 0,
             }]
         );
         assert_eq!(
-            problems_of("::cache(\"not-an-entry\")\n"),
+            problems_in("::cache(\"not-an-entry\")\n", Host::Vault),
             [Problem::ExpectedEntries { attribute: "cache" }]
         );
     }
@@ -1313,5 +1389,110 @@ mod tests {
             problems_of("::kind(blueprint)\n::type(bare)\n"),
             [Problem::ExpectedEntries { attribute: "type" }]
         );
+    }
+    fn problems_in(src: &str, host: Host) -> Vec<Problem> {
+        let doc = parse(src);
+        let decls: Vec<_> = attributes(&doc).into_iter().map(|f| f.attribute).collect();
+        check_attributes(&decls, host)
+            .into_iter()
+            .map(|(_, problem)| problem)
+            .collect()
+    }
+
+    #[test]
+    fn what_governs_the_whole_vault_is_written_in_vault_ctmt() {
+        let src = "::workspace(ignore: (\"target\"))\n::cache(dir: \".tomet/cache\")\n";
+        assert!(problems_in(src, Host::Vault).is_empty());
+        for host in [Host::Tmt, Host::Ctmt] {
+            assert_eq!(
+                problems_in(src, host),
+                [
+                    Problem::NotForThisHost {
+                        attribute: "workspace",
+                        scope: Scope::VAULT,
+                    },
+                    Problem::NotForThisHost {
+                        attribute: "cache",
+                        scope: Scope::VAULT,
+                    },
+                ],
+                "{host:?}"
+            );
+        }
+        assert_eq!(
+            problems_in("::workspace(ignore: (\"x\"))\n", Host::Tmt)[0].to_string(),
+            "`::workspace` may only be written in `vault.ctmt`"
+        );
+    }
+
+    #[test]
+    fn a_registration_is_the_vaults_and_a_header_is_not() {
+        let registrations = "::blueprint(daily: @file(daily.blueprint.tmt))\n\
+                             ::vocabulary(@file(deck.vocabulary.tmt))\n\
+                             ::dictionary(tomet: @file(tomet.dict.tmt))\n";
+        assert!(problems_in(registrations, Host::Vault).is_empty());
+        let found = problems_in(registrations, Host::Tmt);
+        assert_eq!(found.len(), 3, "{found:?}");
+        assert!(found.iter().all(|p| matches!(
+            p,
+            Problem::NotForThisHost {
+                scope: Scope::VAULT,
+                ..
+            }
+        )));
+
+        // The headers name the file they are written in, and `vault.ctmt` is none of those.
+        assert!(problems_in("::blueprint(daily)\n", Host::Tmt).is_empty());
+        assert!(problems_in("::blueprint(daily)\n", Host::Ctmt).is_empty());
+        assert!(problems_in("::vocabulary(deck, version: \"0.1.0\")\n", Host::Tmt).is_empty());
+        assert_eq!(
+            problems_in("::blueprint(daily)\n", Host::Vault),
+            [Problem::NotForThisHost {
+                attribute: "blueprint",
+                scope: Scope::TMT.or(Scope::CTMT),
+            }]
+        );
+    }
+
+    #[test]
+    fn a_field_is_declared_by_the_vault_or_a_document_and_not_by_other_data() {
+        let src = "::field(author: (type: string))\n";
+        assert!(problems_in(src, Host::Vault).is_empty());
+        assert!(problems_in(src, Host::Tmt).is_empty());
+        assert_eq!(
+            problems_in(src, Host::Ctmt),
+            [Problem::NotForThisHost {
+                attribute: "field",
+                scope: Scope::TMT.or(Scope::VAULT),
+            }]
+        );
+    }
+
+    #[test]
+    fn vault_is_the_kind_of_the_vaults_file_and_of_nothing_else() {
+        assert!(problems_in("::kind(vault)\n", Host::Vault).is_empty());
+        assert!(
+            problems_in("::id(home)\n", Host::Vault).is_empty(),
+            "the kind may be left out"
+        );
+        assert_eq!(
+            problems_in("::kind(note)\n", Host::Vault),
+            [Problem::InvalidDefinition {
+                attribute: "kind",
+                name: "note".into(),
+                reason: "the vault's file, `vault.ctmt`, is of kind `vault`".into(),
+            }]
+        );
+        for host in [Host::Tmt, Host::Ctmt] {
+            assert_eq!(
+                problems_in("::kind(vault)\n", host),
+                [Problem::InvalidDefinition {
+                    attribute: "kind",
+                    name: "vault".into(),
+                    reason: "only the vault's file, `vault.ctmt`, is of kind `vault`".into(),
+                }],
+                "{host:?}"
+            );
+        }
     }
 }

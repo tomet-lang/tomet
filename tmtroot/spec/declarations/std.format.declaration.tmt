@@ -20,4 +20,4 @@
 
 =[ 書く場所 ]
 
-`.tmt` の文書の先頭に一つ。@term(tomet#vault-config)、フォルダの @term(tomet#folder-config)、文書自身のどれにも書ける。層は外側から重なり、キーごとに、内側が外側を上書きする。名前のある項目を持つタプルは中まで合わさり、そうでないタプルと単一の値は置き換わる（@file(tmtroot/spec/features/config.tmt)）。
+@term(tomet#vault-file)、フォルダの @term(tomet#folder-config)、文書自身のどれにも書ける。`.ctmt` にも書けて、そのファイルにだけ効く（vault の設定は `.ctmt` には効かない）。層は外側から重なり、キーごとに、内側が外側を上書きする。名前のある項目を持つタプルは中まで合わさり、そうでないタプルと単一の値は置き換わる（@file(tmtroot/spec/features/config.tmt)）。

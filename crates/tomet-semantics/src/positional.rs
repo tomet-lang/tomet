@@ -272,9 +272,9 @@ mod tests {
     fn a_term_mention_has_one_positional_target_in_each_of_its_three_spellings() {
         // The dictionary is on the left of `#`, as `<document>#<place>`; the term alone has none.
         for written in [
-            "tomet#vault-config",
-            "tomet#name(\"vault.config.tmt\")",
-            "\"vault.config.tmt\"",
+            "tomet#vault-file",
+            "tomet#name(\"vault.ctmt\")",
+            "\"vault.ctmt\"",
         ] {
             let doc = tomet_ast_parser::parse_document(&format!("a @term({written}) b\n"))
                 .expect("a mention parses");

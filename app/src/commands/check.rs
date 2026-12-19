@@ -25,7 +25,9 @@ enum CheckFileResult {
 ///
 /// A `.ctmt` is a standalone cotomet file, not a document: it is parsed as
 /// cotomet and must be `key: value` entries, with its header
-/// declarations validated against [`tomet_attribute::Host::Ctmt`].
+/// declarations validated against [`tomet_attribute::Host::Ctmt`]. The vault's
+/// own file, `vault.ctmt`, is checked against [`tomet_attribute::Host::Vault`],
+/// and for what only it is checked for (`tomet_load::Vault::vault_file_findings`).
 ///
 /// Checking is not parsing: a document that parses is not thereby OK --
 /// two `::meta`, or an element name that exists nowhere, fail.
@@ -299,15 +301,18 @@ fn check_ctmt(file: &Path, src: &str, vault: &tomet_load::Vault, json: bool) -> 
                 .map(|decl| tomet_validator::Declared::new(decl, d.span))
         })
         .collect();
+    let host = if tomet_load_config::is_vault_file(file) {
+        tomet_attribute::Host::Vault
+    } else {
+        tomet_attribute::Host::Ctmt
+    };
     let mut diagnostics = Vec::new();
-    tomet_validator::check_ctmt_attributes(&declared, &mut diagnostics);
+    tomet_validator::check_ctmt_attributes(&declared, host, &mut diagnostics);
     let bindings = vault.bindings(&parsed);
-    tomet_validator::check_header(
-        &parsed.header,
-        &bindings,
-        tomet_attribute::Host::Ctmt,
-        &mut diagnostics,
-    );
+    tomet_validator::check_header(&parsed.header, &bindings, host, &mut diagnostics);
+    if host == tomet_attribute::Host::Vault {
+        diagnostics.extend(vault.vault_file_findings(&parsed));
+    }
 
     let is_blueprint = tomet_attribute::document_kind(&parsed).as_deref() == Some("blueprint");
     let eval_errors: Vec<_> = if is_blueprint {
@@ -420,8 +425,8 @@ mod tests {
             std::env::temp_dir().join(format!("tomet_test_check_{name}_{}", nanoid::nanoid!()));
         fs::create_dir_all(dir.join(".tomet/vocabularies")).unwrap();
         fs::write(
-            dir.join(tomet_load_config::VAULT_CONFIG_FILE),
-            "::kind(config)\n::vocabulary(@file(.tomet/vocabularies/deck.vocabulary.tmt))\n",
+            dir.join(tomet_load_config::VAULT_FILE),
+            "::kind(vault)\n::vocabulary(@file(.tomet/vocabularies/deck.vocabulary.tmt))\n",
         )
         .unwrap();
         fs::write(
@@ -499,8 +504,8 @@ mod tests {
     fn a_cotomet_file_the_config_leaves_alone_is_not_swept() {
         let root = vault("ctmt_unswept");
         fs::write(
-            root.join(tomet_load_config::VAULT_CONFIG_FILE),
-            "::kind(config)\n::workspace(unswept: (\"frozen\"))\n",
+            root.join(tomet_load_config::VAULT_FILE),
+            "::kind(vault)\n::workspace(unswept: (\"frozen\"))\n",
         )
         .unwrap();
         fs::create_dir_all(root.join("frozen")).unwrap();
@@ -517,8 +522,8 @@ mod tests {
     fn a_uuid_field_is_checked_against_the_settings_declaration() {
         let root = vault("uuid");
         fs::write(
-            root.join(tomet_load_config::VAULT_CONFIG_FILE),
-            "::kind(config)\n::field(id: (type: uuid))\n",
+            root.join(tomet_load_config::VAULT_FILE),
+            "::kind(vault)\n::field(id: (type: uuid))\n",
         )
         .unwrap();
         fs::write(
@@ -534,8 +539,8 @@ mod tests {
 
         // The same document is fine where the settings declare nothing.
         fs::write(
-            root.join(tomet_load_config::VAULT_CONFIG_FILE),
-            "::kind(config)\n::format()\n",
+            root.join(tomet_load_config::VAULT_FILE),
+            "::kind(vault)\n::format()\n",
         )
         .unwrap();
         check(&root.join("bad.tmt"), false, true, false).expect("nothing declares `id`");
@@ -635,8 +640,8 @@ mod tests {
     fn blueprint_conformance_fails_check() {
         let root = vault("blueprint_check");
         fs::write(
-            root.join(tomet_load_config::VAULT_CONFIG_FILE),
-            "::kind(config)\n::blueprint(bp: @file(bp.tmt))\n",
+            root.join(tomet_load_config::VAULT_FILE),
+            "::kind(vault)\n::blueprint(bp: @file(bp.tmt))\n",
         )
         .unwrap();
         fs::write(
@@ -967,8 +972,8 @@ mod tests {
         )
         .unwrap();
         fs::write(
-            root.join(tomet_load_config::VAULT_CONFIG_FILE),
-            "::kind(config)\n::vocabulary(@file(.tomet/vocabularies/catasto.vocabulary.tmt))\n::blueprint(catasto: @file(catasto.blueprint.ctmt))\n",
+            root.join(tomet_load_config::VAULT_FILE),
+            "::kind(vault)\n::vocabulary(@file(.tomet/vocabularies/catasto.vocabulary.tmt))\n::blueprint(catasto: @file(catasto.blueprint.ctmt))\n",
         )
         .unwrap();
 

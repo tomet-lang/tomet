@@ -35,8 +35,8 @@ impl Drop for Dir {
 /// A vault that defines the macro `gh`.
 fn vault(dir: &Dir) {
     dir.write(
-        "vault.config.tmt",
-        "::kind(config)\n::macro(\n  gh: \"https://x/issues/$(1)\"\n)\n",
+        "vault.ctmt",
+        "::kind(vault)\n::macro(\n  gh: \"https://x/issues/$(1)\"\n)\n",
     );
 }
 

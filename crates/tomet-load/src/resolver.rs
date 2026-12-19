@@ -56,12 +56,12 @@ fn resolve_cache_dir_with(
             .dir
             .as_deref()
             .filter(|d| !d.is_empty())
-            .ok_or_else(|| "`::cache(dir: ...)` is not declared in vault.config.tmt".to_string())?;
+            .ok_or_else(|| "`::cache(dir: ...)` is not declared in vault.ctmt".to_string())?;
         return Ok(vault_root.join(dir));
     }
 
     if !cache_config.local {
-        return Err("`::cache(local: true)` is not enabled in vault.config.tmt".to_string());
+        return Err("`::cache(local: true)` is not enabled in vault.ctmt".to_string());
     }
 
     let base_dir = match tomet_cache_dir {
@@ -227,7 +227,7 @@ mod tests {
     use tomet_ast::Tuple;
     use tomet_scalar::Scalar;
 
-    const SETTINGS: &str = "::kind(config)
+    const SETTINGS: &str = "::kind(vault)
 ::field(
   tags: (type: list)
   created: (type: datetime)
@@ -238,7 +238,7 @@ mod tests {
         let root = std::env::temp_dir().join(name);
         let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(root.join("notes/deep")).expect("temp dirs");
-        fs::write(root.join(tomet_load_config::VAULT_CONFIG_FILE), SETTINGS).expect("config");
+        fs::write(root.join(tomet_load_config::VAULT_FILE), SETTINGS).expect("config");
         fs::write(
             root.join("notes/rust.tmt"),
             "::meta(tags: (rust), created: \"2026-01-01\")\n\n=[ Rust ]#(top)\n",
@@ -645,7 +645,7 @@ mod tests {
         let root = std::env::temp_dir().join(name);
         let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(&root).expect("vault dir");
-        fs::write(root.join(tomet_load_config::VAULT_CONFIG_FILE), config).expect("config");
+        fs::write(root.join(tomet_load_config::VAULT_FILE), config).expect("config");
         root
     }
 
@@ -667,7 +667,7 @@ mod tests {
 
     #[test]
     fn resolve_cache_entry_path_handles_shared_and_local_configs() {
-        let root = cache_vault("tomet_test_cache_path_helper", "::kind(config)\n");
+        let root = cache_vault("tomet_test_cache_path_helper", "::kind(vault)\n");
         let canonical = root.canonicalize().unwrap();
         let rel = tomet_cache::entry_rel_path("command", "whoami");
 
@@ -745,7 +745,7 @@ mod tests {
     fn repo_shared_cache_hit_resolves_scalar_and_map_values() {
         let root = cache_vault(
             "tomet_test_load_cache_shared_hit",
-            "::kind(config)\n::cache(dir: \".tomet/cache\")\n",
+            "::kind(vault)\n::cache(dir: \".tomet/cache\")\n",
         );
         let cache_dir = root.join(".tomet/cache");
         write_cache_file(
@@ -816,7 +816,7 @@ mod tests {
 
         let root = cache_vault(
             "tomet_test_load_cache_local_hit",
-            "::kind(config)\n::cache(local: true)\n",
+            "::kind(vault)\n::cache(local: true)\n",
         );
         let local_cache_dir = std::env::temp_dir().join("tomet_test_load_local_cache_store");
         let _ = fs::remove_dir_all(&local_cache_dir);
@@ -851,7 +851,7 @@ mod tests {
     #[test]
     fn cache_failures_are_reported_as_errors_and_preserve_source_on_prepare() {
         // 1. Undeclared ::cache
-        let root_undeclared = cache_vault("tomet_test_load_cache_undeclared", "::kind(config)\n");
+        let root_undeclared = cache_vault("tomet_test_load_cache_undeclared", "::kind(vault)\n");
         let doc_undeclared = root_undeclared.join("note.tmt");
         fs::write(&doc_undeclared, "Out: $cache.command(\"whoami\")\n").unwrap();
         let vault = Vault::discover(&root_undeclared);
@@ -878,7 +878,7 @@ mod tests {
         // 2. local: true when ::cache(local: false)
         let root_no_local = cache_vault(
             "tomet_test_load_cache_no_local",
-            "::kind(config)\n::cache(dir: \".tomet/cache\", local: false)\n",
+            "::kind(vault)\n::cache(dir: \".tomet/cache\", local: false)\n",
         );
         let doc_no_local = root_no_local.join("note.tmt");
         fs::write(&doc_no_local, "$cache.command(\"whoami\", local: true)\n").unwrap();
@@ -895,7 +895,7 @@ mod tests {
         // 3. Missing .cache.ctmt (cache miss)
         let root_miss = cache_vault(
             "tomet_test_load_cache_miss",
-            "::kind(config)\n::cache(dir: \".tomet/cache\")\n",
+            "::kind(vault)\n::cache(dir: \".tomet/cache\")\n",
         );
         let doc_miss = root_miss.join("note.tmt");
         fs::write(&doc_miss, "$cache.command(\"missing\")\n").unwrap();
@@ -912,7 +912,7 @@ mod tests {
         // 4. Corrupt syntax and key mismatch in .cache.ctmt
         let root_bad = cache_vault(
             "tomet_test_load_cache_corrupt",
-            "::kind(config)\n::cache(dir: \".tomet/cache\")\n",
+            "::kind(vault)\n::cache(dir: \".tomet/cache\")\n",
         );
         write_cache_file(
             &root_bad.join(".tomet/cache"),

@@ -37,7 +37,7 @@ fn format_file(path: &Path, src: &str) -> String {
 /// explicit file list -- `git ls-files`, a shell glob -- rewrite the frozen
 /// corpus and its references, which exist to be left exactly as they are.
 fn is_excluded_by_config(path: &Path) -> bool {
-    tomet_load_config::find_config_file(path)
+    tomet_load_config::find_vault(path)
         .is_some_and(|(config, _, root)| tomet_indexer::is_excluded_by_config(path, &root, &config))
 }
 
@@ -47,7 +47,7 @@ fn collect_dir(dir: &Path, force: bool) -> Vec<PathBuf> {
     if !force {
         return tomet_indexer::collect_tm_and_ctmt_files(dir);
     }
-    let (mut config, _, root) = tomet_load_config::find_config_file(dir).unwrap_or_else(|| {
+    let (mut config, _, root) = tomet_load_config::find_vault(dir).unwrap_or_else(|| {
         (
             tomet_config::PrinterConfig::default(),
             dir.to_path_buf(),
@@ -219,8 +219,8 @@ mod tests {
             std::env::temp_dir().join(format!("tomet_test_fmt_config_{}", nanoid::nanoid!()));
         let _ = fs::create_dir_all(&vault);
         fs::write(
-            vault.join(tomet_load_config::VAULT_CONFIG_FILE),
-            "::kind(config)\n::format(table: (adjust_width: auto))\n",
+            vault.join(tomet_load_config::VAULT_FILE),
+            "::kind(vault)\n::format(table: (adjust_width: auto))\n",
         )
         .unwrap();
 
@@ -303,26 +303,41 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
+    /// A `.ctmt` is formatted by its own `::format` alone: the vault's settings are for its
+    /// documents, and the same data prints the same wherever it sits.
     #[test]
-    fn a_cotomet_file_follows_vault_map_config() {
+    fn a_cotomet_file_follows_its_own_format_and_not_the_vaults() {
         let vault =
             std::env::temp_dir().join(format!("tomet_test_fmt_ctmt_cfg_{}", nanoid::nanoid!()));
         let _ = fs::create_dir_all(&vault);
         fs::write(
-            vault.join(tomet_load_config::VAULT_CONFIG_FILE),
-            "::kind(config)\n::format(tuple: (align_values: true, multiline_comma: always))\n",
+            vault.join(tomet_load_config::VAULT_FILE),
+            "::kind(vault)\n::format(tuple: (align_values: true, multiline_comma: always))\n",
         )
         .unwrap();
 
-        let data = vault.join("shelf.ctmt");
         let ragged = "book {\n  title: \"Guide\"\n  dest: dist\n}\n";
-        fs::write(&data, ragged).unwrap();
+        let elsewhere = vault.join("elsewhere.ctmt");
+        fs::write(&elsewhere, ragged).unwrap();
+        format_cmd(std::slice::from_ref(&elsewhere), true, false, false).unwrap();
+        let unconfigured = fs::read_to_string(&elsewhere).unwrap();
 
+        let data = vault.join("shelf.ctmt");
+        fs::write(&data, ragged).unwrap();
+        format_cmd(std::slice::from_ref(&data), true, false, false).unwrap();
+        assert_eq!(
+            fs::read_to_string(&data).unwrap(),
+            unconfigured,
+            "the vault's `::format` does not reach a `.ctmt`"
+        );
+
+        let own = "::format(tuple: (align_values: true, multiline_comma: always))\n\n";
+        fs::write(&data, format!("{own}{ragged}")).unwrap();
         assert!(format_cmd(std::slice::from_ref(&data), false, true, false).is_err());
         format_cmd(std::slice::from_ref(&data), true, false, false).unwrap();
         assert_eq!(
             fs::read_to_string(&data).unwrap(),
-            "book {\n  title: \"Guide\",\n  dest:  dist,\n}\n"
+            format!("{own}book {{\n  title: \"Guide\",\n  dest:  dist,\n}}\n")
         );
         assert!(format_cmd(std::slice::from_ref(&data), false, true, false).is_ok());
 
@@ -355,8 +370,8 @@ mod tests {
         let frozen_dir = vault.join("tests").join("fixtures");
         let _ = fs::create_dir_all(&frozen_dir);
         fs::write(
-            vault.join(tomet_load_config::VAULT_CONFIG_FILE),
-            "::kind(config)\n::workspace(unswept: (\"tests/fixtures\"))\n",
+            vault.join(tomet_load_config::VAULT_FILE),
+            "::kind(vault)\n::workspace(unswept: (\"tests/fixtures\"))\n",
         )
         .unwrap();
         let frozen = frozen_dir.join("f.tmt");

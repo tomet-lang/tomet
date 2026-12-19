@@ -11,7 +11,7 @@
 
 =[ 書く場所 ]
 
-`.tmt` の文書の先頭に一つ。ふつうは @term(tomet#vault-config) か、フォルダの @term(tomet#folder-config) に書く。
+登録は @term(tomet#vault-file) にだけ書ける。どのファイルで読むかは vault が一度だけ決めることだから（@file(tmtroot/spec/features/config.tmt)）。
 
 =[ 未実装 ]
 

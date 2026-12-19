@@ -201,11 +201,18 @@ Install an editor extension to get syntax highlighting, formatting, and real-tim
 
 See the @link[Editors section](tmt:tmtroot/docs/install_tools.tmt#editors) of the install page for setup details covering VS Code, Zed, Helix, and Neovim.
 
-==[ 8. Manage a project with vault.config.tmt ]
+==[ 8. Manage a project with vault.ctmt ]
 
-Add a `vault.config.tmt` file to your project root to manage multiple Tomet documents as a unified vault.
+Add a `vault.ctmt` file to your project root to manage multiple Tomet documents as a unified vault. It is cotomet data: the vault's declarations and nothing else.
 
-A vault configuration enables shared formatting preferences, custom metadata fields, schema blueprints, and cross-document link checking with `tomet check-links`:
+```tm
+`` ::kind(vault)
+`` ::format(element: (link: (no_space: true)))
+`` ::field(created: (type: datetime))
+`` ::blueprint(note: @file(.tomet/blueprints/note.blueprint.tmt))
+```
+
+A vault enables shared formatting preferences, custom metadata fields, schema blueprints, and cross-document link checking with `tomet check-links`:
 
 ```bash
 `` tomet check-links

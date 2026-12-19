@@ -23,11 +23,7 @@
     規範的（言語が何を受け付ける*べき*か）で手書き、こちらは記述的（実装が何を
     受け付ける*か*）で生成物。並べて読むこと。食い違っていたら、その食い違い
     自体が読み取るべき情報。 ]
-- [ `/default.config.tmt` — このリポジトリが実際に使っている設定。
-    @file(docs/examples/config.tmt) は `@version`/`@kind` ヘッダの書き方を見せる
-    *見本*であって、同じファイルではない。名前を `default.config.tmt` から
-    変えたのは、`find_config_file` が名前で vault の境界を探すので、見本が
-    本物として拾われて @dir(docs/examples/) が独立した vault になっていたため。 ]
+- [ `/default.config.tmt` — このリポジトリが実際に使っている設定。 ]
 
 =[ ここから読む ]
 

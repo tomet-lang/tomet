@@ -2,7 +2,7 @@ use tomet_ast::{Document, Tuple, Value};
 use tomet_semantics_core::TupleView;
 use tomet_span::Span;
 
-use crate::kind::AttributeKind;
+use crate::kind::{AttributeKind, REGISTRATION, Scope};
 
 /// An attribute: its name, the `(args)` it was written with, and the `[prose]` after them.
 ///
@@ -110,6 +110,19 @@ impl Attribute {
                         .any(|(name, _)| kind.positional_keys().contains(&name))
             }
         }
+    }
+
+    /// Where this attribute may be written, by its form: a registration (an attribute with a header
+    /// of its own, not written as that header) is the vault's ([`REGISTRATION`]); anything else is
+    /// where its kind may be written ([`Spec::scope`](crate::Spec::scope)). `None` for an attribute
+    /// that is not a standard one.
+    pub fn scope(&self) -> Option<Scope> {
+        let spec = self.kind()?.spec();
+        Some(if spec.own_header && !self.is_own_header() {
+            REGISTRATION
+        } else {
+            spec.scope
+        })
     }
 
     /// A view over `(args)` and the attribute's signature: slot names alias the unnamed entries,

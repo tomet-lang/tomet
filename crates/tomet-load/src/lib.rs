@@ -108,7 +108,7 @@ pub struct Prepared {
 /// file in it ([`Vault::file`]), and the vault-wide table an index query is
 /// answered from, which is a walk of the disk.
 ///
-/// "Vault" is the directory the config file sits in: `find_config_file`
+/// "Vault" is the directory the vault's file (`vault.ctmt`) sits in: `find_vault`
 /// walks up until it finds one, and that file's position is what says
 /// where the vault begins.
 pub struct Vault {
@@ -132,11 +132,11 @@ impl Vault {
     /// Finds the vault governing `path` and loads its vocabularies and dictionaries (this crate's
     /// own `vocabulary` and `dictionary` modules).
     ///
-    /// Never fails. With no config file to find, the defaults are used and
+    /// Never fails. With no vault's file to find, the defaults are used and
     /// `root` is `path`'s directory -- a lone `.tmt` outside any vault is
     /// still readable, it just brings no vocabulary of its own.
     pub fn discover(path: &Path) -> Self {
-        let (config, root) = tomet_load_config::find_config_file(path)
+        let (config, root) = tomet_load_config::find_vault(path)
             .map(|(config, _, root)| (config, root))
             .unwrap_or_else(|| {
                 let root = if path.is_dir() {
@@ -319,36 +319,35 @@ impl Vault {
     ///
     /// The documents are the vault's `.tmt` and `.tm` files except those under `ignore`, which are
     /// not the vault's; `unswept` ones are in the tree, since that list only says a sweep leaves
-    /// them alone. A `.ctmt` is data, not a document, and is not in it. The vault config
-    /// ([`tomet_load_config::VAULT_CONFIG_FILE`]) is the tree's heading part and no child of the
-    /// root. A Folder's entry document is the one named by
+    /// them alone. A `.ctmt` is data, not a document, and is not in it. The declarations of the
+    /// vault's file ([`tomet_load_config::VAULT_FILE`]) are the tree's heading part; the root's body
+    /// is the root Folder's entry document. A Folder's entry document is the one named by
     /// [`WorkspaceConfig::folder_entry`](tomet_config::WorkspaceConfig::folder_entry), and children
     /// are ordered by code point (`Collator::codepoint`): the vault has no setting for another
     /// order.
     ///
-    /// Fails if a document cannot be read or parsed: a tree with a hole in it is a different
-    /// document from the vault's.
+    /// Fails if the vault's file or a document cannot be read or parsed: a tree with a hole in it is
+    /// a different document from the vault's.
     pub fn tome(&self) -> Result<tomet_tome::Tome, LoadError> {
         let root = &self.core.root;
-        let config_path = root.join(tomet_load_config::VAULT_CONFIG_FILE);
-        let read = |path: &Path| -> Result<tomet_tome::NamedFile, LoadError> {
-            Ok(tomet_tome::NamedFile {
-                name: file_name(path),
-                file: self.file(path)?.0,
-            })
-        };
-
-        let config = if config_path.is_file() {
-            Some(read(&config_path)?)
+        let vault_file = root.join(tomet_load_config::VAULT_FILE);
+        let declarations = if vault_file.is_file() {
+            let src = std::fs::read_to_string(&vault_file).map_err(|source| LoadError::Io {
+                path: vault_file.clone(),
+                source,
+            })?;
+            tomet_ast_parser::parse_data_document(&src)
+                .map_err(|source| LoadError::Parse {
+                    path: vault_file.clone(),
+                    source,
+                })?
+                .header
         } else {
-            None
+            Vec::new()
         };
         let mut files = Vec::new();
         for path in tomet_indexer::collect_vault_tm_files_with_config(root, &self.core.config, root)
         {
-            if path == config_path {
-                continue;
-            }
             let relative = path
                 .strip_prefix(root)
                 .expect("a file collected under the root is under the root")
@@ -361,18 +360,11 @@ impl Vault {
         tomet_tome::Tome::build(
             self.core.config.workspace.folder_entry(),
             &tomet_sort::Collator::codepoint(),
-            config,
+            declarations,
             files,
         )
         .map_err(LoadError::Tome)
     }
-}
-
-/// The last component of `path`, as text.
-fn file_name(path: &Path) -> String {
-    path.file_name()
-        .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_default()
 }
 
 /// Reads one document correctly, discovering its vault first.
@@ -466,8 +458,8 @@ mod tests {
         let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(root.join("notes")).expect("temp dirs");
         fs::write(
-            root.join(tomet_load_config::VAULT_CONFIG_FILE),
-            "::kind(config)\n::field(tags: (type: list), created: (type: datetime))\n",
+            root.join(tomet_load_config::VAULT_FILE),
+            "::kind(vault)\n::field(tags: (type: list), created: (type: datetime))\n",
         )
         .expect("config");
         for (file, tags, created) in [
@@ -507,8 +499,8 @@ mod tests {
     fn language_bar_query_from_vault_prepares_joined_links() {
         let root = vault_fixture("tomet_test_load_lang_bar");
         fs::write(
-            root.join(tomet_load_config::VAULT_CONFIG_FILE),
-            "::kind(config)\n::field(lang: (type: string), lang_name: (type: string))\n",
+            root.join(tomet_load_config::VAULT_FILE),
+            "::kind(vault)\n::field(lang: (type: string), lang_name: (type: string))\n",
         )
         .expect("config");
         fs::write(
@@ -646,17 +638,21 @@ mod tests {
         let root = std::env::temp_dir().join(name);
         let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(&root).expect("temp dir");
-        fs::write(
-            root.join(tomet_load_config::VAULT_CONFIG_FILE),
-            "::kind(config)\n",
-        )
-        .expect("config");
+        fs::write(root.join(tomet_load_config::VAULT_FILE), "::kind(vault)\n").expect("config");
         for (path, source) in files {
             let full = root.join(path);
             fs::create_dir_all(full.parent().unwrap()).expect("dirs");
             fs::write(full, source).expect("file");
         }
         root
+    }
+
+    /// The findings of the vault's file in the vault at `root`.
+    fn vault_file_findings(root: &std::path::Path) -> Vec<tomet_validator::Diagnostic> {
+        let path = root.join(tomet_load_config::VAULT_FILE);
+        let doc = tomet_ast_parser::parse_data_document(&fs::read_to_string(&path).unwrap())
+            .expect("the vault's file parses");
+        Vault::discover(root).vault_file_findings(&doc)
     }
 
     #[test]
@@ -679,17 +675,12 @@ mod tests {
                 ),
             ],
         );
-        let path = root.join(tomet_load_config::VAULT_CONFIG_FILE);
         fs::write(
-            &path,
-            "::kind(config)\n::blueprint(note: @file(bp.blueprint.tmt), wrong: @file(bp.blueprint.tmt), catasto: @file(ctmt.blueprint.ctmt), bad_ctmt: @file(ctmt.blueprint.ctmt))\n::vocabulary(@file(deck.vocabulary.tmt))\n::dictionary(tomet: @file(tomet.dictionary.tmt), words: @file(tomet.dictionary.tmt))\n",
+            root.join(tomet_load_config::VAULT_FILE),
+            "::kind(vault)\n::blueprint(note: @file(bp.blueprint.tmt), wrong: @file(bp.blueprint.tmt), catasto: @file(ctmt.blueprint.ctmt), bad_ctmt: @file(ctmt.blueprint.ctmt))\n::vocabulary(@file(deck.vocabulary.tmt))\n::dictionary(tomet: @file(tomet.dictionary.tmt), words: @file(tomet.dictionary.tmt))\n",
         )
         .unwrap();
-        let vault = Vault::discover(&root);
-        let doc = tomet_ast_parser::parse_document(&fs::read_to_string(&path).unwrap()).unwrap();
-        let mismatches: Vec<(String, String)> = vault
-            .findings(&path, &doc)
-            .diagnostics
+        let mismatches: Vec<(String, String)> = vault_file_findings(&root)
             .into_iter()
             .filter_map(|d| match d {
                 tomet_validator::Diagnostic::RegistryNameMismatch {
@@ -709,108 +700,77 @@ mod tests {
     }
 
     #[test]
-    fn a_declaration_only_the_vault_writes_is_reported_anywhere_else() {
+    fn what_only_the_vault_declares_is_reported_in_a_document() {
         let root = include_vault(
             "tomet_test_load_vault_only",
             &[
-                (
-                    "a/self.tmt",
-                    "::kind(config)\n::workspace(ignore: (\"x\"))\n\n=[ A ]\n",
-                ),
+                ("a/self.tmt", "::workspace(ignore: (\"x\"))\n\n=[ A ]\n"),
                 ("note.tmt", "::workspace(unswept: (\"y\"))\n\nbody\n"),
-            ],
-        );
-        let vault = Vault::discover(&root);
-        let findings_of = |path: &std::path::Path| {
-            let doc = tomet_ast_parser::parse_document(&fs::read_to_string(path).unwrap()).unwrap();
-            vault.findings(path, &doc)
-        };
-        let reported = |findings: &Findings| {
-            findings.diagnostics.iter().any(|d| {
-                matches!(d, tomet_validator::Diagnostic::VaultOnlyAttribute { name, .. } if name == "workspace")
-            })
-        };
-
-        for rel in ["a/self.tmt", "note.tmt"] {
-            let findings = findings_of(&root.join(rel));
-            assert!(reported(&findings), "{rel}: {:?}", findings.diagnostics);
-            assert!(findings.has_errors(), "{rel}");
-        }
-
-        // A config document that is no layer of the stack is a sample: nothing reads it.
-        let sample = root.join("sample.tmt");
-        fs::write(&sample, "::kind(config)\n::workspace(ignore: (\"x\"))\n").unwrap();
-        assert!(!reported(&findings_of(&sample)));
-
-        // The vault config is the one place it belongs.
-        let vault_file = root.join(tomet_load_config::VAULT_CONFIG_FILE);
-        fs::write(&vault_file, "::workspace(ignore: (\"x\"))\n").unwrap();
-        assert!(!reported(&findings_of(&vault_file)));
-    }
-
-    #[test]
-    fn the_entry_file_is_the_one_the_vault_names() {
-        let root = include_vault(
-            "tomet_test_load_entry_named",
-            &[
                 (
-                    "a/index.tmt",
-                    "::kind(config)\n::workspace(ignore: (\"x\"))\n",
-                ),
-                (
-                    "a/self.tmt",
-                    "::kind(config)\n::workspace(ignore: (\"x\"))\n",
+                    "registers.tmt",
+                    "::blueprint(note: @file(bp.blueprint.tmt))\n\nbody\n",
                 ),
             ],
         );
-        let vault_file = root.join(tomet_load_config::VAULT_CONFIG_FILE);
-        fs::write(&vault_file, "::workspace(folder: (entry: index.tmt))\n").unwrap();
         let vault = Vault::discover(&root);
-        let reported = |rel: &str| {
+        for (rel, attribute) in [
+            ("a/self.tmt", "workspace"),
+            ("note.tmt", "workspace"),
+            ("registers.tmt", "blueprint"),
+        ] {
             let path = root.join(rel);
             let doc =
                 tomet_ast_parser::parse_document(&fs::read_to_string(&path).unwrap()).unwrap();
-            vault
-                .findings(&path, &doc)
-                .diagnostics
-                .iter()
-                .any(|d| matches!(d, tomet_validator::Diagnostic::VaultOnlyAttribute { .. }))
-        };
-        assert!(reported("a/index.tmt"), "the named entry file is a layer");
-        assert!(
-            !reported("a/self.tmt"),
-            "any other config document is a sample"
-        );
+            let findings = vault.findings(&path, &doc);
+            assert!(
+                findings.diagnostics.iter().any(|d| matches!(
+                    d,
+                    tomet_validator::Diagnostic::NotForThisHost { attribute: found, only_in: "`vault.ctmt`", .. }
+                        if found == attribute
+                )),
+                "{rel}: {:?}",
+                findings.diagnostics
+            );
+            assert!(findings.has_errors(), "{rel}");
+        }
         let _ = fs::remove_dir_all(&root);
     }
 
     #[test]
-    fn an_entry_name_that_is_not_a_file_name_is_reported_in_the_vault_config() {
+    fn an_entry_name_that_is_not_a_file_name_is_reported_in_the_vault_file() {
         let root = include_vault("tomet_test_load_entry_invalid", &[]);
-        let path = root.join(tomet_load_config::VAULT_CONFIG_FILE);
+        let path = root.join(tomet_load_config::VAULT_FILE);
         fs::write(&path, "::workspace(folder: (entry: \"a/self.tmt\"))\n").unwrap();
-        let vault = Vault::discover(&root);
-        let doc = tomet_ast_parser::parse_document(&fs::read_to_string(&path).unwrap()).unwrap();
-        let findings = vault.findings(&path, &doc);
+        let findings = vault_file_findings(&root);
         assert!(
-            findings.diagnostics.iter().any(|d| matches!(
+            findings.iter().any(|d| matches!(
                 d,
                 tomet_validator::Diagnostic::InvalidDefinition { attribute: "workspace", name, .. }
                     if name == "folder.entry"
             )),
-            "{:?}",
-            findings.diagnostics
+            "{findings:?}"
         );
-        assert!(findings.has_errors());
+        assert!(findings.iter().any(is_error));
 
         fs::write(&path, "::workspace(folder: (entry: index.tmt))\n").unwrap();
-        let doc = tomet_ast_parser::parse_document(&fs::read_to_string(&path).unwrap()).unwrap();
-        assert!(
-            Vault::discover(&root)
-                .findings(&path, &doc)
-                .diagnostics
-                .is_empty()
-        );
+        assert!(vault_file_findings(&root).is_empty());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn the_vault_file_holds_its_declarations_and_nothing_else() {
+        let root = include_vault("tomet_test_load_vault_body", &[]);
+        let path = root.join(tomet_load_config::VAULT_FILE);
+        let src = "::kind(vault)\n::id(home)\n\ntitle: \"Home\"\n";
+        fs::write(&path, src).unwrap();
+        let findings = vault_file_findings(&root);
+        let [tomet_validator::Diagnostic::VaultFileBody { span }] = findings.as_slice() else {
+            panic!("one finding for the body: {findings:?}");
+        };
+        assert!(src[span.start..span.end].contains("title"));
+
+        fs::write(&path, "::kind(vault)\n::id(home)\n").unwrap();
+        assert!(vault_file_findings(&root).is_empty());
         let _ = fs::remove_dir_all(&root);
     }
 
@@ -851,8 +811,8 @@ mod tests {
             ],
         );
         fs::write(
-            root.join(tomet_load_config::VAULT_CONFIG_FILE),
-            "::kind(config)\n::workspace(ignore: (\"skipped\"), unswept: (\"frozen\"))\n",
+            root.join(tomet_load_config::VAULT_FILE),
+            "::kind(vault)\n::workspace(ignore: (\"skipped\"), unswept: (\"frozen\"))\n",
         )
         .unwrap();
 
@@ -873,9 +833,7 @@ mod tests {
                 "    file c.tmt",
             ]
         );
-        // The vault config is the vault's own node, not a child of the root.
-        let config = tome.vault.config.as_ref().expect("a config document");
-        assert_eq!(config.name, tomet_load_config::VAULT_CONFIG_FILE);
+        // The vault's declarations head the vault, which is not a child of the root.
         assert_eq!(
             tomet_tome::Node::Vault(&tome.vault)
                 .heading()
@@ -901,7 +859,7 @@ mod tests {
             &[("index.tmt", "::kind(note)\n"), ("self.tmt", "=[ S ]\n")],
         );
         fs::write(
-            root.join(tomet_load_config::VAULT_CONFIG_FILE),
+            root.join(tomet_load_config::VAULT_FILE),
             "::workspace(folder: (entry: index.tmt))\n",
         )
         .unwrap();
@@ -915,14 +873,14 @@ mod tests {
     }
 
     #[test]
-    fn a_vault_with_no_config_document_has_a_tome_without_one() {
+    fn a_vault_with_no_vault_file_has_a_tome_without_declarations() {
         let root = std::env::temp_dir().join("tomet_test_load_tome_no_config");
         let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(&root).unwrap();
         fs::write(root.join("a.tmt"), "=[ A ]\n").unwrap();
 
         let tome = Vault::discover(&root).tome().expect("assembles");
-        assert!(tome.vault.config.is_none());
+        assert!(tome.vault.declarations.is_empty());
         assert_eq!(layout(&tome), ["dir ", "  file a.tmt"]);
         let _ = fs::remove_dir_all(&root);
     }

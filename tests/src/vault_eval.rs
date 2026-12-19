@@ -51,7 +51,7 @@ fn vault_with_dictionary() -> Vault {
     dictionaries.add(
         "tomet.tmt",
         &tomet_ast_parser::parse_document(
-            "::dictionary(tomet)\n\n;@term(\"vault.config.tmt\")#(vault-config)\n| The file that marks a vault.\n",
+            "::dictionary(tomet)\n\n;@term(\"vault.ctmt\")#(vault-file)\n| The file that marks a vault.\n",
         )
         .expect("parses"),
     );
@@ -88,11 +88,11 @@ fn a_resolved_term_mention_is_given_the_terms_text() {
         found
     };
     assert_eq!(
-        term_texts("a @term(tomet#vault-config) b\n"),
-        [Some("vault.config.tmt".to_string())]
+        term_texts("a @term(tomet#vault-file) b\n"),
+        [Some("vault.ctmt".to_string())]
     );
     assert_eq!(
-        term_texts("a @term(tomet#vault-config)[ the config ] b\n"),
+        term_texts("a @term(tomet#vault-file)[ the config ] b\n"),
         [Some("the config".to_string())]
     );
     assert_eq!(term_texts("a @term(tomet#gone) b\n"), [None]);
@@ -224,7 +224,7 @@ fn a_standalone_document_does_not_find_other_files() {
 #[test]
 fn a_standalone_document_does_not_get_the_vaults_dictionaries_but_may_be_one() {
     let vault = vault_with_dictionary();
-    let mention = "a @term(tomet#vault-config) b\n";
+    let mention = "a @term(tomet#vault-file) b\n";
     let (_, with) = prepared(&vault, "/v/a.tmt", mention);
     assert!(with.is_empty());
 }

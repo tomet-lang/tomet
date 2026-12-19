@@ -237,12 +237,6 @@ pub enum Diagnostic {
         element_span: Span,
         span: Span,
     },
-    /// A declaration only the vault config may write, written in a folder config or in an ordinary
-    /// document -- where it has no effect.
-    ///
-    /// Reported rather than ignored quietly: a setting that does nothing and says nothing is how a
-    /// reader comes to believe it is obeyed. `span` is the declaration.
-    VaultOnlyAttribute { name: String, span: Span },
     /// A `::blueprint` or `::dictionary` entry whose key is not the name the file it registers
     /// gives itself (`::blueprint(x)`, `::dictionary(x)`). The key is the name it is registered under;
     /// the file must agree. `declared` is `None` when the file names nothing. `span` is the declaration.
@@ -272,6 +266,10 @@ pub enum Diagnostic {
     /// A document that declares `::profile(standalone)` takes something from outside itself.
     /// `what` says what, in words; `span` is the expression, element or mention that takes it.
     NotStandalone { what: String, span: Span },
+    /// Something below the declarations of the vault's file, `vault.ctmt`. The file holds the vault's
+    /// declarations and nothing else; the root's body is the root Folder's entry document. `span` is
+    /// what was written there.
+    VaultFileBody { span: Span },
     /// `id` written in `::meta(...)`: a document's identity is the declaration `::id(...)`.
     ///
     /// `::meta` keeps the free attributes of a document; what tomet itself reads about it does
@@ -393,12 +391,12 @@ impl Diagnostic {
             Diagnostic::PlacementMismatch { span, .. } => *span,
             Diagnostic::DuplicateSingleton { duplicate, .. } => *duplicate,
             Diagnostic::WrongSigil { span, .. } => *span,
-            Diagnostic::VaultOnlyAttribute { span, .. } => *span,
             Diagnostic::MetaIdMoved { span } => *span,
             Diagnostic::RegistryNameMismatch { span, .. } => *span,
             Diagnostic::VocabularyVersionMismatch { span, .. } => *span,
             Diagnostic::UnresolvedTerm { span, .. } => *span,
             Diagnostic::NotStandalone { span, .. } => *span,
+            Diagnostic::VaultFileBody { span } => *span,
             Diagnostic::InvalidDefinition { span, .. } => *span,
             Diagnostic::InvalidFieldValue { span, .. } => *span,
             Diagnostic::UnknownArgument { span, .. } => *span,
@@ -466,11 +464,11 @@ impl Diagnostic {
             Diagnostic::DisallowedByRule { .. } => "disallowed-by-rule",
             Diagnostic::ContentNotInline { .. } => "content-not-inline",
             Diagnostic::DisallowedInContent { .. } => "disallowed-in-content",
-            Diagnostic::VaultOnlyAttribute { .. } => "vault-only-attribute",
             Diagnostic::RegistryNameMismatch { .. } => "registry-name-mismatch",
             Diagnostic::VocabularyVersionMismatch { .. } => "vocabulary-version-mismatch",
             Diagnostic::UnresolvedTerm { .. } => "unresolved-term",
             Diagnostic::NotStandalone { .. } => "not-standalone",
+            Diagnostic::VaultFileBody { .. } => "vault-file-body",
             Diagnostic::MetaIdMoved { .. } => "meta-id-moved",
             Diagnostic::InvalidDefinition { .. } => "invalid-definition",
             Diagnostic::InvalidFieldValue { .. } => "invalid-field-value",
@@ -840,13 +838,14 @@ impl Diagnostic {
                 f,
                 "`::profile(standalone)` is declared, but the file needs {what}"
             ),
+            Diagnostic::VaultFileBody { .. } => write!(
+                f,
+                "`vault.ctmt` holds the vault's declarations and nothing else; \
+                 the root's body is the root Folder's entry document"
+            ),
             Diagnostic::MetaIdMoved { .. } => write!(
                 f,
                 "`id` is not written in `::meta`; the identity of a document is `::id(...)`"
-            ),
-            Diagnostic::VaultOnlyAttribute { name, .. } => write!(
-                f,
-                "`::{name}` can only be written in the vault config; here it has no effect"
             ),
             Diagnostic::InvalidDefinition {
                 attribute,

@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Result, anyhow};
 use tomet_config::PrinterConfig;
 use tomet_links::{BrokenLink as TometBrokenLink, LinkCache, check_vault};
-use tomet_load_config::find_config_file;
+use tomet_load_config::find_vault;
 
 /// A line and a column, both counted from 1.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -126,7 +126,7 @@ fn check(path: &Path, cache_path: &Path) -> Result<Report> {
         return Err(anyhow!("path '{}' does not exist", path.display()));
     }
 
-    let (config, _, config_root) = find_config_file(path).unwrap_or((
+    let (config, _, config_root) = find_vault(path).unwrap_or((
         PrinterConfig::default(),
         path.to_path_buf(),
         path.to_path_buf(),

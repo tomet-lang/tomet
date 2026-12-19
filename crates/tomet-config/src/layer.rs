@@ -1,8 +1,9 @@
 //! One config file's contribution to a stacked [`Config`](crate::Config).
 //!
-//! A vault's configuration is a stack of files -- the vault config, then each folder config on the
-//! way down to a document, then the document's own declarations -- and the nearer layer wins, key
-//! by key. Each concern is a declaration of its own (`::format`, `::field`, `::workspace`,
+//! A vault's configuration is a stack of files -- the vault's file (`vault.ctmt`), then the entry
+//! document of each Folder on the way down to a document, then the document's own declarations --
+//! and the nearer layer wins, key by key. Each layer holds only what a file of its kind may declare
+//! ([`ConfigLayer::restrict_to`]). Each concern is a declaration of its own (`::format`, `::field`, `::workspace`,
 //! `::cache`, `::blueprint`, `::vocabulary`, `::dictionary`, `::macro`, `::var`), and a layer keeps what
 //! each one said.
 //! They are of three kinds, and the kind decides how they are read: tables from a name to a
@@ -18,7 +19,8 @@ use std::collections::HashMap;
 
 use tomet_ast::{Document, Element, Member, Tuple, Value};
 use tomet_attribute::{
-    AttributeKind, VarDecl, attributes, document_entries, document_vocabulary_entries,
+    AttributeKind, Host, REGISTRATION, VarDecl, attributes, document_entries,
+    document_vocabulary_entries,
 };
 use tomet_scalar::Scalar;
 use tomet_tree::ValueExt;
@@ -97,18 +99,31 @@ impl ConfigLayer {
         }
     }
 
-    /// Drops what only the vault config may declare, returning the declarations it dropped.
-    pub fn strip_vault_only(&mut self) -> Vec<AttributeKind> {
-        let mut dropped = Vec::new();
-        for kind in AttributeKind::ALL.into_iter().filter(|k| k.is_vault_only()) {
-            if let Some(entries) = self.entries_mut(kind)
-                && !entries.is_empty()
-            {
+    /// Keeps only what a file of `host` may declare: a document or a Folder's entry
+    /// ([`Host::Tmt`]) does not set what governs the whole vault or register the vault's files, and
+    /// a `.ctmt` ([`Host::Ctmt`]) declares no `::field` either. `tomet check` reports what is
+    /// dropped here; the loader only obeys the scope.
+    pub fn restrict_to(&mut self, host: Host) {
+        // What a layer holds of an attribute with a header of its own is its registrations, whose
+        // scope is `REGISTRATION`, below; the header itself is not a setting.
+        let settings = AttributeKind::ALL
+            .into_iter()
+            .filter(|k| !k.spec().own_header && !k.allowed_in(host));
+        for kind in settings {
+            if let Some(entries) = self.entries_mut(kind) {
                 entries.clear();
-                dropped.push(kind);
+            }
+            match kind {
+                AttributeKind::Macro => self.macros.clear(),
+                AttributeKind::Var => self.vars.clear(),
+                _ => {}
             }
         }
-        dropped
+        if !REGISTRATION.allows(host) {
+            self.blueprints.clear();
+            self.vocabularies.clear();
+            self.dictionaries.clear();
+        }
     }
 
     /// Lays `inner` over `self`: the inner layer wins where both say something.
@@ -344,11 +359,42 @@ mod tests {
     }
 
     #[test]
+    fn each_layer_keeps_what_its_kind_of_file_may_declare() {
+        let src = "::blueprint(b: @file(b.tmt))\n::vocabulary(@file(v.tmt))\n\
+                   ::dictionary(d: @file(d.tmt))\n::field(author: (type: string))\n\
+                   ::macro(m: \"x\")\n";
+
+        let mut vault = layer(src);
+        vault.restrict_to(Host::Vault);
+        let cfg = Config::from_layers([&vault]);
+        assert_eq!(cfg.registry.blueprints, vec!["b.tmt".to_string()]);
+        assert_eq!(cfg.registry.vocabularies, vec!["v.tmt".to_string()]);
+        assert_eq!(cfg.registry.dictionaries, vec!["d.tmt".to_string()]);
+        assert!(cfg.meta.fields.contains_key("author"));
+        assert!(cfg.macros.contains_key("m"));
+
+        // A document registers nothing: the vault's files are the vault's to name.
+        let mut document = layer(src);
+        document.restrict_to(Host::Tmt);
+        let cfg = Config::from_layers([&document]);
+        assert_eq!(cfg.registry, crate::RegistryConfig::default());
+        assert!(cfg.meta.fields.contains_key("author"));
+        assert!(cfg.macros.contains_key("m"));
+
+        // Other data declares no `::field` either: fields are what documents carry.
+        let mut data = layer(src);
+        data.restrict_to(Host::Ctmt);
+        let cfg = Config::from_layers([&data]);
+        assert_eq!(cfg.registry, crate::RegistryConfig::default());
+        assert!(cfg.meta.fields.is_empty());
+        assert!(cfg.macros.contains_key("m"));
+    }
+
+    #[test]
     fn the_workspace_is_dropped_from_a_layer_that_may_not_declare_it() {
         let mut l =
             layer("::workspace(ignore: (\"a\"))\n::format(element: (link: (no_space: true)))\n");
-        assert_eq!(l.strip_vault_only(), vec![AttributeKind::Workspace]);
-        assert!(l.strip_vault_only().is_empty());
+        l.restrict_to(Host::Tmt);
         let cfg = Config::from_layers([&l]);
         assert!(cfg.workspace.ignore.is_empty());
         assert_eq!(
@@ -363,8 +409,7 @@ mod tests {
         let mut l = layer(
             "::cache(dir: \".tomet/cache\", local: true)\n::format(element: (link: (no_space: true)))\n",
         );
-        assert_eq!(l.strip_vault_only(), vec![AttributeKind::Cache]);
-        assert!(l.strip_vault_only().is_empty());
+        l.restrict_to(Host::Tmt);
         let cfg = Config::from_layers([&l]);
         assert_eq!(cfg.cache.dir, None);
         assert!(!cfg.cache.local);

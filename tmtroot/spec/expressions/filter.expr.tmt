@@ -42,7 +42,7 @@
 ``     .join(" | ") }
 ```
 
-`d::meta.lang` や `d::meta.lang_name` を読むには、`vault.config.tmt` などで `lang` と `lang_name` が `::field` として宣言されていなければならない（宣言されていないメタフィールドを読むとエラーになる）。
+`d::meta.lang` や `d::meta.lang_name` を読むには、`vault.ctmt` などで `lang` と `lang_name` が `::field` として宣言されていなければならない（宣言されていないメタフィールドを読むとエラーになる）。
 
 文書の中身を並べたいときは `d => include(d)`。
 

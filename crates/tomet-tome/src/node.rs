@@ -64,12 +64,12 @@ impl Tome {
 }
 
 impl<'a> Node<'a> {
-    /// The heading part of this node: for a Vault its config document's declarations, for a
+    /// The heading part of this node: for a Vault its own declarations (`vault.ctmt`), for a
     /// Folder its entry document's, for a Document its own, and for a Section its title and groups.
     #[deny(clippy::wildcard_enum_match_arm)]
     pub fn heading(self) -> Heading<'a> {
         match self {
-            Node::Vault(vault) => Heading::of_file(vault.config.as_ref()),
+            Node::Vault(vault) => Heading::declared(&vault.declarations),
             Node::Folder(folder) => Heading::of_file(folder.entry.as_ref()),
             Node::Document(document) => Heading::declared(&document.file.header),
             Node::Section(section) => Heading {
@@ -85,17 +85,14 @@ impl<'a> Node<'a> {
 
 /// Calls `f` for every node sitting directly in `node`.
 ///
-/// This is the one place that says what is inside what. A Vault holds the sections of its config
-/// document and then its root Folder. A Folder holds the sections of its entry document and then
+/// This is the one place that says what is inside what. A Vault holds its root Folder: its own file
+/// is data and has no sections. A Folder holds the sections of its entry document and then
 /// its children, in their order. A Document holds its top-level sections, and a Section the sections
 /// nested in it. A paragraph, a list or any other block is not a node of a Tome.
 #[deny(clippy::wildcard_enum_match_arm)]
 pub fn children<'a>(node: Node<'a>, f: &mut dyn FnMut(Node<'a>)) {
     match node {
-        Node::Vault(vault) => {
-            own_sections(vault.config.as_ref(), f);
-            f(Node::Folder(&vault.root));
-        }
+        Node::Vault(vault) => f(Node::Folder(&vault.root)),
         Node::Folder(folder) => {
             own_sections(folder.entry.as_ref(), f);
             for child in &folder.children {

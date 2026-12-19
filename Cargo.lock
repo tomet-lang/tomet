@@ -1568,6 +1568,7 @@ version = "0.6.1"
 dependencies = [
  "tomet-ast",
  "tomet-ast-parser",
+ "tomet-attribute",
  "tomet-config",
  "tomet-scalar",
  "tomet-style",

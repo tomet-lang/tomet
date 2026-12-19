@@ -27,33 +27,33 @@ pub enum AttributeKind {
     /// `::format(table: (max_col_width: 50))`: how documents are formatted: the rules `tomet format` and
     /// the printers follow.
     Format,
-    /// `::field(author: (type: string, about: "about"))`: a `::meta` field this vault or folder declares: its
-    /// type and shape.
+    /// `::field(author: (type: string, about: "about"))`: a `::meta` field the vault, a folder or a
+    /// document declares: its type and shape.
     Field,
-    /// `::workspace(ignore: ("target"))`: which paths are part of the vault. Only the vault config may write it.
+    /// `::workspace(ignore: ("target"))`: which paths are part of the vault. Written in `vault.ctmt` alone.
     Workspace,
-    /// `::cache(dir: ".tomet/cache", local: true)`: where cached expression values live. Only the vault config may write it.
+    /// `::cache(dir: ".tomet/cache", local: true)`: where cached expression values live. Written in `vault.ctmt` alone.
     Cache,
     /// `::export(type, path)`: where and in which formats this document is exported.
     Export,
     /// Two things, told apart by its form: `::blueprint(kind)` is the header of a
     /// blueprint document: what `tomet new` makes a document of that kind from. `::blueprint(name: @file(path))`
-    /// registers the blueprint file `path` under `name` in a vault or folder config.
+    /// registers the blueprint file `path` under `name` in `vault.ctmt`.
     ///
     /// The registered name must be the name the file gives itself (`::blueprint(name)`); `tomet check`
     /// reports one that is not. The value is `@file`, not a new element: it is a link `tomet` already
     /// tracks and can rewrite when the file moves.
     Blueprint,
     /// Two things, told apart by its form: `::vocabulary(ns, version: "0.1.0")` is the header of a vocabulary
-    /// document, and `::vocabulary(@file(path), ...)` registers vocabulary files in a vault or folder config.
+    /// document, and `::vocabulary(@file(path), ...)` registers vocabulary files in `vault.ctmt`.
     /// Each vocabulary file names its own namespace and version in its header.
     Vocabulary,
     /// Two things, told apart by its form: `::dictionary(name)` is the header of a dictionary document
     /// (the name its terms are mentioned by, `@term(name#id)`); `::dictionary(name: @file(path))` registers
-    /// the file in a vault or folder config, with the path relative to the vault root.
+    /// the file in `vault.ctmt`, with the path relative to the vault root.
     Dictionary,
     /// `::migration(...)`: the settings of the migration tool. `tomet` reads nothing from it; it is
-    /// registered so that the vault config may carry it until the tool declares its own vocabulary.
+    /// registered so that `vault.ctmt` may carry it until the tool declares its own vocabulary.
     Migration,
     /// `::macro(name: "template")`: a macro this document or vault defines.
     Macro,
@@ -83,48 +83,87 @@ pub enum Cardinality {
     Many,
 }
 
-/// Where an attribute may be written.
+/// Where an attribute may be written: the set of [`Host`]s that admit it.
+///
+/// This is data, not structure. Opening an attribute to another host is a change of this value
+/// and of nothing else.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Scope {
-    /// In a `.tmt` document and in a `.ctmt` file.
-    Both,
-    /// In a `.tmt` document only: it is about document prose or elements, or belongs to a
-    /// config, blueprint, vocabulary or dictionary document.
-    ///
-    /// This is data, not structure. Opening an attribute to `.ctmt` is a change of this value
-    /// and of nothing else.
-    Tmt,
-    /// In a `.ctmt` file only. No standard attribute has it; a vocabulary's attribute does when
-    /// it declares `host: ctmt`.
-    Ctmt,
+pub struct Scope {
+    tmt: bool,
+    ctmt: bool,
+    vault: bool,
 }
 
-/// A document the attributes are written in.
+/// What attributes are written in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Host {
     /// A `.tmt` document.
     Tmt,
-    /// A `.ctmt` file.
+    /// A `.ctmt` file, standalone data whatever directory it sits in.
     Ctmt,
+    /// The vault's own file, `vault.ctmt`: cotomet data whose declarations are the vault's.
+    ///
+    /// A host of its own although it is written in cotomet, because what it may say is not what
+    /// any other `.ctmt` may say: what governs the whole vault (`::workspace`, `::cache`) and
+    /// the registrations of the vault's files (`::blueprint(name: @file(...))`) are written here
+    /// and nowhere else, and what a vault says about its documents (`::field`) is written here
+    /// and in documents, never in another `.ctmt`.
+    Vault,
 }
 
 impl Scope {
+    /// In a `.tmt` document.
+    pub const TMT: Scope = Scope {
+        tmt: true,
+        ctmt: false,
+        vault: false,
+    };
+    /// In a `.ctmt` file other than the vault's. No standard attribute is written there alone; a
+    /// vocabulary's attribute is when it declares `host: ctmt`.
+    pub const CTMT: Scope = Scope {
+        tmt: false,
+        ctmt: true,
+        vault: false,
+    };
+    /// In the vault's file, `vault.ctmt`.
+    pub const VAULT: Scope = Scope {
+        tmt: false,
+        ctmt: false,
+        vault: true,
+    };
+    /// Anywhere: what a file says about itself.
+    pub const ALL: Scope = Scope::TMT.or(Scope::CTMT).or(Scope::VAULT);
+
+    /// The hosts of `self` and those of `other`.
+    pub const fn or(self, other: Scope) -> Scope {
+        Scope {
+            tmt: self.tmt || other.tmt,
+            ctmt: self.ctmt || other.ctmt,
+            vault: self.vault || other.vault,
+        }
+    }
+
     /// Whether an attribute of this scope may be written in `host`.
     pub fn allows(self, host: Host) -> bool {
-        match self {
-            Scope::Both => true,
-            Scope::Tmt => host == Host::Tmt,
-            Scope::Ctmt => host == Host::Ctmt,
+        match host {
+            Host::Tmt => self.tmt,
+            Host::Ctmt => self.ctmt,
+            Host::Vault => self.vault,
         }
     }
 
     /// The files an attribute of this scope may be written in, as a message names them:
     /// "a `.ctmt` file".
     pub fn files(self) -> &'static str {
-        match self {
-            Scope::Both => "a `.tmt` document or a `.ctmt` file",
-            Scope::Tmt => "a `.tmt` document",
-            Scope::Ctmt => "a `.ctmt` file",
+        match (self.tmt, self.ctmt, self.vault) {
+            (true, true, true) => "a `.tmt` document or a `.ctmt` file",
+            (true, true, false) => "a `.tmt` document or a `.ctmt` file other than `vault.ctmt`",
+            (true, false, true) => "a `.tmt` document or `vault.ctmt`",
+            (true, false, false) => "a `.tmt` document",
+            (false, true, true) => "a `.ctmt` file",
+            (false, true, false) => "a `.ctmt` file other than `vault.ctmt`",
+            (false, false, true) => "`vault.ctmt`",
+            (false, false, false) => "no file",
         }
     }
 }
@@ -161,13 +200,18 @@ pub struct Spec {
     /// `::vocabulary(ns, version: "0.1.0")` is the header of a vocabulary and
     /// `::vocabulary(@file(...))` one of many registrations.
     pub own_header: bool,
+    /// Where it may be written. For an attribute with a header of its own, where the header may
+    /// be written: a registration is always the vault's ([`REGISTRATION`]).
     pub scope: Scope,
     /// What it is written with: whether `(...)` holds entries and whether it takes a `{...}`.
     pub shape: Shape,
-    /// Whether only the vault config may write it. A folder config or a document that writes it is
-    /// reported by `tomet check`, and the loader ignores it.
-    pub vault_only: bool,
 }
+
+/// Where a registration (`::blueprint(name: @file(...))`, `::vocabulary(@file(...))`,
+/// `::dictionary(name: @file(...))`) may be written: the vault's file alone. Which files a vault
+/// is read with is the vault's to say once, for all of its documents; a folder or a document that
+/// registered its own would make two documents of one vault read the same name differently.
+pub const REGISTRATION: Scope = Scope::VAULT;
 
 /// What a trailing `[...]` on an attribute would become.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -195,7 +239,6 @@ const fn spec(
         own_header: false,
         scope,
         shape,
-        vault_only: false,
     }
 }
 
@@ -209,7 +252,7 @@ const SPECS: [Spec; 21] = [
             AttributeKind::Kind,
             "kind",
             Cardinality::Once,
-            Scope::Both,
+            Scope::ALL,
             Shape::Args,
         )
     },
@@ -221,7 +264,7 @@ const SPECS: [Spec; 21] = [
             AttributeKind::Id,
             "id",
             Cardinality::Once,
-            Scope::Both,
+            Scope::ALL,
             Shape::Args,
         )
     },
@@ -231,7 +274,7 @@ const SPECS: [Spec; 21] = [
             AttributeKind::Version,
             "version",
             Cardinality::Once,
-            Scope::Both,
+            Scope::ALL,
             Shape::Args,
         )
     },
@@ -242,55 +285,49 @@ const SPECS: [Spec; 21] = [
         AttributeKind::Profile,
         "profile",
         Cardinality::Once,
-        Scope::Tmt,
+        Scope::TMT,
         Shape::Args,
     ),
     spec(
         AttributeKind::Meta,
         "meta",
         Cardinality::Once,
-        Scope::Both,
+        Scope::ALL,
         Shape::Entries,
     ),
     spec(
         AttributeKind::Format,
         "format",
         Cardinality::Many,
-        Scope::Both,
+        Scope::ALL,
         Shape::Entries,
     ),
     spec(
         AttributeKind::Field,
         "field",
         Cardinality::Many,
-        Scope::Tmt,
+        Scope::TMT.or(Scope::VAULT),
         Shape::Entries,
     ),
-    Spec {
-        vault_only: true,
-        ..spec(
-            AttributeKind::Workspace,
-            "workspace",
-            Cardinality::Many,
-            Scope::Tmt,
-            Shape::Entries,
-        )
-    },
-    Spec {
-        vault_only: true,
-        ..spec(
-            AttributeKind::Cache,
-            "cache",
-            Cardinality::Once,
-            Scope::Tmt,
-            Shape::Entries,
-        )
-    },
+    spec(
+        AttributeKind::Workspace,
+        "workspace",
+        Cardinality::Many,
+        Scope::VAULT,
+        Shape::Entries,
+    ),
+    spec(
+        AttributeKind::Cache,
+        "cache",
+        Cardinality::Once,
+        Scope::VAULT,
+        Shape::Entries,
+    ),
     spec(
         AttributeKind::Export,
         "export",
         Cardinality::Once,
-        Scope::Tmt,
+        Scope::TMT,
         Shape::Entries,
     ),
     Spec {
@@ -303,7 +340,7 @@ const SPECS: [Spec; 21] = [
             AttributeKind::Blueprint,
             "blueprint",
             Cardinality::Many,
-            Scope::Both,
+            Scope::TMT.or(Scope::CTMT),
             Shape::Args,
         )
     },
@@ -314,7 +351,7 @@ const SPECS: [Spec; 21] = [
             AttributeKind::Vocabulary,
             "vocabulary",
             Cardinality::Many,
-            Scope::Tmt,
+            Scope::TMT,
             Shape::Args,
         )
     },
@@ -326,30 +363,30 @@ const SPECS: [Spec; 21] = [
             AttributeKind::Dictionary,
             "dictionary",
             Cardinality::Many,
-            Scope::Tmt,
+            Scope::TMT,
             Shape::Args,
         )
     },
-    // `tomet` reads nothing from it.
+    // `tomet` reads nothing from it; the vault carries it for the migration tool.
     spec(
         AttributeKind::Migration,
         "migration",
         Cardinality::Once,
-        Scope::Tmt,
+        Scope::VAULT,
         Shape::Entries,
     ),
     spec(
         AttributeKind::Macro,
         "macro",
         Cardinality::Many,
-        Scope::Both,
+        Scope::ALL,
         Shape::Entries,
     ),
     spec(
         AttributeKind::Var,
         "var",
         Cardinality::Many,
-        Scope::Both,
+        Scope::ALL,
         Shape::Entries,
     ),
     Spec {
@@ -363,7 +400,7 @@ const SPECS: [Spec; 21] = [
             AttributeKind::Use,
             "use",
             Cardinality::Many,
-            Scope::Both,
+            Scope::ALL,
             Shape::Args,
         )
     },
@@ -371,28 +408,28 @@ const SPECS: [Spec; 21] = [
         AttributeKind::Element,
         "element",
         Cardinality::Many,
-        Scope::Tmt,
+        Scope::TMT,
         Shape::Entries,
     ),
     spec(
         AttributeKind::Attribute,
         "attribute",
         Cardinality::Many,
-        Scope::Tmt,
+        Scope::TMT,
         Shape::Entries,
     ),
     spec(
         AttributeKind::Constructor,
         "constructor",
         Cardinality::Many,
-        Scope::Tmt,
+        Scope::TMT,
         Shape::Entries,
     ),
     spec(
         AttributeKind::Type,
         "type",
         Cardinality::Many,
-        Scope::Both,
+        Scope::TMT.or(Scope::CTMT),
         Shape::Entries,
     ),
 ];
@@ -494,11 +531,6 @@ impl AttributeKind {
         }
     }
 
-    /// Whether only the vault config may write it.
-    pub fn is_vault_only(self) -> bool {
-        self.spec().vault_only
-    }
-
     /// Whether it may be written in `host`.
     pub fn allowed_in(self, host: Host) -> bool {
         self.spec().scope.allows(host)
@@ -568,12 +600,20 @@ mod tests {
     }
 
     #[test]
-    fn only_vault_only_attributes_are_the_vaults_alone() {
-        let vault_only: Vec<AttributeKind> = AttributeKind::ALL
+    fn what_governs_the_whole_vault_is_written_in_vault_ctmt_alone() {
+        let vault_alone: Vec<AttributeKind> = AttributeKind::ALL
             .into_iter()
-            .filter(|k| k.is_vault_only())
+            .filter(|k| k.spec().scope == Scope::VAULT)
             .collect();
-        assert_eq!(vault_only, [AttributeKind::Workspace, AttributeKind::Cache]);
+        assert_eq!(
+            vault_alone,
+            [
+                AttributeKind::Workspace,
+                AttributeKind::Cache,
+                AttributeKind::Migration
+            ]
+        );
+        assert_eq!(REGISTRATION, Scope::VAULT);
     }
 
     #[test]
@@ -642,6 +682,48 @@ mod tests {
                 AttributeKind::Type,
             ]
         );
-        assert!(AttributeKind::ALL.iter().all(|k| k.allowed_in(Host::Tmt)));
+    }
+
+    #[test]
+    fn the_vault_file_has_what_a_file_says_about_itself_and_what_the_vault_declares() {
+        let in_vault: Vec<AttributeKind> = AttributeKind::ALL
+            .into_iter()
+            .filter(|k| k.allowed_in(Host::Vault))
+            .collect();
+        // The registrations are the vault's too, through `REGISTRATION`; the headers of a
+        // blueprint, a vocabulary or a dictionary are not, for `vault.ctmt` is none of those.
+        assert_eq!(
+            in_vault,
+            [
+                AttributeKind::Kind,
+                AttributeKind::Id,
+                AttributeKind::Version,
+                AttributeKind::Meta,
+                AttributeKind::Format,
+                AttributeKind::Field,
+                AttributeKind::Workspace,
+                AttributeKind::Cache,
+                AttributeKind::Migration,
+                AttributeKind::Macro,
+                AttributeKind::Var,
+                AttributeKind::Use,
+            ]
+        );
+    }
+
+    #[test]
+    fn a_document_has_everything_but_what_governs_the_whole_vault() {
+        let not_in_tmt: Vec<AttributeKind> = AttributeKind::ALL
+            .into_iter()
+            .filter(|k| !k.allowed_in(Host::Tmt))
+            .collect();
+        assert_eq!(
+            not_in_tmt,
+            [
+                AttributeKind::Workspace,
+                AttributeKind::Cache,
+                AttributeKind::Migration
+            ]
+        );
     }
 }

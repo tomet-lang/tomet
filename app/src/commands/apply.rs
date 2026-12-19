@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use anyhow::{Result, bail};
 use tomet_ast::Value;
 use tomet_config::PrinterConfig;
-use tomet_load_config::find_config_file;
+use tomet_load_config::find_vault;
 use tomet_scalar::Scalar;
 use tomet_workspace::{SeatsNotFilled, apply_blueprint_to_file};
 
@@ -15,7 +15,7 @@ pub fn apply_cmd(
     vars: &[(String, String)],
 ) -> Result<()> {
     let current_dir = std::env::current_dir()?;
-    let (config, root) = if let Some((cfg, _, proj_root)) = find_config_file(&current_dir) {
+    let (config, root) = if let Some((cfg, _, proj_root)) = find_vault(&current_dir) {
         (cfg, proj_root)
     } else {
         (PrinterConfig::default(), current_dir.clone())

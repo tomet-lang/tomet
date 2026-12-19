@@ -102,7 +102,8 @@ pub struct ElementDecl {
 pub struct AttributeDecl {
     /// `singleton: true`: at most one in a document.
     pub singleton: bool,
-    /// `host:`: which files may write it -- `tmt`, `ctmt`, or `both`, the default.
+    /// `host:`: which files may write it -- `tmt`, `ctmt`, or `both`, the default. `vault.ctmt` is not
+    /// among them: what the vault's file says is the language's, not a vocabulary's.
     pub host: Scope,
     /// `(args)`, in declaration order.
     pub params: Vec<ParamDecl>,
@@ -112,7 +113,7 @@ impl Default for AttributeDecl {
     fn default() -> Self {
         AttributeDecl {
             singleton: false,
-            host: Scope::Both,
+            host: Scope::TMT.or(Scope::CTMT),
             params: Vec::new(),
         }
     }
@@ -1677,9 +1678,9 @@ fn attribute_from_value(decl: &Value) -> AttributeDecl {
             .and_then(|v| v.as_bool())
             .unwrap_or(false),
         host: match decl.get("host").and_then(|v| v.as_str()) {
-            Some("tmt") => Scope::Tmt,
-            Some("ctmt") => Scope::Ctmt,
-            _ => Scope::Both,
+            Some("tmt") => Scope::TMT,
+            Some("ctmt") => Scope::CTMT,
+            _ => Scope::TMT.or(Scope::CTMT),
         },
         params: decl.get("args").map(params_from_value).unwrap_or_default(),
     }
@@ -2147,11 +2148,11 @@ mod tests {
         let v = vocab(CATASTO);
         let upstream = &v.attributes["upstream"];
         assert!(upstream.singleton);
-        assert_eq!(upstream.host, Scope::Ctmt);
+        assert_eq!(upstream.host, Scope::CTMT);
         assert_eq!(upstream.positional_keys(), ["name"]);
         let note = &v.attributes["note"];
         assert!(!note.singleton);
-        assert_eq!(note.host, Scope::Both);
+        assert_eq!(note.host, Scope::TMT.or(Scope::CTMT));
         // the same name in the other table is another thing
         assert_eq!(v.elements["upstream"].placement, Some(Placement::Block));
     }

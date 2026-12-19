@@ -34,7 +34,7 @@ Vault にその名前の語彙が登録されているとき、語彙が `::voca
 文書の先頭、トップレベルに一つ。
 
 ```tm
-`` ::kind(config)
+`` ::kind(note)
 `` ::id(doc-kWBcIUUz)
 ```
 

@@ -26,4 +26,4 @@
 
 =[ 書く場所 ]
 
-`.tmt` の文書の先頭に一つ。@term(tomet#vault-config)、フォルダの @term(tomet#folder-config)、文書自身のどれにも書ける。項目の名前ごとに重なり、同じ項目は、内側の層で書かれたキーだけが上書きされる。
+@term(tomet#vault-file)、フォルダの @term(tomet#folder-config)、文書自身のどれにも書ける。ほかの `.ctmt` には書けない。項目の名前ごとに重なり、同じ項目は、内側の層で書かれたキーだけが上書きされる。

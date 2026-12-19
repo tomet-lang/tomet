@@ -43,7 +43,7 @@ pub fn blueprint_target(attribute: &Attribute) -> Option<String> {
 }
 
 /// The name a `::dictionary(tomet)` or `::dictionary(name: tomet)` gives its dictionary; a term is mentioned
-/// through it (`@term(tomet#vault-config)`).
+/// through it (`@term(tomet#vault-file)`).
 pub fn dictionary_name(attribute: &Attribute) -> Option<String> {
     let args = attribute.args_view()?;
     args.get("name").and_then(text)

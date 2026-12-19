@@ -3,14 +3,14 @@
   title: "設定の層"
 )
 
-tomet の設定は、三つの層を重ねて決まる。外側から順に、@term(tomet#vault-config)、@term(tomet#folder-config)、文書自身の宣言。内側の層が、外側を上書きする。
+tomet の設定は、三つの層を重ねて決まる。外側から順に、@term(tomet#vault-file)、@term(tomet#folder-config)、文書自身の宣言。内側の層が、外側を上書きする。
 
-実装と食い違ったら、実装が正しい。層の探し方は @file(crates/tomet-load-config/src/lib.rs) の冒頭に、重ね方は @file(crates/tomet-config/src/layer.rs) の冒頭にある。
+実装と食い違ったら、実装が正しい。層の探し方は @file(crates/tomet-load-config/src/lib.rs) の冒頭に、重ね方は @file(crates/tomet-config/src/layer.rs) の冒頭に、どの宣言をどこに書けるかは @file(crates/tomet-semantics-attribute/src/kind.rs) にある。
 
 =[ 三つの層 ]
 
-- @term(tomet#vault-config): @term(tomet#vault) の境目。設定のいちばん外側で、vault だけが書ける設定を持つ。
-- @term(tomet#folder-config): そのフォルダと下の文書に効く。vault のルートから文書のあるフォルダまで、外側から順に積まれる。
+- @term(tomet#vault-file): @term(tomet#vault) の境目で、設定のいちばん外側。vault が宣言することを、cotomet のデータで書く。
+- @term(tomet#folder-config): そのフォルダと下の文書に効く。vault のルートから文書のあるフォルダまで、ルートのものも含めて、外側から順に積まれる。
 - 文書自身の宣言: 文書の先頭に書いた `::format`、`::field`、`::macro` などが、その文書にだけ効く。
 
 =[ 重ね方 ]
@@ -19,13 +19,13 @@ tomet の設定は、三つの層を重ねて決まる。外側から順に、@t
 
 - 名前のある項目を持つタプルは、中まで合わさる。
 - 名前のある項目を持たないタプルと、単一の値は、置き換わる。
-- マクロ、変数、登録された名前(ブループリント、語彙、辞書)は、名前ごとに置き換わる。
+- マクロ、変数は、名前ごとに置き換わる。
 
 ```tm
 `` ::format(element: ( table: ( max_col_width: 50 ), link: ( no_space: true ) ))
 ```
 
-これが @term(tomet#vault-config) に書かれ、あるフォルダの @term(tomet#folder-config) が次を書くと、
+これが @term(tomet#vault-file) に書かれ、あるフォルダの @term(tomet#folder-config) が次を書くと、
 
 ```tm
 `` ::format(element: ( table: ( max_col_width: 80 ) ))
@@ -35,16 +35,26 @@ tomet の設定は、三つの層を重ねて決まる。外側から順に、@t
 
 =[ vault の見つけ方 ]
 
-- 文書から親へ上り、最初に見つかった @term(tomet#vault-config) で止まる。外側の vault の設定は、内側の vault へ漏れない。
+- 文書から親へ上り、最初に見つかった @term(tomet#vault-file) で止まる。外側の vault の設定は、内側の vault へ漏れない。
 - 見つからなければ、vault はなく、ファイルの設定は読まれない。
-- 読めない、または構文の誤りのある設定ファイルは、空の層として扱う。それでも、そこにある限り vault の境目ではある。
+- 読めない、または構文の誤りのある @term(tomet#vault-file) は、空の層として扱う。それでも、そこにある限り vault の境目ではある。
 
-=[ vault だけが書けるもの ]
+=[ vault のファイルに書くもの ]
 
-`::workspace`(vault に含めるパス)は、@term(tomet#vault-config) にしか書けない。フォルダの設定や文書に書いても効かず、`tomet check` が報告する。
+@term(tomet#vault-file) は設定だけのファイルなので、文書ではなくデータ（`.ctmt`）で書く。先頭の宣言がすべてで、その下には何も書かない。vault のルートの本文は、ほかのフォルダと同じく、ルートの @term(tomet#folder-config) が持つ。種別を書くなら `::kind(vault)`。ほかのファイルは `vault` を名乗れない。
 
-設定の層ではない `::kind(config)` の文書(見本や雛形)は、読まれないので、`::workspace` が書いてあっても報告しない。
+書けるものは三つに分かれる。
+
+- vault 全体を決めるもの: `::workspace`（vault に含めるパス）、`::cache`。ここにしか書けない。
+- vault が読むファイルの登録: `::blueprint(name: @file(...))`、`::vocabulary(@file(...))`、`::dictionary(name: @file(...))`。ここにしか書けない。どのファイルで読むかは vault が一度だけ決めることで、フォルダや文書がそれぞれ登録すると、同じ vault の文書どうしで同じ名前の読み方が変わってしまう。
+- 文書の設定の土台: `::format`、`::field`、`::macro`、`::var`。フォルダや文書が上に重ねて上書きする。
+
+vault だけが書けるものをフォルダの設定や文書に書いても効かず、`tomet check` が報告する。
+
+=[ `.ctmt` は層の下にない ]
+
+vault の中にあっても、vault のファイル以外の `.ctmt` は、自分の先頭の宣言だけで決まる。`.ctmt` は、vault を知らない他のアプリも読む、それだけで完結したデータなので、置き場所で書式や展開が変わってはいけない。vault の設定は、vault の文書のためのもの。
 
 =[ 名前 ]
 
-tomet が設定として読む `xxx.config.tmt` は、@term(tomet#name("vault.config.tmt")) と @term(tomet#name(".config.tmt")) の二つだけ。ほかの `xxx.config.tmt` は、他のアプリが使えるように空けてある。この名前にした理由は、@file(crates/tomet-load-config/src/lib.rs) の冒頭にある。
+vault のファイルの名前は @term(tomet#name("vault.ctmt")) に決まっている。何かを読むより先に見つけなければならないので、名前を設定で変えることはできない。フォルダの設定の名前は vault が決め、既定は `self.tmt`。この名前にした理由は、@file(crates/tomet-load-config/src/lib.rs) の冒頭にある。

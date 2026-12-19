@@ -8,7 +8,7 @@
 //! ::id(dictionary.tomet)
 //! ::dictionary(tomet)
 //!
-//! ;@term("vault.config.tmt")#(vault-config)
+//! ;@term("vault.ctmt")#(vault-file)
 //! | The file that marks a vault.
 //!
 //! ;@term("prose")[ The text written in `[]` and `|`. ]
@@ -16,7 +16,7 @@
 //!
 //! A `@term` block with a name is a definition. The name is the term, quoted, so a word in any
 //! language fits. Its meaning is its `[content]` (a `|` line is that content too) followed by the
-//! blocks written after it, up to the next definition. `#(vault-config)` is an optional stable
+//! blocks written after it, up to the next definition. `#(vault-file)` is an optional stable
 //! identifier: the term may be renamed and a mention by identifier does not change. A term and an
 //! identifier are each unique within their dictionary, the way an id is unique within its document.
 //!
@@ -74,7 +74,7 @@ impl Dictionary {
 ///
 /// Only a document that is a dictionary has any. A definition is a `@term` block with the document
 /// body (or a heading of it) for its parent; a `@term` inside another element, or inline, is a
-/// mention even in a dictionary, such as the `@term(#vault-config)` in a description.
+/// mention even in a dictionary, such as the `@term(#vault-file)` in a description.
 #[derive(Debug, Clone, Default)]
 pub struct Definitions {
     spans: Vec<Span>,
@@ -145,14 +145,14 @@ fn definitions_in<'a>(blocks: &'a [Block], out: &mut Vec<Definition<'a>>) {
 /// What a `@term` mention names, read from its one argument.
 ///
 /// ```text
-/// @term(tomet#vault-config)               by identifier, in a dictionary
-/// @term(tomet#name("vault.config.tmt"))   by name, in a dictionary
-/// @term("vault.config.tmt")               by name, in any dictionary
+/// @term(tomet#vault-file)               by identifier, in a dictionary
+/// @term(tomet#name("vault.ctmt"))   by name, in a dictionary
+/// @term("vault.ctmt")               by name, in any dictionary
 /// ```
 ///
 /// This is the shape `<document>#<place>` with the dictionary as the document, and `name("...")` as a
 /// step like `item(2)`. Nothing on the left of the `#` means this document, as it does everywhere: inside
-/// a dictionary, `#vault-config` is a term of that dictionary.
+/// a dictionary, `#vault-file` is a term of that dictionary.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TermRef {
     /// A term by name, with no dictionary named: searched in all of them.
@@ -220,7 +220,7 @@ fn is_plain(text: &str) -> bool {
 /// Why a mention names no term.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TermProblem {
-    /// An identifier written outside a dictionary with none named: `@term(#vault-config)`.
+    /// An identifier written outside a dictionary with none named: `@term(#vault-file)`.
     NeedsDictionary,
     /// The dictionary is not one the vault registered.
     UnknownDictionary(String),
@@ -420,17 +420,17 @@ mod tests {
         loaded
     }
 
-    const TOMET: &str = "::kind(dictionary)\n::dictionary(tomet)\n\n;@term(\"vault.config.tmt\")#(vault-config)\n| The file that marks a vault.\n\n;@term(\"ボールト設定\")[ Same word. ]\n";
+    const TOMET: &str = "::kind(dictionary)\n::dictionary(tomet)\n\n;@term(\"vault.ctmt\")#(vault-file)\n| The file that marks a vault.\n\n;@term(\"ボールト設定\")[ Same word. ]\n";
 
     #[test]
     fn a_term_is_found_by_its_name_and_by_its_identifier() {
         let loaded = loaded(&[("tomet.tmt", TOMET)]);
         assert!(loaded.errors.is_empty(), "{:?}", loaded.errors);
         let tomet = loaded.get("tomet").expect("tomet");
-        let by_name = tomet.by_name("vault.config.tmt").expect("by name");
-        assert_eq!(by_name.id.as_deref(), Some("vault-config"));
+        let by_name = tomet.by_name("vault.ctmt").expect("by name");
+        assert_eq!(by_name.id.as_deref(), Some("vault-file"));
         assert!(!by_name.description.is_empty());
-        assert_eq!(tomet.by_id("vault-config"), Some(by_name));
+        assert_eq!(tomet.by_id("vault-file"), Some(by_name));
         // A term needs no identifier, and a Japanese word is a term like any other.
         assert_eq!(tomet.by_name("ボールト設定").expect("ja").id, None);
         assert_eq!(tomet.by_name("nope"), None);
@@ -516,10 +516,7 @@ mod tests {
 
     #[test]
     fn a_registration_is_not_a_dictionary_header() {
-        let loaded = loaded(&[(
-            "vault.config.tmt",
-            "::dictionary(tomet: @file(tomet.dict.tmt))\n",
-        )]);
+        let loaded = loaded(&[("vault.ctmt", "::dictionary(tomet: @file(tomet.dict.tmt))\n")]);
         assert!(loaded.is_empty());
         assert!(
             loaded.errors[0].contains("does not declare"),
@@ -563,20 +560,20 @@ mod tests {
             id: i.to_string(),
         };
         assert_eq!(
-            TermRef::parse("tomet#vault-config"),
-            id(Some("tomet"), "vault-config")
+            TermRef::parse("tomet#vault-file"),
+            id(Some("tomet"), "vault-file")
         );
-        assert_eq!(TermRef::parse("#vault-config"), id(None, "vault-config"));
+        assert_eq!(TermRef::parse("#vault-file"), id(None, "vault-file"));
         assert_eq!(
-            TermRef::parse("tomet#name(\"vault.config.tmt\")"),
+            TermRef::parse("tomet#name(\"vault.ctmt\")"),
             TermRef::NameIn {
                 dictionary: Some("tomet".to_string()),
-                name: "vault.config.tmt".to_string()
+                name: "vault.ctmt".to_string()
             }
         );
         assert_eq!(
-            TermRef::parse("vault.config.tmt"),
-            TermRef::Name("vault.config.tmt".to_string())
+            TermRef::parse("vault.ctmt"),
+            TermRef::Name("vault.ctmt".to_string())
         );
         // A word with a `#` in it that is not an address is still a word.
         assert_eq!(
@@ -592,30 +589,30 @@ mod tests {
         let name = |found: Result<(&Dictionary, &Term), TermProblem>| {
             found.map(|(_, term)| term.name.clone())
         };
-        let ok = Ok("vault.config.tmt".to_string());
+        let ok = Ok("vault.ctmt".to_string());
         assert_eq!(
-            name(loaded.resolve(&TermRef::parse("tomet#vault-config"), None)),
+            name(loaded.resolve(&TermRef::parse("tomet#vault-file"), None)),
             ok
         );
         assert_eq!(
-            name(loaded.resolve(&TermRef::parse("tomet#name(\"vault.config.tmt\")"), None)),
+            name(loaded.resolve(&TermRef::parse("tomet#name(\"vault.ctmt\")"), None)),
             ok
         );
         assert_eq!(
-            name(loaded.resolve(&TermRef::parse("vault.config.tmt"), None)),
+            name(loaded.resolve(&TermRef::parse("vault.ctmt"), None)),
             ok
         );
         // Written inside the dictionary, a bare `#` is that dictionary.
         assert_eq!(
-            name(loaded.resolve(&TermRef::parse("#vault-config"), Some("tomet"))),
+            name(loaded.resolve(&TermRef::parse("#vault-file"), Some("tomet"))),
             ok
         );
         assert_eq!(
-            name(loaded.resolve(&TermRef::parse("#vault-config"), None)),
+            name(loaded.resolve(&TermRef::parse("#vault-file"), None)),
             Err(TermProblem::NeedsDictionary)
         );
         assert_eq!(
-            name(loaded.resolve(&TermRef::parse("nope#vault-config"), None)),
+            name(loaded.resolve(&TermRef::parse("nope#vault-file"), None)),
             Err(TermProblem::UnknownDictionary("nope".to_string()))
         );
         assert_eq!(
@@ -630,11 +627,11 @@ mod tests {
 
     #[test]
     fn a_name_two_dictionaries_define_is_ambiguous_until_one_is_named() {
-        let other = "::dictionary(user)\n\n;@term(\"vault.config.tmt\")[ Theirs. ]\n";
+        let other = "::dictionary(user)\n\n;@term(\"vault.ctmt\")[ Theirs. ]\n";
         let loaded = loaded(&[("tomet.tmt", TOMET), ("user.tmt", other)]);
         assert_eq!(
             loaded
-                .resolve(&TermRef::parse("vault.config.tmt"), None)
+                .resolve(&TermRef::parse("vault.ctmt"), None)
                 .map(|(d, _)| d.name.clone()),
             Err(TermProblem::Ambiguous(vec![
                 "tomet".to_string(),
@@ -642,7 +639,7 @@ mod tests {
             ]))
         );
         let (dictionary, _) = loaded
-            .resolve(&TermRef::parse("user#name(\"vault.config.tmt\")"), None)
+            .resolve(&TermRef::parse("user#name(\"vault.ctmt\")"), None)
             .expect("named");
         assert_eq!(dictionary.name, "user");
     }

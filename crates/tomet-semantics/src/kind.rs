@@ -152,9 +152,9 @@ pub enum ElementKind {
     Tag,
     /// `@task(status)[ ... ]` -- an actionable task item.
     Task,
-    /// `@term(tomet#vault-config)`, `@term(tomet#name("vault.config.tmt"))`, `@term("vault.config.tmt")` -- a
+    /// `@term(tomet#vault-file)`, `@term(tomet#name("vault.ctmt"))`, `@term("vault.ctmt")` -- a
     /// mention of a term a dictionary defines. In a `::dictionary` document the same element, as a
-    /// block of the body, is the definition: `;@term("vault.config.tmt")#(vault-config)` and its
+    /// block of the body, is the definition: `;@term("vault.ctmt")#(vault-file)` and its
     /// description (see [`Definitions`](crate::Definitions)).
     Term,
     /// `@comment[ ... ]` -- a note for whoever reads the exported *source*, not the rendered

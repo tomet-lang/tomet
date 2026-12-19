@@ -165,7 +165,7 @@ mod tests {
         let frozen_dir = vault.join("tests").join("fixtures");
         let _ = fs::create_dir_all(&frozen_dir);
         fs::write(
-            vault.join(tomet_load_config::VAULT_CONFIG_FILE),
+            vault.join(tomet_load_config::VAULT_FILE),
             "::kind(config)\n::workspace(unswept: (\"tests/fixtures\"))\n",
         )
         .unwrap();

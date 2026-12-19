@@ -45,7 +45,7 @@ mod tests {
         fs::create_dir_all(&root).expect("temp dir");
         fs::write(
             root.join("tomet.tmt"),
-            "::dictionary(tomet)\n\n;@term(\"vault.config.tmt\")[ x ]#(vault-config)\n",
+            "::dictionary(tomet)\n\n;@term(\"vault.ctmt\")[ x ]#(vault-file)\n",
         )
         .expect("dictionary");
 
@@ -53,7 +53,7 @@ mod tests {
         assert!(
             loaded
                 .get("tomet")
-                .and_then(|d| d.by_id("vault-config"))
+                .and_then(|d| d.by_id("vault-file"))
                 .is_some()
         );
         assert_eq!(loaded.errors.len(), 1, "{:?}", loaded.errors);

@@ -52,8 +52,8 @@ mod read;
 mod vars;
 
 pub use attribute::{Attribute, EntriesError, Found, attributes, attributes_from_header};
-pub use check::{Problem, check_attributes};
-pub use kind::{AttributeKind, Cardinality, Host, Prose, Scope, Shape, Spec};
+pub use check::{Problem, VAULT_KIND, check_attributes};
+pub use kind::{AttributeKind, Cardinality, Host, Prose, REGISTRATION, Scope, Shape, Spec};
 pub use macros::{Arity, Placeholder, expressions_in_body, is_ident_placeholder, placeholder_of};
 pub use profile::Profile;
 pub use read::{

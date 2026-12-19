@@ -7,7 +7,7 @@ use tomet_ast::Document;
 use tomet_ast_parser::parse_document;
 use tomet_config::PrinterConfig;
 use tomet_indexer::{collect_tm_files_with_config, is_excluded_by_config};
-use tomet_load_config::find_config_file;
+use tomet_load_config::find_vault;
 use tomet_printer::document_to_tmt_with_config;
 use tomet_transform::{
     MacroSet, promote_meta_id_to_id, promote_meta_type_to_kind, transform_link_targets_with_macros,
@@ -121,7 +121,7 @@ pub fn refactor_workspace(
     target_path: &Path,
     options: &RefactorOptions,
 ) -> anyhow::Result<RefactorReport> {
-    let (mut config, _, config_root) = find_config_file(target_path).unwrap_or_else(|| {
+    let (mut config, _, config_root) = find_vault(target_path).unwrap_or_else(|| {
         (
             PrinterConfig::default(),
             target_path.to_path_buf(),
