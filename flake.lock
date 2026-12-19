@@ -697,11 +697,11 @@
         "twrit": []
       },
       "locked": {
-        "lastModified": 1796327080,
-        "narHash": "sha256-Pp5fFJCCCADR76W8Hs5TmzLEScZtftTOGah+i8+CQUk=",
+        "lastModified": 1797689191,
+        "narHash": "sha256-cAIRebnvseYjIW5IPylu4AlOmkM2ZR7vCv1m0rzBsuo=",
         "owner": "tomet-lang",
         "repo": "tomet-convert",
-        "rev": "98579f54697716a9758f4014394d4177daeb40c2",
+        "rev": "a701232f5cde9cbf220b9477b746795862030a7e",
         "type": "github"
       },
       "original": {
